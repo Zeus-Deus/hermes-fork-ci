@@ -232,8 +232,18 @@ lifecycle_prepare() {
 
   # Copies that borrow the objects (alternates): the extra tags below never touch the originals.
   mkdir -p "$gh"
-  git clone -q --bare --shared "$DIST_PATH" "$gh/fork.git" && git clone -q --bare --shared "$MIRROR" "$gh/official.git" \
-    || { lc_fail "copies of the two repositories"; return 1; }
+  if [ "$SHADOW" = true ]; then
+    # These are disposable shallow fixtures, not the lab's full mirrors. Keep
+    # the shallow boundaries and pack files, but no promisor or remote helpers.
+    cp -a --reflink=auto "$DIST_PATH" "$gh/fork.git" && cp -a --reflink=auto "$MIRROR" "$gh/official.git" || return 1
+    for repo in "$gh/fork.git" "$gh/official.git"; do
+      GIT_NO_LAZY_FETCH=1 git -C "$repo" fsck --connectivity-only --no-dangling || return 1
+      test ! -s "$repo/objects/info/alternates" || return 1
+    done
+  else
+    git clone -q --bare --shared "$DIST_PATH" "$gh/fork.git" && git clone -q --bare --shared "$MIRROR" "$gh/official.git" \
+      || { lc_fail "copies of the two repositories"; return 1; }
+  fi
   for repo in "$gh/fork.git" "$gh/official.git"; do
     # What GitHub allows: partial clones and fetching any reachable commit by its SHA.
     git -C "$repo" config uploadpack.allowFilter true

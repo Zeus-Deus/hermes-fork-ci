@@ -222,6 +222,8 @@ def patch_checks(git, base, tip):
                 red.update(js(root, files))
         return red
     candidate_failures = run()
+    if candidate_failures:
+        failed_files(candidate_failures)
     for root in queue.JS_ROOTS[:3]:
         if any(p.startswith(root+'/') and p.endswith(('.ts','.tsx','.mts')) for p in changed):
             sp.run(['pnpm','run','typecheck'], cwd=root, check=True)
@@ -232,7 +234,12 @@ def patch_checks(git, base, tip):
     for patch in queue.patches(git, base, tip):
         owned = queue.test_files(queue.changed_files(git, patch.sha+'^', patch.sha))
         if patch.test == 'red' and not set(owned).intersection(failed):
+            failed_files(owned)
             raise ValueError(f'{patch.slug}: no failing test on bare official')
+
+
+def failed_files(paths):
+    Path('failed-files.json').write_text(json.dumps(sorted(paths)[:12]))
 
 
 def lane(kind):
@@ -252,6 +259,7 @@ def lane(kind):
                     print('Bare control:', path, cause[0]); continue
                 trials = [python_files([path])[0] for _ in range(2)]
                 if any(trials):
+                    failed_files([path])
                     # Preserve test IDs, not raw stdout, temporary paths or mutable test data.
                     ids = [line.split(' - ')[0] for line in cause[1] if line.startswith(('FAILED tests/', 'ERROR tests/'))]
                     raise ValueError('unexplained Python failure: '+path+' '+', '.join(ids)[:800])
@@ -261,6 +269,7 @@ def lane(kind):
         if failed:
             switch(git, base); bare = js(kind, [])
             if bad := sorted(p for p,v in failed.items() if bare.get(p) != v):
+                failed_files(bad)
                 raise ValueError('candidate-only vitest failures: '+', '.join(bad))
     elif kind == 'patch':
         patch_checks(git, base, tip)

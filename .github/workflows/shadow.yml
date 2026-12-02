@@ -83,6 +83,16 @@ jobs:
           name: candidate-${{ github.run_attempt }}
           path: ${{ runner.temp }}/input
       - run: mv controller "$RUNNER_TEMP/" && bash "$RUNNER_TEMP/controller/ci/unpack.sh"
+      - name: Install upstream's pinned search tool
+        if: '!contains(fromJSON(''["apps/desktop","ui-tui","web"]''), matrix.lane)'
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=ripgrep-15.1.0-x86_64-unknown-linux-musl.tar.gz
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/$archive"
+          echo "1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599  $archive" | sha256sum -c -
+          tar -xzf "$archive" "${archive%.tar.gz}/rg"
+          sudo install "${archive%.tar.gz}/rg" /usr/local/bin/rg
+          rg --version
       - uses: ./.github/actions/setup-pm
         with:
           toolchain: all
@@ -112,6 +122,11 @@ jobs:
           printf '%s\n' "${HERMES_PYTHON%/*}" >> "$GITHUB_PATH"
       - name: Execute required suite
         run: PYTHONPATH="$RUNNER_TEMP/controller:$GITHUB_WORKSPACE" /usr/bin/python3 -m hqlib.hosted lane "$LANE"
+      - if: failure() && hashFiles('failed-files.json') != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: failed-${{ github.run_attempt }}-${{ strategy.job-index }}
+          path: failed-files.json
       - if: always() && !contains(fromJSON('["apps/desktop","ui-tui","web","patch"]'), matrix.lane)
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:

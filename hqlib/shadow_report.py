@@ -32,6 +32,8 @@ def incident_matches(repo, marker):
         for row in page['nodes']:
             if (row.get('body') or '').startswith(marker+'\n'):
                 current = api(f"repos/{repo}/issues/{int(row['number'])}")
+                if current['state'] == 'closed' and current.get('state_reason') == 'duplicate':
+                    continue
                 if current['user']['id'] == 41898282 and (current['body'] or '').startswith(marker+'\n'):
                     yield current
         if not page['pageInfo']['hasNextPage']: break
@@ -52,8 +54,16 @@ def report():
         raise ValueError('not a trusted controller run')
     if run['conclusion'] == 'success': return
     facts = {}
-    artifacts = api(endpoint+f'/actions/runs/{rid}/artifacts')['artifacts']
+    file_hints = set()
+    artifacts = pages(endpoint+f'/actions/runs/{rid}/artifacts','artifacts')
     for a in artifacts:
+        if re.fullmatch(rf'failed-{attempt}-\d+', a['name']) and a['size_in_bytes'] <= 8192:
+            blob = sp.check_output(['gh','api',endpoint+f'/actions/artifacts/{a["id"]}/zip'])
+            with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+                if archive.namelist() == ['failed-files.json'] and archive.getinfo('failed-files.json').file_size <= 4096:
+                    hints = json.loads(archive.read('failed-files.json'))
+                    if isinstance(hints,list):
+                        file_hints.update(p for p in hints[:12] if isinstance(p,str) and re.fullmatch(r'(?:tests|tests-js|apps|web|ui-tui)/[A-Za-z0-9._/-]{1,240}',p) and '..' not in p.split('/'))
         if a['name'] != f'incident-{attempt}' or a['size_in_bytes'] > 16384: continue
         blob = sp.check_output(['gh','api',endpoint+f'/actions/artifacts/{a["id"]}/zip'])
         with zipfile.ZipFile(io.BytesIO(blob)) as archive:
@@ -73,7 +83,8 @@ def report():
                   run_id=rid, attempt=attempt, controller=run['head_sha'], conclusion=run['conclusion'] or os.environ.get('VERDICT'),
                   base=facts.get('base'), candidate=facts.get('tip'), last_successful_pick=facts.get('last_pick'),
                   patch=facts.get('patch'), patch_sha=facts.get('patch_sha'), source_sha=facts.get('source'),
-                  failed_checks=checks or ['verdict'], file=facts.get('file'), run_url=run['html_url'])
+                  failed_checks=checks or ['verdict'], file=facts.get('file') or next(iter(sorted(file_hints)),None),
+                  failed_test_files=sorted(file_hints)[:32], run_url=run['html_url'])
     body=marker+'\nShadow only. No release or repair requested.\n\n```json\n'+json.dumps(fields,indent=2)+'\n```\n'
     issues = list(incident_matches(repo, marker))
     if len(issues)>1: raise ValueError('duplicate incident')

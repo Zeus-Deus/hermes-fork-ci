@@ -183,6 +183,7 @@ class Server(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
+    git_slots = threading.BoundedSemaphore(4)
     protocol_version = "HTTP/1.1"
     server_version = "fakegh/1"
 
@@ -371,7 +372,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._record(0, full, push=True)
                 return self._send(401, "Unauthorized", "text/plain; charset=UTF-8",
                                   {"WWW-Authenticate": 'Basic realm="GitHub"'}, repo=full)
-            return self._git_http(full, entry, rest, query, body)
+            if not self.git_slots.acquire(blocking=False):
+                return self._send(503, 'simulated Git service busy', 'text/plain', repo=full)
+            try:
+                return self._git_http(full, entry, rest, query, body)
+            finally:
+                self.git_slots.release()
         if rest == ["releases", "latest"]:
             release = latest_release(entry)
             if not release:
@@ -427,6 +433,9 @@ class Handler(BaseHTTPRequestHandler):
                "GIT_CONFIG_COUNT": str(len(config)), "HOME": str(STATE_DIR)}
         for index, (key, value) in enumerate(config.items()):
             env[f"GIT_CONFIG_KEY_{index}"], env[f"GIT_CONFIG_VALUE_{index}"] = key, value
+        # A simulated server must have all the objects it serves. Never fetch
+        # a missing object back through the very same simulated HTTPS endpoint.
+        env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_NOSYSTEM="1")
         if self.headers.get("Git-Protocol"):
             env["HTTP_GIT_PROTOCOL"] = self.headers["Git-Protocol"]
         if self.headers.get("Content-Encoding"):
