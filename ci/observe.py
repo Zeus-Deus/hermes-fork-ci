@@ -14,6 +14,9 @@ def fifo():
     marker = '        peer.release.set()\n        peer.shutdown()'
     assert text.count(marker) == 1
     text = text.replace(marker, '''        print('FIFO witness', [(m, sum(r['model'] == m for r in peer.requests)) for m in ('original','summary')], peer.blocked.is_set())
+        for req in peer.requests:
+            msgs=json.loads(req['wire']); marker=req['text'].split(' ',1)[0]
+            print('FIFO envelope', req['model'] in ('original','summary'), marker if marker in (*FOLLOWERS, *(f'PRESSURE_{i}' for i in range(12))) else 'other', len(req['wire']), len(str(msgs[0]['content'])), 'SUMMARY_RETAINED_FACTS' in req['wire'], [i for i in range(12) if any(str(m.get('content','')).startswith(f'PRESSURE_{i} ') for m in msgs)], [k for k in ('AGENTS.md','Available Skills','Runtime Environment','Hermes Agent - Development Guide','User profile') if k.lower() in str(msgs[0]['content']).lower()])
         log = (home / 'restart.log').read_text(errors='replace') if (home / 'restart.log').exists() else ''
         for category in ('ModuleNotFoundError', 'ImportError', 'FileNotFoundError', 'PermissionError', 'TimeoutError', 'AF_UNIX path too long', 'context_length_exceeded', 'RuntimeError', 'TypeError', 'ValueError', 'APIConnectionError', 'AuthenticationError', 'No usable', 'no credentials', 'compression'):
             if category.lower() in log.lower(): print('FIFO category',category)
@@ -22,7 +25,7 @@ def fifo():
     src.write_text(text)
     proc = sp.run(['scripts/run_tests.sh', path, '-q', '-s', '--tb=long'], stdout=sp.PIPE, stderr=sp.STDOUT, text=True, errors='replace', env={**os.environ,'HERMES_TEST_FILE_RETRIES':'0','HERMES_TEST_FORKSERVER':'1'})
     for line in proc.stdout.splitlines():
-        if line.startswith(('FIFO witness [','FIFO category ','FIFO frame ')): print(line[:200])
+        if line.startswith(('FIFO witness [','FIFO category ','FIFO frame ','FIFO envelope ')): print(line[:200])
     print('Journey lines:', sorted(set(re.findall(r'test_journey_compress_restart_fifo\.py:(\d+)',proc.stdout))))
     print('Error types:',sorted(set(re.findall(r'^E\s+(?:[a-z_.]+\.)?([A-Za-z]+Error)\b',proc.stdout,re.M))))
     return proc.returncode
