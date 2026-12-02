@@ -97,6 +97,9 @@ jobs:
           cache-suffix: shadow
       - name: Verify SQLite WAL support
         run: '"$HERMES_PYTHON" -c "import hermes_agent.compat as c; c.install(); import sqlite_support as s; assert not s.is_sqlite_wal_reset_vulnerable()"'
+      - name: Compare stock client responses and events with official
+        if: matrix.lane == 'web'
+        run: /usr/bin/python3 "$RUNNER_TEMP/controller/ci/wire.py"
       - if: contains(fromJSON('["apps/desktop","ui-tui","web","patch"]'), matrix.lane)
         run: just js-install
       - name: Install desktop test dependencies

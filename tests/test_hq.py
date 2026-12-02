@@ -440,6 +440,17 @@ together long short third
 
 
 class TestHosted(unittest.TestCase):
+    def test_missing_skipped_cancelled_or_duplicate_job_cannot_pass(self):
+        from hqlib.hosted import require_jobs
+        names = ['prepare', *[f'tests ({n})' for n in [*range(1,13), 'apps/desktop','ui-tui','web','patch']],
+                 *[f'rehearsals ({s})' for s in ('fork-then-official,official-base','lc-c-cli','no-record','official-to-fork')]]
+        jobs = [dict(name=n, conclusion='success') for n in names]
+        require_jobs(jobs)
+        for invalid in [jobs[:-1], jobs+jobs[:1], *[jobs[:-1]+[dict(name=names[-1],conclusion=c)]
+                        for c in ('skipped','cancelled','failure',None)]]:
+            with self.assertRaises(ValueError):
+                require_jobs(invalid)
+
     def test_exact_union_checks_actual_paths_and_candidate(self):
         from hqlib.hosted import verify_union
         files = [f'tests/test_{i}.py' for i in range(12)]

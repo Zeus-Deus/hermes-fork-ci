@@ -21,5 +21,5 @@ if [[ $MODE == latest ]]; then prev=$BUILD; tag=v0.0.$((${BUILD##*.}+1)); else p
 git -C "$dist" fetch -q --no-tags --depth=128 https://github.com/Zeus-Deus/hermes-fork.git "refs/tags/$prev:refs/tags/$prev"
 if [[ $MODE == latest ]]; then test "$(git -C "$dist" rev-parse "$prev")" = "$SEED_OBJECT"; else test "$(git -C "$dist" rev-parse "$prev")" = 35ae6c2e7a11475c215b41d9a4c8799d8b9355a0; fi
 git -C "$dist" tag "$tag" "$TIP"
-export HQ_REHEARSE_CPUS=2 HQ_REHEARSE_MEMORY=5g
+export HQ_REHEARSE_CPUS=3 HQ_REHEARSE_MEMORY=10g
 bash "$RUNNER_TEMP/controller/rehearse/run.sh" shadow "$tag" Zeus-Deus/hermes-fork NousResearch/hermes-agent "$BASE_TAG" "$TIP"

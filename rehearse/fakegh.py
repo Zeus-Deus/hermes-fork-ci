@@ -414,6 +414,12 @@ class Handler(BaseHTTPRequestHandler):
         config = {"uploadpack.allowFilter": os.environ.get("HQ_SIM_FILTER", "true"), "uploadpack.allowAnySHA1InWant": "true",
                   "uploadpack.allowReachableSHA1InWant": "true", "uploadpack.allowTipSHA1InWant": "true",
                   "http.receivepack": "false", "safe.directory": "*"}
+        if os.environ.get("HQ_SIM_FILTER") == "false":
+            # A CPU quota is not a CPU affinity mask. Bound Git's per-thread
+            # delta search and mapping caches on the hosted rehearsal server.
+            config.update({"pack.threads": "1", "pack.window": "0",
+                           "pack.windowMemory": "16m", "core.deltaBaseCacheLimit": "16m",
+                           "core.packedGitWindowSize": "16m", "core.packedGitLimit": "128m"})
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GIT_PROJECT_ROOT": str(root),
                "GIT_HTTP_EXPORT_ALL": "1", "PATH_INFO": f"/{full}.git/" + "/".join(rest),
                "QUERY_STRING": query, "REQUEST_METHOD": self.command, "REMOTE_ADDR": self.client_address[0],

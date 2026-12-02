@@ -334,7 +334,7 @@ elif [ "$TAG_OK" = true ] && ensure_image; then
     lifecycle_prepare || die 'shadow repositories not prepared'
     case "${HQ_REHEARSE_ONLY:-}" in
       official-to-fork|lc-c-cli|no-record) together "$HQ_REHEARSE_ONLY" ;;
-      fork-then-official,official-base) together fork-then-official official-base ;;
+      fork-then-official,official-base) together fork-then-official; together official-base ;;
       *) die 'unknown shadow scenario' ;;
     esac
   elif [ "$STAGE" = lifecycle ]; then

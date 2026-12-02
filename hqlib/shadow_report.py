@@ -19,6 +19,25 @@ def pages(endpoint, key=None):
         n += 1
 
 
+def incident_matches(repo, marker):
+    owner, name = repo.split('/')
+    query = '''query($owner:String!, $name:String!, $after:String){repository(owner:$owner,name:$name){
+      issues(first:100,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){
+      nodes{number body author{login}} pageInfo{hasNextPage endCursor}}}}'''
+    cursor = None
+    while True:
+        args = ['gh','api','graphql','-f','query='+query,'-f','owner='+owner,'-f','name='+name]
+        if cursor: args += ['-f','after='+cursor]
+        page = json.loads(sp.check_output(args))['data']['repository']['issues']
+        for row in page['nodes']:
+            if (row.get('body') or '').startswith(marker+'\n'):
+                current = api(f"repos/{repo}/issues/{int(row['number'])}")
+                if current['user']['id'] == 41898282 and (current['body'] or '').startswith(marker+'\n'):
+                    yield current
+        if not page['pageInfo']['hasNextPage']: break
+        cursor = page['pageInfo']['endCursor']
+
+
 def report():
     repo = os.environ['GITHUB_REPOSITORY']; endpoint = 'repos/'+repo
     run = api(endpoint+'/actions/runs/'+str(int(os.environ['SOURCE_RUN'])))
@@ -56,7 +75,7 @@ def report():
                   patch=facts.get('patch'), patch_sha=facts.get('patch_sha'), source_sha=facts.get('source'),
                   failed_checks=checks or ['verdict'], file=facts.get('file'), run_url=run['html_url'])
     body=marker+'\nShadow only. No release or repair requested.\n\n```json\n'+json.dumps(fields,indent=2)+'\n```\n'
-    issues = [i for i in pages(endpoint+'/issues?state=all') if 'pull_request' not in i and i['user']['id']==41898282 and (i.get('body') or '').startswith(marker+'\n')]
+    issues = list(incident_matches(repo, marker))
     if len(issues)>1: raise ValueError('duplicate incident')
     payload = {'title':'Shadow gate: '+key, 'body':body}
     target=endpoint+'/issues'

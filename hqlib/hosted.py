@@ -122,9 +122,9 @@ def prepare(mode):
 def require_jobs(jobs):
     wanted = ['prepare', *[f'tests ({i})' for i in [*range(1,SLICES+1), *queue.JS_ROOTS[:3], 'patch']],
               *[f'rehearsals ({s})' for s in ('fork-then-official,official-base','lc-c-cli','no-record','official-to-fork')]]
-    finished = [j['name'] for j in jobs if j['name'] in wanted and j['conclusion'] == 'success']
-    if collections.Counter(finished) != collections.Counter(wanted):
-        raise ValueError('missing or unsuccessful required jobs: '+', '.join(sorted(set(wanted)-set(finished))))
+    for name in wanted:
+        if [j['conclusion'] for j in jobs if j['name'] == name] != ['success']:
+            raise ValueError('missing, duplicate or unsuccessful required job: '+name)
 
 
 def verify_union(tip, expected, reports):
