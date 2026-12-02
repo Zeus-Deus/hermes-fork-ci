@@ -27,7 +27,8 @@ jobs:
           git checkout -q --detach "$rev"
       - uses: ./.github/actions/setup-pm
         with:
-          toolchain: all
+          toolchain: ${{ matrix.kind == 'fifo' && 'python' || 'all' }}
+          packages: pnpm
           extras: '["all","anthropic","bedrock","mistral","fal","modal","daytona","parallel-web","keychain"]'
           test-environment: 'true'
           cache: 'false'
