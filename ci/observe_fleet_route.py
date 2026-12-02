@@ -17,6 +17,12 @@ with tempfile.TemporaryDirectory() as d:
     dest = json.dumps(str(trace))
     main = Path('apps/desktop/electron/main.ts')
     text = main.read_text()
+    wrapper = f'''function shadowRegistryDial(site: number, ...args: Parameters<typeof ensureRegistryBackend>) {{
+  if (args[0] === 'local') fs.appendFileSync({dest}, 'caller ' + site + ' ' + (args[1] == null ? 0 : args[1] === 'default' ? 1 : 2) + '\\n')
+  return ensureRegistryBackend(...args)
+}}
+'''
+    text = ''.join(line.replace('ensureRegistryBackend(', f'shadowRegistryDial({i}, ') if 'function ensureRegistryBackend(' not in line else line for i,line in enumerate(text.splitlines(True),1)) + '\n' + wrapper
     markers = ['    const connection = await ensureLocalGateway(', '    localEntry.connectionPromise = dialPoolBackend(', '  entry.connectionPromise = dialPoolBackend(', '  const connection = await launchedProfiles.startLocally(profile, ensureLocalGateway,']
     for i, marker in enumerate(markers):
         assert text.count(marker) == 1
@@ -32,7 +38,7 @@ with tempfile.TemporaryDirectory() as d:
     sp.run(['just','desktop-build'], check=True, stdout=sp.DEVNULL)
     p = sp.run(['xvfb-run','-a','pnpm','exec','playwright','test','--workers=1','--retries=0','--reporter=list','e2e/fleet-rail-remote-primary.spec.ts'],cwd='apps/desktop',stdout=sp.PIPE,stderr=sp.STDOUT,text=True,errors='replace')
     for line in trace.read_text().splitlines() if trace.exists() else []:
-        if re.fullmatch(r'(?:route [0-3]|count \d+|spawn [01])[ a-zA-Z_$\d.,"\[\]]*',line) and len(line)<900: print(line)
+        if re.fullmatch(r'(?:caller \d+ [012]|route [0-3]|count \d+|spawn [01])[ a-zA-Z_$\d.,"\[\]]*',line) and len(line)<900: print(line)
     for line in p.stdout.splitlines():
         if re.fullmatch(r'\s*\d+ (?:failed|did not run|passed(?: \([0-9.sm]+\))?)',line): print(line.strip())
     raise SystemExit(p.returncode)
