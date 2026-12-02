@@ -163,6 +163,36 @@ class TestQueue(Lab):
 
 
 class TestReplay(Lab):
+    def test_hosted_repair_requires_both_exact_trees_and_preserves_source(self):
+        from hqlib import hosted
+
+        self.seed()
+        entry = self.queue()[1][1]
+        g = queue_git(self.cfg)
+        g('checkout', '--detach', 'v0.1.0')
+        self.write(g.cwd, 'app.py', 'ONE\nupstream\nthree\n')
+        base = self.commit(g.cwd, 'next official')
+        self.assertFalse(g.ok('cherry-pick', entry.sha))
+        g('checkout', '--conflict=merge', '--', 'app.py'); g('add', 'app.py')
+        pre = g('write-tree')
+        self.write(g.cwd, 'app.py', 'ONE\nupstream B\nthree\n')
+        g('add', 'app.py'); post = g('write-tree')
+        folder = Path(self.tmp.name) / 'ci' / 'replay' / base
+        folder.mkdir(parents=True)
+        (folder / (entry.sha + '.diff')).write_text(g('diff', '-U0', pre, post) + '\n')
+        with patch.object(hosted, '__file__', str(Path(self.tmp.name) / 'hqlib' / 'hosted.py')):
+            for expected, error in [([post, post], 'preimage changed'), ([pre, pre], 'resolution tree mismatch'),
+                                    ([pre, post], None)]:
+                g('reset', '--hard', base)
+                (folder / 'trees.json').write_text(json.dumps({entry.sha: expected}))
+                if error:
+                    with self.assertRaisesRegex(Stop, error):
+                        hosted.replay_pick(g, self.cfg, base, entry)
+                else:
+                    self.assertEqual(hosted.replay_pick(g, self.cfg, base, entry), 'ok')
+        self.assertEqual(g('rev-parse', 'HEAD^{tree}'), post)
+        self.assertEqual(g('show', '-s', '--format=%B', 'HEAD'), g('show', '-s', '--format=%B', entry.sha))
+
     def release2(self, files):
         for path, text in files.items():
             self.write(self.up, path, text)

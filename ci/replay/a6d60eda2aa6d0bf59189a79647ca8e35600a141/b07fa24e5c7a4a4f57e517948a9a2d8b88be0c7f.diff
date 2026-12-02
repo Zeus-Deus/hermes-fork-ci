@@ -1,0 +1,25 @@
+diff --git a/hermes_cli/cli_status_bar_legend.py b/hermes_cli/cli_status_bar_legend.py
+index fb6dabf15d..5c3a1b285a 100644
+--- a/hermes_cli/cli_status_bar_legend.py
++++ b/hermes_cli/cli_status_bar_legend.py
+@@ -16 +15,0 @@ _LEGEND_FIELDS = (
+-<<<<<<< ours
+@@ -18,4 +16,0 @@ _LEGEND_FIELDS = (
+-    "bg_tasks", "bg_processes", "bg_subagents", "goal", "git_branch", "duration", "prompt_elapsed",
+-    "idle_since", "focus", "yolo", "total_tokens", "stash", "battery", "title")
+-=======
+-    "model", "context_detail", "context_pct", "cache_hit", "latency", "tps", "compressions",
+@@ -24 +18,0 @@ _LEGEND_FIELDS = (
+->>>>>>> theirs
+diff --git a/hermes_cli/cli_status_bar_mixin.py b/hermes_cli/cli_status_bar_mixin.py
+index b1b6226bc2..18d436372d 100644
+--- a/hermes_cli/cli_status_bar_mixin.py
++++ b/hermes_cli/cli_status_bar_mixin.py
+@@ -1081 +1080,0 @@ class CLIStatusBarMixin:
+-<<<<<<< ours
+@@ -1083,3 +1081,0 @@ class CLIStatusBarMixin:
+-        bg_tasks, bg_processes, bg_subagents, goal, git_branch (opt-in only), duration,
+-=======
+-        Fields: model, context_detail, context_pct, cache_hit, latency, tps, compressions,
+@@ -1087 +1082,0 @@ class CLIStatusBarMixin:
+->>>>>>> theirs

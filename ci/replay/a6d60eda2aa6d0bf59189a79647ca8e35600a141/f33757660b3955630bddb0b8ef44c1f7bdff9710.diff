@@ -1,0 +1,346 @@
+diff --git a/apps/desktop/src/lib/desktop-slash-registry.json b/apps/desktop/src/lib/desktop-slash-registry.json
+index 50dfd60441..cab99ec202 100644
+--- a/apps/desktop/src/lib/desktop-slash-registry.json
++++ b/apps/desktop/src/lib/desktop-slash-registry.json
+@@ -51,3 +50,0 @@
+-<<<<<<< ours
+-  "/mute": "messaging",
+-=======
+@@ -55 +52 @@
+->>>>>>> theirs
++  "/mute": "messaging",
+diff --git a/hermes_cli/cli_loops_mixin.py b/hermes_cli/cli_loops_mixin.py
+index 85812ab80d..3c6f24d9c6 100644
+--- a/hermes_cli/cli_loops_mixin.py
++++ b/hermes_cli/cli_loops_mixin.py
+@@ -284 +283,0 @@ class CLILoopsMixin:
+-<<<<<<< ours
+@@ -291,4 +290 @@ class CLILoopsMixin:
+-=======
+-        # ``/statusbar legend`` prints what each field means; bare ``/statusbar`` toggles the bar.
+-        parts = cmd_original.split(None, 2)
+-        if len(parts) > 1 and parts[1].lower() == "legend":
++        if sub == "legend":
+@@ -298 +293,0 @@ class CLILoopsMixin:
+->>>>>>> theirs
+diff --git a/hermes_cli/cli_status_bar_legend.py b/hermes_cli/cli_status_bar_legend.py
+index 90e9cc629e..1d00c65acf 100644
+--- a/hermes_cli/cli_status_bar_legend.py
++++ b/hermes_cli/cli_status_bar_legend.py
+@@ -16 +16 @@ _LEGEND_FIELDS = (
+-    "model", "context_detail", "context_pct", "cache_hit", "latency", "tps", "compressions",
++    "model", "context_detail", "context_pct", "cache_hit", "cache_state", "latency", "tps", "compressions",
+@@ -47 +47 @@ def _samples() -> dict[str, str]:
+-        "cache_hit": "◎ 48.4%", "latency": "◷ " + t("cli.status_bar.latency_label", value="4.8"),
++        "cache_hit": "◎ 48.4%", "cache_state": f"{t('cli.status_bar.cache_live')} 4m", "latency": "◷ " + t("cli.status_bar.latency_label", value="4.8"),
+diff --git a/hermes_cli/commands.py b/hermes_cli/commands.py
+index 664a048ae8..81dc147123 100644
+--- a/hermes_cli/commands.py
++++ b/hermes_cli/commands.py
+@@ -192 +191,0 @@ COMMAND_REGISTRY: list[CommandDef] = [
+-<<<<<<< ours
+@@ -195,3 +194 @@ COMMAND_REGISTRY: list[CommandDef] = [
+-               subcommands=("battery", "indicator")),
+-=======
+-               cli_only=True, aliases=("sb",), desktop="terminal", subcommands=("legend",)),
++               subcommands=("battery", "indicator", "legend")),
+@@ -201,4 +197,0 @@ COMMAND_REGISTRY: list[CommandDef] = [
+-    CommandDef("battery", "Toggle a color-coded battery indicator in the status bar",
+-               "Configuration", cli_only=True, args_hint="[on|off|status]",
+-               subcommands=("on", "off", "status")),
+->>>>>>> theirs
+diff --git a/locales/af.yaml b/locales/af.yaml
+index 0b0b44c9f6..89a743adc2 100644
+--- a/locales/af.yaml
++++ b/locales/af.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "Verskaffer se promptbuffer: lewendig solank dit warm is (tyd oor), koud sodra dit verval het"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "/focus-modus met minder uitset is aan"
++    legend_focus: "/verbose focus-modus met minder uitset is aan"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "Batteryvlak (/battery)"
++    legend_battery: "Batteryvlak (/statusbar battery)"
+diff --git a/locales/ar.yaml b/locales/ar.yaml
+index 48874baa2d..8ca272b8c1 100644
+--- a/locales/ar.yaml
++++ b/locales/ar.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "ذاكرة المطالبات المؤقتة لدى المزوّد: نشطة ما دامت دافئة (الوقت المتبقي)، وباردة بعد انتهائها"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "وضع /focus بمخرجات مختصرة مفعّل"
++    legend_focus: "وضع /verbose focus بمخرجات مختصرة مفعّل"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "مستوى البطارية (/battery)"
++    legend_battery: "مستوى البطارية (/statusbar battery)"
+diff --git a/locales/de.yaml b/locales/de.yaml
+index 8f7cbd1858..7ae450b59a 100644
+--- a/locales/de.yaml
++++ b/locales/de.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "Prompt-Cache des Anbieters: live, solange er warm ist (Restzeit), kalt nach Ablauf"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "/focus-Modus mit reduzierter Ausgabe ist an"
++    legend_focus: "/verbose focus-Modus mit reduzierter Ausgabe ist an"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "Akkustand (/battery)"
++    legend_battery: "Akkustand (/statusbar battery)"
+diff --git a/locales/en.yaml b/locales/en.yaml
+index 988d91651d..b7d2102ce9 100644
+--- a/locales/en.yaml
++++ b/locales/en.yaml
+@@ -2736,0 +2737 @@ cli:
++    legend_cache_state: "Provider prompt cache: live while still warm (time left), cold once expired"
+@@ -2748 +2749 @@ cli:
+-    legend_focus: "/focus reduced-output mode is on"
++    legend_focus: "/verbose focus reduced-output mode is on"
+@@ -2752 +2753 @@ cli:
+-    legend_battery: "Battery level (/battery)"
++    legend_battery: "Battery level (/statusbar battery)"
+diff --git a/locales/es.yaml b/locales/es.yaml
+index 7f73285c82..2df84db85c 100644
+--- a/locales/es.yaml
++++ b/locales/es.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "Caché de prompts del proveedor: activa mientras sigue caliente (tiempo restante), fría al expirar"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "El modo /focus de salida reducida está activo"
++    legend_focus: "El modo /verbose focus de salida reducida está activo"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "Nivel de batería (/battery)"
++    legend_battery: "Nivel de batería (/statusbar battery)"
+diff --git a/locales/fr.yaml b/locales/fr.yaml
+index 36606a466f..f5b6f8959b 100644
+--- a/locales/fr.yaml
++++ b/locales/fr.yaml
+@@ -2906,0 +2907 @@ cli:
++    legend_cache_state: "Cache de prompts du fournisseur : actif tant qu'il est chaud (temps restant), froid une fois expiré"
+@@ -2918 +2919 @@ cli:
+-    legend_focus: "Le mode /focus à sortie réduite est actif"
++    legend_focus: "Le mode /verbose focus à sortie réduite est actif"
+@@ -2922 +2923 @@ cli:
+-    legend_battery: "Niveau de batterie (/battery)"
++    legend_battery: "Niveau de batterie (/statusbar battery)"
+diff --git a/locales/ga.yaml b/locales/ga.yaml
+index 72590cc770..b62e23db56 100644
+--- a/locales/ga.yaml
++++ b/locales/ga.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "Taisce leideanna an tsoláthraí: beo fad is atá sé te (am fágtha), fuar nuair a théann sé in éag"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "Tá mód /focus le haschur laghdaithe ar siúl"
++    legend_focus: "Tá mód /verbose focus le haschur laghdaithe ar siúl"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "Leibhéal an chadhnra (/battery)"
++    legend_battery: "Leibhéal an chadhnra (/statusbar battery)"
+diff --git a/locales/hu.yaml b/locales/hu.yaml
+index 935873ce47..e405c02353 100644
+--- a/locales/hu.yaml
++++ b/locales/hu.yaml
+@@ -2657,0 +2658 @@ cli:
++    legend_cache_state: "A szolgáltató prompt-gyorsítótára: élő, amíg meleg (hátralévő idő), hideg, ha lejárt"
+@@ -2669 +2670 @@ cli:
+-    legend_focus: "A csökkentett kimenetű /focus mód be van kapcsolva"
++    legend_focus: "A csökkentett kimenetű /verbose focus mód be van kapcsolva"
+@@ -2673 +2674 @@ cli:
+-    legend_battery: "Akkumulátorszint (/battery)"
++    legend_battery: "Akkumulátorszint (/statusbar battery)"
+diff --git a/locales/it.yaml b/locales/it.yaml
+index e6ee4c1df2..4defb69630 100644
+--- a/locales/it.yaml
++++ b/locales/it.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "Cache dei prompt del provider: attiva finché è calda (tempo rimasto), fredda una volta scaduta"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "La modalità /focus a output ridotto è attiva"
++    legend_focus: "La modalità /verbose focus a output ridotto è attiva"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "Livello della batteria (/battery)"
++    legend_battery: "Livello della batteria (/statusbar battery)"
+diff --git a/locales/ja.yaml b/locales/ja.yaml
+index ed62c81490..81bde1c297 100644
+--- a/locales/ja.yaml
++++ b/locales/ja.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "プロバイダーのプロンプトキャッシュ:有効な間は live(残り時間)、期限切れ後は cold"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "出力を減らす /focus モードがオン"
++    legend_focus: "出力を減らす /verbose focus モードがオン"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "バッテリー残量(/battery)"
++    legend_battery: "バッテリー残量(/statusbar battery)"
+diff --git a/locales/ko.yaml b/locales/ko.yaml
+index 6602b3edcc..55cbc35f12 100644
+--- a/locales/ko.yaml
++++ b/locales/ko.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "공급자 프롬프트 캐시: 유효한 동안 live(남은 시간), 만료되면 cold"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "출력을 줄이는 /focus 모드가 켜짐"
++    legend_focus: "출력을 줄이는 /verbose focus 모드가 켜짐"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "배터리 잔량(/battery)"
++    legend_battery: "배터리 잔량(/statusbar battery)"
+diff --git a/locales/pt.yaml b/locales/pt.yaml
+index 688cfa6305..5d2830d37b 100644
+--- a/locales/pt.yaml
++++ b/locales/pt.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "Cache de prompts do provedor: ativo enquanto está quente (tempo restante), frio depois de expirar"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "O modo /focus de saída reduzida está ligado"
++    legend_focus: "O modo /verbose focus de saída reduzida está ligado"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "Nível da bateria (/battery)"
++    legend_battery: "Nível da bateria (/statusbar battery)"
+diff --git a/locales/ru.yaml b/locales/ru.yaml
+index 92059f4a74..275a54b3b2 100644
+--- a/locales/ru.yaml
++++ b/locales/ru.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "Кэш промптов провайдера: активен, пока тёплый (оставшееся время), холодный после истечения"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "Включён режим /focus с сокращённым выводом"
++    legend_focus: "Включён режим /verbose focus с сокращённым выводом"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "Уровень заряда (/battery)"
++    legend_battery: "Уровень заряда (/statusbar battery)"
+diff --git a/locales/tr.yaml b/locales/tr.yaml
+index b0925b9bc8..84bd93cf3d 100644
+--- a/locales/tr.yaml
++++ b/locales/tr.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "Sağlayıcının istem önbelleği: sıcakken canlı (kalan süre), süresi dolunca soğuk"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "Azaltılmış çıktılı /focus modu açık"
++    legend_focus: "Azaltılmış çıktılı /verbose focus modu açık"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "Pil seviyesi (/battery)"
++    legend_battery: "Pil seviyesi (/statusbar battery)"
+diff --git a/locales/uk.yaml b/locales/uk.yaml
+index 75da44174b..dab34fd0bd 100644
+--- a/locales/uk.yaml
++++ b/locales/uk.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "Кеш промптів провайдера: активний, поки теплий (залишок часу), холодний після завершення"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "Увімкнено режим /focus зі скороченим виводом"
++    legend_focus: "Увімкнено режим /verbose focus зі скороченим виводом"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "Рівень заряду (/battery)"
++    legend_battery: "Рівень заряду (/statusbar battery)"
+diff --git a/locales/zh-hant.yaml b/locales/zh-hant.yaml
+index f3982ef45e..4555431b27 100644
+--- a/locales/zh-hant.yaml
++++ b/locales/zh-hant.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "供應商的提示快取:仍有效時為 live(剩餘時間),過期後為 cold"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "已開啟精簡輸出的 /focus 模式"
++    legend_focus: "已開啟精簡輸出的 /verbose focus 模式"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "電池電量(/battery)"
++    legend_battery: "電池電量(/statusbar battery)"
+diff --git a/locales/zh.yaml b/locales/zh.yaml
+index 0c6c657e53..75efa8c6e8 100644
+--- a/locales/zh.yaml
++++ b/locales/zh.yaml
+@@ -2640,0 +2641 @@ cli:
++    legend_cache_state: "提供商的提示缓存:仍有效时为 live(剩余时间),过期后为 cold"
+@@ -2652 +2653 @@ cli:
+-    legend_focus: "已开启精简输出的 /focus 模式"
++    legend_focus: "已开启精简输出的 /verbose focus 模式"
+@@ -2656 +2657 @@ cli:
+-    legend_battery: "电池电量(/battery)"
++    legend_battery: "电池电量(/statusbar battery)"
+diff --git a/tests/hermes_cli/test_dock_footer_controls.py b/tests/hermes_cli/test_dock_footer_controls.py
+index a40e123ad4..8f6bf641d1 100644
+--- a/tests/hermes_cli/test_dock_footer_controls.py
++++ b/tests/hermes_cli/test_dock_footer_controls.py
+@@ -214 +214 @@ def test_a_row_finishing_mid_stop_or_mid_steer_never_redirects_the_control_to_th
+-    from tools import delegate_tool_registry as registry
++    from agent.subagents import registry
+diff --git a/tests/tui_gateway/test_classic_cli_only_slash_words.py b/tests/tui_gateway/test_classic_cli_only_slash_words.py
+index f357f23d71..fe6fbf5a71 100644
+--- a/tests/tui_gateway/test_classic_cli_only_slash_words.py
++++ b/tests/tui_gateway/test_classic_cli_only_slash_words.py
+@@ -28 +28 @@ def test_catalog_keeps_the_gateway_clients_mouse_and_statusbar(monkeypatch):
+-    assert "/mouse" not in catalog["sub"] and "/statusbar" not in catalog["sub"]
++    assert "/mouse" not in catalog["sub"] and catalog["sub"]["/statusbar"] == ["battery", "indicator"]
+@@ -38 +38 @@ def test_completions_never_offer_the_classic_only_words(monkeypatch):
+-    assert command_discovery.slash_completions("/statusbar ")["items"] == []
++    assert [i["text"] for i in command_discovery.slash_completions("/statusbar ")["items"]] == ["battery", "indicator"]
+@@ -53 +53 @@ def test_classic_cli_completer_offers_them():
+-    assert words("/statusbar ") == ["legend"]
++    assert words("/statusbar ") == ["battery", "indicator", "legend"]
+diff --git a/tui_gateway/command_discovery.py b/tui_gateway/command_discovery.py
+index b12eefa87c..73759987aa 100644
+--- a/tui_gateway/command_discovery.py
++++ b/tui_gateway/command_discovery.py
+@@ -12,3 +11,0 @@ logger = logging.getLogger(__name__)
+-<<<<<<< ours
+-_TUI_HIDDEN: frozenset[str] = frozenset({"sethome", "set-home", "approve", "deny"})
+-=======
+@@ -16,6 +13 @@ _TUI_HIDDEN: frozenset[str] = frozenset({"sethome", "set-home", "approve", "deny
+-_TUI_HIDDEN: frozenset[str] = frozenset({"sethome", "set-home", "commands", "approve", "deny", "mouse"})
+-# Registry commands whose argument words only the classic CLI runs (``/mouse on|off|status``,
+-# ``/statusbar legend``). Gateway clients run their own /mouse and /statusbar, so ``commands.catalog``
+-# and ``complete.slash`` keep answering them exactly as before the classic CLI gained these words.
+-_CLASSIC_ONLY_ARGS: frozenset[str] = frozenset({"/mouse", "/statusbar"})
+->>>>>>> theirs
++_TUI_HIDDEN: frozenset[str] = frozenset({"sethome", "set-home", "approve", "deny", "mouse"})
+@@ -272,2 +264,2 @@ def command_catalog(load_cfg=None, module_loader=import_module, scope=None) -> d
+-        "sub": {k: v[:] for k, v in module_loader("hermes_cli.commands").SUBCOMMANDS.items()
+-                if k not in _CLASSIC_ONLY_ARGS},
++        "sub": {k: [word for word in v if not (k == "/statusbar" and word == "legend")]
++                for k, v in module_loader("hermes_cli.commands").SUBCOMMANDS.items() if k != "/mouse"},
+@@ -313,2 +305,6 @@ def slash_completions(text: str = "", scope=None) -> dict:
+-    if " " in text and text.split(" ", 1)[0].lower() in _CLASSIC_ONLY_ARGS:
+-        items = []
++    if " " in text:
++        cmd = text.split(" ", 1)[0].lower()
++        if cmd == "/mouse":
++            items = []
++        elif cmd in ("/statusbar", "/sb"):
++            items = [item for item in items if item["text"] != "legend"]
+diff --git a/website/docs/developer-guide/gateway-command-parity.md b/website/docs/developer-guide/gateway-command-parity.md
+index f3f7cf8cbf..52fcac4f38 100644
+--- a/website/docs/developer-guide/gateway-command-parity.md
++++ b/website/docs/developer-guide/gateway-command-parity.md
+@@ -29,5 +29 @@ handler does; `client-local (cli_only)` commands are terminal/UI features of a c
+-<<<<<<< ours
+-90 registry commands: 26 control, 18 read, 46 refused.
+-=======
+-106 registry commands: 29 control, 19 read, 58 refused.
+->>>>>>> theirs
++91 registry commands: 26 control, 18 read, 47 refused.
+@@ -78,3 +73,0 @@ handler does; `client-local (cli_only)` commands are terminal/UI features of a c
+-<<<<<<< ours
+-| `/mute` | refused | messaging-only: unknown command | slash.exec: refused | unavailable: messaging | slash.exec: refused | messaging-only |
+-=======
+@@ -82 +75 @@ handler does; `client-local (cli_only)` commands are terminal/UI features of a c
+->>>>>>> theirs
++| `/mute` | refused | messaging-only: unknown command | slash.exec: refused | unavailable: messaging | slash.exec: refused | messaging-only |
+diff --git a/website/docs/reference/slash-commands.md b/website/docs/reference/slash-commands.md
+index 4f2d365320..fe057761ac 100644
+--- a/website/docs/reference/slash-commands.md
++++ b/website/docs/reference/slash-commands.md
+@@ -88 +87,0 @@ Type `/` in the CLI to open the autocomplete menu. Built-in commands are case-in
+-<<<<<<< ours
+@@ -91,5 +90 @@ Type `/` in the CLI to open the autocomplete menu. Built-in commands are case-in
+-| `/statusbar` (alias: `/sb`) | Toggle the context/model status bar on or off. `/statusbar battery [on\|off\|status]` toggles a color-coded battery read-out as the first status-bar element (off by default; no-op without a battery). `/statusbar indicator [kaomoji\|emoji\|unicode\|ascii]` (CLI-only) picks the TUI busy-indicator style. |
+-=======
+-| `/export [profile] [-o out.tar.gz]` | **CLI only.** Pack a profile into a shareable `.tar.gz` — skills, memory, persona, crons, plugins, settings, and (from the desktop) themes and layout. Credentials (`auth.json`, `.env`) are stripped. Defaults to the active profile and `<name>.tar.gz` in the current directory. Same archive as `hermes profile export`; for a versioned, updatable share use a [profile distribution](../user-guide/profile-distributions.md) instead. |
+-| `/import <archive.tar.gz> [--name <name>]` | **CLI only.** Install a profile archive as a new profile, inferring the name from the archive unless `--name` is given. Refuses to overwrite an existing profile and cannot import as `default`. Creates a shell wrapper when the name is free. See [Export and import a profile file](../user-guide/profile-distributions.md#export-and-import-a-profile-file). |
+-| `/statusbar` (alias: `/sb`) | Toggle the context/model status bar on or off. In the classic CLI, `/statusbar legend` prints every status-bar glyph, what it means and its `display.status_bar.fields` name. |
++| `/statusbar` (alias: `/sb`) | Toggle the context/model status bar on or off. `/statusbar battery [on\|off\|status]` toggles a color-coded battery read-out as the first status-bar element (off by default; no-op without a battery). `/statusbar indicator [kaomoji\|emoji\|unicode\|ascii]` (CLI-only) picks the TUI busy-indicator style. `/statusbar legend` explains the classic CLI fields. |
+@@ -97,2 +91,0 @@ Type `/` in the CLI to open the autocomplete menu. Built-in commands are case-in
+-| `/battery [on\|off\|status]` | Toggle a color-coded battery read-out as the first status-bar element (off by default; no-op without a battery). |
+->>>>>>> theirs
+@@ -313,5 +306 @@ The messaging gateway supports the following built-in commands inside Telegram,
+-<<<<<<< ours
+-- `/skin`, `/backup`, bare `/reload` (`.env`), `/tools`, `/toolsets`, `/browser`, `/config`, `/cron`, `/paste`, `/image`, `/statusbar`, `/plugins`, `/wake`, `/journey`, `/redraw`, `/clear`, `/history`, `/copy`, `/handoff`, `/prompt`, `/pet`, `/timestamps`, and `/quit` are **CLI-only** commands.
+-=======
+-- `/skin`, `/snapshot`, `/export`, `/import`, `/reload`, `/tools`, `/toolsets`, `/browser`, `/config`, `/cron`, `/platforms`, `/paste`, `/image`, `/statusbar`, `/mouse`, `/battery`, `/focus`, `/plugins`, `/indicator`, `/wake`, `/journey`, `/redraw`, `/clear`, `/history`, `/copy`, `/handoff`, `/prompt`, `/pet`, `/hatch`, `/timestamps`, `/subscription`, and `/quit` are **CLI-only** commands.
+->>>>>>> theirs
++- `/skin`, `/backup`, bare `/reload` (`.env`), `/tools`, `/toolsets`, `/browser`, `/config`, `/cron`, `/paste`, `/image`, `/statusbar`, `/mouse`, `/plugins`, `/wake`, `/journey`, `/redraw`, `/clear`, `/history`, `/copy`, `/handoff`, `/prompt`, `/pet`, `/timestamps`, and `/quit` are **CLI-only** commands.

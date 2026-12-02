@@ -1,0 +1,20 @@
+diff --git a/hermes_cli/codex_models.py b/hermes_cli/codex_models.py
+index c94d979939..eb7cdfbc97 100644
+--- a/hermes_cli/codex_models.py
++++ b/hermes_cli/codex_models.py
+@@ -34 +34 @@ _FORWARD_COMPAT_TEMPLATE_MODELS: list[tuple[str, tuple[str, ...]]] = [
+-<<<<<<< ours
++    ("gpt-6.1-sol", ("gpt-6-sol", "gpt-5.6-sol")),
+@@ -37,12 +36,0 @@ _FORWARD_COMPAT_TEMPLATE_MODELS: list[tuple[str, tuple[str, ...]]] = [
+-=======
+-    ("gpt-6.1-sol", ("gpt-6-sol", "gpt-5.6-sol")),
+-    ("gpt-6-sol", ("gpt-5.6-sol", "gpt-5.5")),
+-    ("gpt-6-luna", ("gpt-5.6-luna", "gpt-5.5")),
+-    ("gpt-5.6-sol", ("gpt-5.5", "gpt-5.4")),
+-    ("gpt-5.6-terra", ("gpt-5.5", "gpt-5.4")),
+-    ("gpt-5.6-luna", ("gpt-5.5", "gpt-5.4")),
+-    ("gpt-5.5", ("gpt-5.4", "gpt-5.4-mini")),
+-    # Spark surfaces whenever a compatible template is present; the backend (not Hermes)
+-    # gates real availability by ChatGPT Pro entitlement.
+-    ("gpt-5.3-codex-spark", ("gpt-5.4", "gpt-5.5"))]
+->>>>>>> theirs

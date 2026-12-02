@@ -1,0 +1,53 @@
+diff --git a/hermes_cli/cli_chat_turn_mixin.py b/hermes_cli/cli_chat_turn_mixin.py
+index bcb2426be7..5f9de0cdbe 100644
+--- a/hermes_cli/cli_chat_turn_mixin.py
++++ b/hermes_cli/cli_chat_turn_mixin.py
+@@ -927,2 +926,0 @@ class CLIChatTurnMixin:
+-<<<<<<< ours
+-=======
+@@ -932,8 +929,0 @@ class CLIChatTurnMixin:
+-            elif modern:
+-                from hermes_cli.cli_modern_layout import TEXT_HANG, closing_separator, open_text_block, text_lead
+-                _cprint(open_text_block())
+-                ChatConsole().print(_render_final_assistant_content(response, mode=mode),
+-                                    style=_resp_text, soft_wrap=True,  # terminal wraps; resize re-flows
+-                                    line_prefixes=(text_lead(), TEXT_HANG))
+-                _cprint(closing_separator(True))
+->>>>>>> theirs
+@@ -998,2 +988,2 @@ def print_reply_box(cli, response, *, mode=None):
+-        from hermes_cli.cli_modern_layout import answer_label, closing_separator
+-        _cprint(answer_label())
++        from hermes_cli.cli_modern_layout import TEXT_HANG, closing_separator, open_text_block, text_lead
++        _cprint(open_text_block())
+@@ -1001 +991,2 @@ def print_reply_box(cli, response, *, mode=None):
+-                            style=_resp_text, soft_wrap=True)  # terminal wraps; resize re-flows
++                            style=_resp_text, soft_wrap=True,  # terminal wraps; resize re-flows
++                            line_prefixes=(text_lead(), TEXT_HANG))
+diff --git a/hermes_cli/cli_modal_mixin.py b/hermes_cli/cli_modal_mixin.py
+index 4b480ca660..eec92f538f 100644
+--- a/hermes_cli/cli_modal_mixin.py
++++ b/hermes_cli/cli_modal_mixin.py
+@@ -1056 +1055,0 @@ class CLIModalMixin:
+-<<<<<<< ours
+@@ -1068,2 +1066,0 @@ class CLIModalMixin:
+-=======
+-        question is locked, ``timed_out`` when the deadline expires, ``cancelled`` on an interrupt."""
+@@ -1071 +1067,0 @@ class CLIModalMixin:
+->>>>>>> theirs
+diff --git a/hermes_cli/cli_transcript.py b/hermes_cli/cli_transcript.py
+index 8d5d41e6c2..09925660af 100644
+--- a/hermes_cli/cli_transcript.py
++++ b/hermes_cli/cli_transcript.py
+@@ -191 +191 @@ def editable_payload(item: Any) -> tuple[str, list] | None:
+-    from tools.process_registry_notifications import TimelineNotification
++    from agent.completion_notices.rendering import TimelineNotification
+diff --git a/tests/hermes_cli/test_cli_transcript_chrome.py b/tests/hermes_cli/test_cli_transcript_chrome.py
+index 44cde607dc..0df7b405e9 100644
+--- a/tests/hermes_cli/test_cli_transcript_chrome.py
++++ b/tests/hermes_cli/test_cli_transcript_chrome.py
+@@ -222 +222 @@ def test_recall_moves_the_newest_typed_prompt_into_an_empty_composer():
+-    from tools.process_registry_notifications import TimelineNotification
++    from agent.completion_notices.rendering import TimelineNotification
+@@ -233 +233 @@ def test_recall_never_overwrites_a_draft_or_lifts_system_turns():
+-    from tools.process_registry_notifications import TimelineNotification
++    from agent.completion_notices.rendering import TimelineNotification

@@ -1,0 +1,70 @@
+diff --git a/terminal_backends/process_registry_checkpoint.py b/terminal_backends/process_registry_checkpoint.py
+index e133abeef1..e56c4fc79d 100644
+--- a/terminal_backends/process_registry_checkpoint.py
++++ b/terminal_backends/process_registry_checkpoint.py
+@@ -55,6 +54,0 @@ class ProcessCheckpointMixin:
+-<<<<<<< ours
+-    def _write_checkpoint(self, extra_entries: Optional[list[dict[str, Any]]] = None):
+-        """Write running process metadata to the checkpoint file atomically."""
+-        from terminal_backends.process_registry import _checkpoint_path, _CHECKPOINT_FIELDS
+-        from terminal_backends.hosted_scope import hosted_scope
+-=======
+@@ -69,3 +63,2 @@ class ProcessCheckpointMixin:
+-        from tools.process_registry import _checkpoint_path, _CHECKPOINT_FIELDS
+-        from tools.environments.sandbox_scope import hosted_scope
+->>>>>>> theirs
++        from terminal_backends.process_registry import _checkpoint_path, _CHECKPOINT_FIELDS
++        from terminal_backends.hosted_scope import hosted_scope
+@@ -132 +124,0 @@ class ProcessCheckpointMixin:
+-<<<<<<< ours
+@@ -134,10 +125,0 @@ class ProcessCheckpointMixin:
+-        try:
+-            on_disk = json.loads(path.read_text(encoding="utf-8-sig"))
+-        except (OSError, ValueError):
+-            return []
+-        return [entry for entry in on_disk if isinstance(entry, dict) and entry.get("session_id") not in known
+-                and (log := adoptable_log(entry.get("output_log"))) and Path(log).exists()
+-                and (_exit_path(log).exists() or self._detached_host_fate(
+-                    entry.get("pid"), entry.get("host_start_time")) == "running")]
+-=======
+-        from tools.process_registry_output_log import _exit_path, adoptable_log
+@@ -150 +131,0 @@ class ProcessCheckpointMixin:
+->>>>>>> theirs
+diff --git a/tests/tools/test_process_checkpoint_writers.py b/tests/tools/test_process_checkpoint_writers.py
+index ef1beb2a48..d00c8a9b87 100644
+--- a/tests/tools/test_process_checkpoint_writers.py
++++ b/tests/tools/test_process_checkpoint_writers.py
+@@ -14 +14 @@ import pytest
+-from tools.process_registry import ProcessRegistry
++from terminal_backends.process_registry import ProcessRegistry
+@@ -22 +22 @@ _WRITER = textwrap.dedent('''
+-    from tools.process_registry import process_registry
++    from terminal_backends.process_registry import process_registry
+@@ -91 +91 @@ def test_another_processs_checkpoint_keeps_a_live_writers_running_job():
+-    from tools.process_registry import _checkpoint_path
++    from terminal_backends.process_registry import _checkpoint_path
+@@ -111 +111 @@ def test_a_writer_on_a_recycled_pid_keeps_the_dead_writers_unfingerprinted_entri
+-    from tools.process_registry import _checkpoint_path
++    from terminal_backends.process_registry import _checkpoint_path
+@@ -130 +130 @@ def test_a_managed_workers_entries_name_its_owner_yet_stay_its_own(monkeypatch):
+-    from tools.process_registry import ProcessSession, _checkpoint_path
++    from terminal_backends.process_registry import ProcessSession, _checkpoint_path
+diff --git a/website/docs/developer-guide/tools-runtime.md b/website/docs/developer-guide/tools-runtime.md
+index a666e1be96..c086021c14 100644
+--- a/website/docs/developer-guide/tools-runtime.md
++++ b/website/docs/developer-guide/tools-runtime.md
+@@ -226 +225,0 @@ It also supports:
+-<<<<<<< ours
+@@ -228,7 +226,0 @@ It also supports:
+-PID-safe adoption. Completed output is separate: `terminal_backends/process_registry_results.py`
+-writes one atomic, redacted receipt per process under the profile's
+-`logs/process-results/`. Producers cannot overwrite another parent's results by
+-rewriting the shared PID checkpoint. The registry persists the receipt before
+-releasing its completion event; one-shot linger waits on that event. The existing
+-=======
+-`tools/process_registry_checkpoint.py` owns running-process checkpoints and
+@@ -243 +235 @@ dropped unadopted. Completed output is separate:
+-`tools/process_registry_results.py` writes one atomic, redacted receipt per process
++`terminal_backends/process_registry_results.py` writes one atomic, redacted receipt per process
+@@ -248 +239,0 @@ the receipt before releasing its completion event; one-shot linger waits on that
+->>>>>>> theirs

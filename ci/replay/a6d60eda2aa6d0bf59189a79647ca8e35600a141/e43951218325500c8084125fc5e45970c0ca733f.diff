@@ -1,0 +1,31 @@
+diff --git a/hermes_cli/models.py b/hermes_cli/models.py
+index 18a327e6f7..125a5f210e 100644
+--- a/hermes_cli/models.py
++++ b/hermes_cli/models.py
+@@ -2114,9 +2114 @@ def _fetch_anthropic_models(
+-<<<<<<< ours
+-    from agent.anthropic_credentials import _is_oauth_token
+-    from hermes_cli.config import get_custom_provider_extra_headers
+-=======
+-    try:
+-        from agent.anthropic_credentials import _is_oauth_token, is_native_anthropic_host, anthropic_route_is_oauth
+-    except ImportError:
+-        return None
+-
++    from agent.anthropic_credentials import _is_oauth_token, is_native_anthropic_host, anthropic_route_is_oauth
+@@ -2124 +2116 @@ def _fetch_anthropic_models(
+->>>>>>> theirs
++    from hermes_cli.config import get_custom_provider_extra_headers
+diff --git a/hermes_cli/runtime_provider_backends.py b/hermes_cli/runtime_provider_backends.py
+index 5db826ea12..ee50b53444 100644
+--- a/hermes_cli/runtime_provider_backends.py
++++ b/hermes_cli/runtime_provider_backends.py
+@@ -160,6 +160,2 @@ def _resolve_openrouter_runtime(
+-<<<<<<< ours
+-    from hermes_cli.runtime_provider_custom import (_model_cfg_key_env_for, _owning_entry_credential,
+-                                                    _warn_model_key_withheld)
+-=======
+-    from hermes_cli.runtime_provider_custom import _explicit_key, _model_cfg_key_env_for, _owning_entry_credential
+->>>>>>> theirs
++    from hermes_cli.runtime_provider_custom import (_explicit_key, _model_cfg_key_env_for,
++                                                    _owning_entry_credential, _warn_model_key_withheld)

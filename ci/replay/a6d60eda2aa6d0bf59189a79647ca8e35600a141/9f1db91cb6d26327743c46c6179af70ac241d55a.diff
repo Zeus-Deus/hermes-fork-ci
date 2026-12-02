@@ -1,0 +1,14 @@
+diff --git a/hermes_cli/cli_loops_mixin.py b/hermes_cli/cli_loops_mixin.py
+index edf3dbf6ac..81d7986c74 100644
+--- a/hermes_cli/cli_loops_mixin.py
++++ b/hermes_cli/cli_loops_mixin.py
+@@ -83 +83 @@ def _is_self_injected_turn(text: Any) -> bool:
+-    from tools.process_registry_notifications import TimelineNotification
++    from agent.completion_notices.rendering import TimelineNotification
+diff --git a/tests/hermes_cli/test_blocked_goal_turn_admission.py b/tests/hermes_cli/test_blocked_goal_turn_admission.py
+index d75ed67a22..51b75fb392 100644
+--- a/tests/hermes_cli/test_blocked_goal_turn_admission.py
++++ b/tests/hermes_cli/test_blocked_goal_turn_admission.py
+@@ -92 +92 @@ def test_cli_non_user_or_rejected_input_cannot_revive(blocked_cli, case):
+-    from tools.process_registry_notifications import (
++    from agent.completion_notices.rendering import (

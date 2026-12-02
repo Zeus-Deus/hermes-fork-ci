@@ -1,0 +1,180 @@
+diff --git a/hermes_cli/tools_config.py b/hermes_cli/tools_config.py
+index 1883eb0c1f..576f5e6b82 100644
+--- a/hermes_cli/tools_config.py
++++ b/hermes_cli/tools_config.py
+@@ -322,157 +321,0 @@ def _parse_enabled_flag(value, default: bool = True) -> bool:
+-<<<<<<< ours
+-=======
+-def enabled_mcp_server_names(config: dict) -> set[str]:
+-    """MCP servers globally enabled in config.yaml or by a plugin (shared by platform + cron resolvers). Enabled
+-    unless ``enabled`` is explicitly falsey; portable-plugin servers (in-memory) count — enabling the plugin is
+-    the opt-in."""
+-    from tools.mcp_tool_common import mcp_server_enabled
+-
+-    mcp_servers = (config or {}).get("mcp_servers") or {}
+-    names = {
+-        str(name) for name, server_cfg in mcp_servers.items()
+-        if isinstance(server_cfg, dict) and mcp_server_enabled(server_cfg)
+-    }
+-    try:
+-        projected = _projected_plugin_toolsets()
+-        if projected is None:
+-            from hermes_cli.plugins import get_portable_mcp_server_names_nowait
+-        portable = projected[1] if projected is not None else get_portable_mcp_server_names_nowait()
+-        names |= portable - set(mcp_servers)  # native config wins on a name collision (mirrors _load_mcp_config)
+-    except Exception:
+-        logger.debug("Failed to include portable MCP servers", exc_info=True)
+-    return names
+-
+-
+-#: Toolsets young enough that absence from a saved ``platform_toolsets`` list means "never offered", not
+-#: "declined": saving ``hermes tools`` freezes a platform's composite into an explicit list nothing adds to, so
+-#: a later toolset stays off forever for picker users while ``[hermes-cli]`` users inherit it.
+-#: MUST ship in the same release as the toolset and be emptied in the next: once a released build has put the
+-#: toolset on a checklist, an unchecking user's config is byte-identical to one saved before it existed and this
+-#: rule would turn the opt-out back on (stuck checkbox). ``check_fn``-gated toolsets cost nothing here; never
+-#: probe a remote service from this path — it runs on every CLI start, gateway session and cron tick.
+-_RECENTLY_SHIPPED_TOOLSETS: frozenset = frozenset()
+-
+-
+-def _enable_recently_shipped_toolsets(enabled_toolsets: set[str], config: dict, platform: str) -> None:
+-    """Turn on toolsets that shipped after this platform's saved list (mutates ``enabled_toolsets``). Both "no"s
+-    outlive this: unchecking records ``known_builtin_toolsets`` (declined), and ``agent.disabled_toolsets`` is
+-    subtracted last in :func:`_get_platform_tools`."""
+-    from toolsets import resolve_toolset
+-
+-    offered = (config.get("known_builtin_toolsets") or {}).get(platform)
+-    declined = {str(ts) for ts in offered} if isinstance(offered, list) else set()
+-    default_ts = _platform_default_toolset(platform)
+-    composite_tools = None
+-    for ts_key in sorted(_RECENTLY_SHIPPED_TOOLSETS):
+-        if ts_key in enabled_toolsets or ts_key in declined or not _toolset_allowed_for_platform(ts_key, platform):
+-            continue
+-        # Only enable where staying on the composite would have enabled it anyway; deliberately narrow
+-        # composites (hermes-acp, hermes-webhook) stay narrow.
+-        ts_tools = set(resolve_toolset(ts_key, include_registry=False))
+-        if composite_tools is None:
+-            composite_tools = set(resolve_toolset(default_ts))
+-        if not ts_tools or not ts_tools.issubset(composite_tools):
+-            continue
+-        enabled_toolsets.add(ts_key)
+-
+-
+-def _configurable_subset_of(tool_names: set[str], platform: str) -> set[str]:
+-    """Configurable toolsets whose STATIC membership is within ``tool_names`` (``include_registry=False``: a
+-    runtime-registered tool the composite never listed must not drop the whole toolset)."""
+-    from toolsets import resolve_toolset
+-
+-    return {
+-        ts_key for ts_key, _, _ in CONFIGURABLE_TOOLSETS if _toolset_allowed_for_platform(ts_key, platform)
+-        and (ts_tools := set(resolve_toolset(ts_key, include_registry=False))) and ts_tools <= tool_names}
+-
+-
+-def _default_off_toolsets(platform: str, explicitly_configured: bool) -> set[str]:
+-    """Toolsets to strip from an implicit (composite-derived) enable set. A platform named after a default-off
+-    toolset keeps it, except platform-restricted ones (``discord`` on discord stays OFF).
+-    Platform-native default-off toolsets (``discord`` on discord) are off for unconfigured platforms as a
+-    security opt-in — an explicitly saved list IS that opt-in and lets them through."""
+-    default_off = set(_DEFAULT_OFF_TOOLSETS)
+-    if platform in default_off and platform not in _TOOLSET_PLATFORM_RESTRICTIONS:
+-        default_off.remove(platform)
+-    if explicitly_configured:
+-        default_off -= {ts for ts in default_off if platform in (_TOOLSET_PLATFORM_RESTRICTIONS.get(ts) or ())}
+-    return default_off
+-
+-
+-def _configurable_keys() -> set[str]:
+-    return {ts_key for ts_key, _, _ in CONFIGURABLE_TOOLSETS}
+-
+-
+-def _platform_default_keys() -> set[str]:
+-    return {p["default_toolset"] for p in PLATFORMS.values()}
+-
+-
+-def _explicit_toolsets(
+-    toolset_names: list[str], explicit_known_keys: set[str], config: dict, platform: str,
+-    explicitly_configured: bool) -> set[str]:
+-    """Enabled set when the saved list names configurable/plugin keys directly (subset inference over
+-    ``hermes-cli`` would re-enable disabled toolsets). A mixed list (``[hermes-cli, spotify]``) still expands the
+-    composite through the same resolver as inherited defaults, including credential-enabled tools."""
+-    from toolsets import TOOLSETS
+-
+-    enabled = {ts for ts in toolset_names if ts in explicit_known_keys and _toolset_allowed_for_platform(ts, platform)}
+-    composites = [ts for ts in toolset_names if ts not in explicit_known_keys and ts in TOOLSETS]
+-    if composites:
+-        enabled |= _composite_toolsets(composites, platform, explicitly_configured)
+-    _enable_recently_shipped_toolsets(enabled, config, platform)
+-    return enabled
+-
+-
+-def _composite_toolsets(toolset_names: list[str], platform: str, explicitly_configured: bool) -> set[str]:
+-    """Expand composites, whether inherited or mixed with explicit plugin/toolset entries.
+-    Credential defaults extend real composites, never empty or unresolvable selections."""
+-    from toolsets import resolve_toolset
+-
+-    all_tool_names = {t for ts_name in toolset_names for t in resolve_toolset(ts_name)}
+-    enabled = _configurable_subset_of(all_tool_names, platform)
+-    default_off = _default_off_toolsets(platform, explicitly_configured)
+-    if all_tool_names and _toolset_allowed_for_platform("x_search", platform) and _xai_credentials_present():
+-        enabled.add("x_search")
+-        default_off.discard("x_search")
+-    return enabled - default_off
+-
+-
+-def _enabled_plugin_toolsets(config: dict, platform: str, toolset_names: list[str], plugin_ts_keys: set[str]) -> set[str]:
+-    """Plugin toolsets: on by default unless default-off (catalog spotify) or "known" for this platform
+-    (``known_plugin_toolsets``, written on every save) and absent from the saved list."""
+-    known_for_platform = set((config.get("known_plugin_toolsets", {}) or {}).get(platform, []) or [])
+-    return {
+-        pts for pts in plugin_ts_keys
+-        if pts in toolset_names or (pts not in _DEFAULT_OFF_TOOLSETS and pts not in known_for_platform)
+-    }
+-
+-
+-def _context_engine_active(config: dict) -> bool:
+-    context_cfg = config.get("context") or {}
+-    name = str(context_cfg.get("engine") or "compressor").strip().lower() if isinstance(context_cfg, dict) else "compressor"
+-    return bool(name) and name != "compressor"
+-
+-
+-def _coerce_platform_toolsets_value(value, platform: str):
+-    """Read a list-literal string saved for ``platform_toolsets.<platform>`` as the list it encodes.
+-
+-    The parser is shared with ``hermes doctor`` and ``hermes plugins`` (``toolset_validation``
+-    ``parse_platform_toolsets_value``) so every surface agrees on the user's selection (#115866).
+-    Any other non-list value is warned about once (naming the expected shape) and left as-is, so
+-    the default fallback below is loud rather than silent.
+-    """
+-    if value is None:
+-        return None
+-    parsed = parse_platform_toolsets_value(value)
+-    if parsed is not None:
+-        return parsed
+-    if platform not in _warned_invalid_platform_toolsets:
+-        _warned_invalid_platform_toolsets.add(platform)
+-        logger.warning(
+-            "platform_toolsets.%s is %r, expected a YAML list of toolset names "
+-            "(e.g. [terminal, file, web]) - falling back to the platform default. "
+-            "Run `hermes tools` to reconfigure.", platform, value)
+-    return value
+-
+-
+->>>>>>> theirs
+diff --git a/tools/toolsets.py b/tools/toolsets.py
+index 772bf04e96..f18553627c 100644
+--- a/tools/toolsets.py
++++ b/tools/toolsets.py
+@@ -863,6 +863,4 @@ def _explicit_toolsets(
+-    composite_tools = {
+-        t for ts_name in toolset_names if ts_name not in explicit_known_keys
+-        and (ts_name in TOOLSETS or ts_name in _left_core_core_bundles())
+-        for t in _resolve_preset(ts_name)}
+-    if composite_tools:
+-        enabled |= _configurable_subset_of(composite_tools, platform) - _default_off_toolsets(platform, explicitly_configured)
++    composites = [ts for ts in toolset_names if ts not in explicit_known_keys
++                  and (ts in TOOLSETS or ts in _left_core_core_bundles())]
++    if composites:
++        enabled |= _composite_toolsets(composites, platform, explicitly_configured)
+@@ -880 +878 @@ def _composite_toolsets(toolset_names: list[str], platform: str, explicitly_conf
+-    if _toolset_allowed_for_platform("x_search", platform) and _xai_credentials_present():
++    if all_tool_names and _toolset_allowed_for_platform("x_search", platform) and _xai_credentials_present():

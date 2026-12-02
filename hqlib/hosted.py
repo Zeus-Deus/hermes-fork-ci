@@ -53,6 +53,38 @@ def manifest(git, tip):
                   if Path(p).match('test_*.py') and not {'docker', 'e2e', 'integration'}.intersection(Path(p).parts))
 
 
+def replay_pick(git, cfg, base, patch):
+    # A reviewed conflict resolution is data, never a submission branch or a new test exemption.
+    # Make the replay reproducible while preserving the original author and source trailers.
+    git = Git(git.cwd, env={'GIT_COMMITTER_DATE': git('show', '-s', '--format=%aI', patch.sha)})
+    folder = Path(__file__).resolve().parents[1] / 'ci' / 'replay' / base
+    index = folder / 'trees.json'
+    row = json.loads(index.read_text()).get(patch.sha) if index.exists() else None
+    try:
+        status = ops.pick(git, cfg, patch.sha, patch.slug, None)
+    except Stop:
+        files = ops.unmerged(git)
+        if not files or not row or git('rev-parse', 'CHERRY_PICK_HEAD') != patch.sha:
+            raise
+        git('checkout', '--conflict=merge', '--', *files)
+        git('add', '--', *files)
+        finish = ('-c', 'core.editor=true', 'cherry-pick', '--continue')
+    else:
+        if status != 'ok' or not row:
+            return status
+        finish = ('commit', '--amend', '--no-edit')
+    if git('write-tree') != row[0]:
+        raise Stop(f'{patch.slug}: replay preimage changed')
+    # No fuzzy merge: the digest of the entire index was checked above, not just hunk context.
+    git('apply', '--index', '--unidiff-zero', str(folder / (patch.sha + '.diff')))
+    if git('write-tree') != row[1]:
+        raise Stop(f'{patch.slug}: resolution tree mismatch')
+    git(*finish)
+    if git('rev-parse', 'HEAD^{tree}') != row[1] or git('rev-parse', 'HEAD~1^{tree}') == row[1]:
+        raise Stop(f'{patch.slug}: invalid resolved commit')
+    return 'ok'
+
+
 def prepare(mode):
     cfg = load_config()
     if mode not in ('fixture', 'broken', 'latest'):
@@ -91,7 +123,7 @@ def prepare(mode):
     if old != base_tag:
         for patch in patches:
             try:
-                if ops.pick(git, cfg, patch.sha, patch.slug, None) != 'ok':
+                if replay_pick(git, cfg, base, patch) != 'ok':
                     raise Stop('patch is empty on the new base')
             except Stop:
                 source = patch.sources[0].split()[-1]

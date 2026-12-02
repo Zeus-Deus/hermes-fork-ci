@@ -1,0 +1,15 @@
+diff --git a/tui_gateway/model_switch.py b/tui_gateway/model_switch.py
+index 72cd05ad92..08f5d5fd58 100644
+--- a/tui_gateway/model_switch.py
++++ b/tui_gateway/model_switch.py
+@@ -368,8 +367,0 @@ def _apply_model_switch(
+-<<<<<<< ours
+-=======
+-    if (notice := getattr(result, "usage_notice", "")) and sid:
+-        # Window plans, Large model: a warning, never a confirm. The existing notice event, so desktop
+-        # (toast) and TUI (status line) show it for every switch path, live or applied at turn start.
+-        _emit("notification.show", sid, {
+-            "text": f"⚠ {notice}", "level": "warn", "kind": "ttl", "ttl_ms": 8000,
+-            "key": LARGE_MODEL_NOTICE_KEY, "id": LARGE_MODEL_NOTICE_KEY})
+@@ -377 +368,0 @@ def _apply_model_switch(
+->>>>>>> theirs

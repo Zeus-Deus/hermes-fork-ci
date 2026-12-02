@@ -1,0 +1,73 @@
+diff --git a/hermes_cli/cli_commands_mixin.py b/hermes_cli/cli_commands_mixin.py
+index 6a6e1ff7f4..28d90d7432 100644
+--- a/hermes_cli/cli_commands_mixin.py
++++ b/hermes_cli/cli_commands_mixin.py
+@@ -738,14 +737,0 @@ class CLICommandsMixin(CLICommandsSessionToolsMixin, CLIHandoffMixin):
+-<<<<<<< ours
+-=======
+-    def _handle_sessions_command(self, cmd_original: str) -> None:
+-        """Browse sessions when interactive; explicit targets delegate to /resume."""
+-        if getattr(self, "_agent_running", False):
+-            return _cp(f"  {_t('shared.agent_busy', command='/sessions')}")
+-        from hermes_cli.cli_session_browser import show_session_choices
+-        arg = _command_arg(cmd_original)
+-        if arg and arg.lower() not in {"list", "ls", "browse"}:
+-            self._handle_resume_command(f"/resume {arg}")
+-        else:
+-            show_session_choices(self, reason="sessions")
+-
+->>>>>>> theirs
+diff --git a/hermes_cli/session_listing.py b/hermes_cli/session_listing.py
+index 3190e80c13..01dc50f23a 100644
+--- a/hermes_cli/session_listing.py
++++ b/hermes_cli/session_listing.py
+@@ -97 +96,0 @@ def query_session_listing(
+-<<<<<<< ours
+@@ -100,6 +99 @@ def query_session_listing(
+-    interface handle) when given, else through ``session_db``.
+-=======
+-    since an id match may be the only handle. Rows are read through ``persistence`` (a storage
+-    interface handle) when given, else through ``session_db``. ``limit=None`` lists every eligible row
+-    (an unbounded window; ``session_db`` takes SQLite's negative LIMIT for it).
+->>>>>>> theirs
++    interface handle) when given, else through ``session_db``. ``limit=None`` lists every eligible row.
+@@ -116 +109,0 @@ def query_session_listing(
+-<<<<<<< ours
+@@ -118,3 +110,0 @@ def query_session_listing(
+-        ), SessionWindow(limit=max(limit * 4, limit)))
+-=======
+-            order=SessionOrder.LAST_ACTIVE if search else SessionOrder.STARTED_AT,
+@@ -122 +111,0 @@ def query_session_listing(
+->>>>>>> theirs
+diff --git a/tests/hermes_cli/test_cli_session_browser.py b/tests/hermes_cli/test_cli_session_browser.py
+index 0bf81dadc9..0eb116c0ae 100644
+--- a/tests/hermes_cli/test_cli_session_browser.py
++++ b/tests/hermes_cli/test_cli_session_browser.py
+@@ -33 +33 @@ def browser_cli(store):
+-    """The CLI on its gateway session store, as the CLI runs it: reads go through the read-only reader on
++    """The CLI on its gateway session store, as main runs it: reads go through the read-only reader on
+@@ -84 +84 @@ def test_browser_listing_has_no_recency_cap_and_keeps_cli_policy(browser_cli, st
+-@pytest.mark.parametrize("command", ["/sessions", "/resume", "/sessions list", "/resume list", "/resume ls", "/resume browse"])
++@pytest.mark.parametrize("command", ["/resume", "/resume list", "/resume ls", "/resume browse"])
+@@ -168 +168 @@ async def test_worker_browser_suspends_real_prompt_toolkit_and_restores_on_cance
+-@pytest.mark.parametrize("command", ["/sessions", "/resume", "/resume list"])
++@pytest.mark.parametrize("command", ["/resume", "/resume list"])
+@@ -188 +188 @@ def test_noninteractive_listing_is_nonblocking_and_cell_width_bounded(browser_cl
+-@pytest.mark.parametrize("command", ["/sessions", "/resume", "/resume list"])
++@pytest.mark.parametrize("command", ["/resume", "/resume list"])
+@@ -243 +243 @@ def test_resume_alias_keeps_existing_title_resolution(browser_cli, store, monkey
+-@pytest.mark.parametrize("command", ["/sessions", "/resume", "/resume list"])
++@pytest.mark.parametrize("command", ["/resume", "/resume list"])
+diff --git a/tests/hermes_cli/test_session_switch_mid_turn_guard.py b/tests/hermes_cli/test_session_switch_mid_turn_guard.py
+index 06705dd19e..7f5dba7719 100644
+--- a/tests/hermes_cli/test_session_switch_mid_turn_guard.py
++++ b/tests/hermes_cli/test_session_switch_mid_turn_guard.py
+@@ -58,7 +58 @@ def cli(tmp_path, monkeypatch):
+-<<<<<<< ours
+-@pytest.mark.parametrize("command", ["/branch explore", "/resume other"])
+-=======
+-@pytest.mark.parametrize("command", [
+-    "/branch explore", "/resume other", "/sessions other", "/sessions", "/sessions list", "/resume", "/resume list",
+-])
+->>>>>>> theirs
++@pytest.mark.parametrize("command", ["/branch explore", "/resume other", "/resume", "/resume list"])
