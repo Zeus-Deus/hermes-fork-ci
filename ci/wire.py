@@ -45,6 +45,10 @@ def capture(home):
         # Upstream event_replay.py generates a fresh UUID on every process start.
         ready['payload']['replay_epoch'] = '<process epoch>'
         for i, (method, params) in enumerate(REQUESTS, 1):
+            if params.get('key') == 'project':
+                # The client asks about its project, not the changing application checkout.
+                project = home/'project'; project.mkdir()
+                params = {**params, 'cwd': str(project)}
             writer.write(json.dumps(dict(jsonrpc='2.0', id=i, method=method, params=params))+'\n')
             writer.flush()
             while True:
@@ -82,7 +86,17 @@ def main():
                     home.rename(empty)
         bare = at(os.environ['BASE']); candidate = at(os.environ['TIP'])
         if bare != candidate:
-            raise ValueError('stock-client responses or event order differ from official')
+            # Only synthetic inputs are used. Log differing field paths, not payloads.
+            def differences(a, b, path):
+                if type(a) is type(b) and isinstance(a, (dict, list)):
+                    left = set(a) if isinstance(a, dict) else set(range(len(a)))
+                    right = set(b) if isinstance(b, dict) else set(range(len(b)))
+                    for k in sorted(left | right):
+                        child = f'{path}.{k}'
+                        if k not in left or k not in right: yield child
+                        else: yield from differences(a[k], b[k], child)
+                elif a != b or type(a) is not type(b): yield path
+            raise ValueError('stock-client responses/events differ: '+', '.join(differences(bare,candidate,'frame'))[:1500])
         print('Matched stock-client frames:', len(bare))
 
 

@@ -107,8 +107,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 xdg-utils libatspi2.0-0 libdrm2 libgbm1 libasound2t64
+          uv pip install --python "$HERMES_PYTHON" --no-deps --editable .
+          test -x "${HERMES_PYTHON%/*}/hermes"
+          printf '%s\n' "${HERMES_PYTHON%/*}" >> "$GITHUB_PATH"
       - name: Execute required suite
-        run: PYTHONPATH="$RUNNER_TEMP/controller" /usr/bin/python3 -m hqlib.hosted lane "$LANE"
+        run: PYTHONPATH="$RUNNER_TEMP/controller:$GITHUB_WORKSPACE" /usr/bin/python3 -m hqlib.hosted lane "$LANE"
       - if: always() && !contains(fromJSON('["apps/desktop","ui-tui","web","patch"]'), matrix.lane)
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:

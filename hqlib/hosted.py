@@ -221,12 +221,14 @@ def patch_checks(git, base, tip):
             if files:
                 red.update(js(root, files))
         return red
-    if failures := run():
-        raise ValueError('patch tests fail: ' + ', '.join(failures))
+    candidate_failures = run()
     for root in queue.JS_ROOTS[:3]:
         if any(p.startswith(root+'/') and p.endswith(('.ts','.tsx','.mts')) for p in changed):
             sp.run(['pnpm','run','typecheck'], cwd=root, check=True)
     switch(git, overlay); failed = run()
+    if candidate_failures:
+        raise ValueError('patch tests fail on candidate: ' + ', '.join(sorted(candidate_failures)) +
+                         '; failing bare-official overlay files: ' + ', '.join(sorted(failed)))
     for patch in queue.patches(git, base, tip):
         owned = queue.test_files(queue.changed_files(git, patch.sha+'^', patch.sha))
         if patch.test == 'red' and not set(owned).intersection(failed):
@@ -250,7 +252,9 @@ def lane(kind):
                     print('Bare control:', path, cause[0]); continue
                 trials = [python_files([path])[0] for _ in range(2)]
                 if any(trials):
-                    raise ValueError('candidate-only Python failure: '+path)
+                    # Preserve test IDs, not raw stdout, temporary paths or mutable test data.
+                    ids = [line.split(' - ')[0] for line in cause[1] if line.startswith(('FAILED tests/', 'ERROR tests/'))]
+                    raise ValueError('unexplained Python failure: '+path+' '+', '.join(ids)[:800])
                 print('Flaky under load:', path)
     elif kind in queue.JS_ROOTS[:3]:
         failed = js(kind, [])
