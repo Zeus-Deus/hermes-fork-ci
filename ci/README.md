@@ -1,0 +1,7 @@
+# Report-only controller
+
+Only the `tools` controller runs. Application commits travel as a base-relative Git bundle, not workflow branches. The repository token cannot change distribution. No workflow creates a release receipt for `hq release`. No notification or fixer is connected. The scheduled job follows GitHub's published latest stable release, not the greatest version tag. Dispatch `fixture` to replay the measurement, or `broken` to exercise the real frozen-storage check. `warm` restores dependency downloads only: fresh test and rehearsal results are always required. The `prime` dispatch fills the fixture downloads from untouched official with no candidate checkout.
+
+## Future repair intake (closed in shadow)
+
+A future submitter may write to a separate repairs repository, never distribution. A trusted controller will accept the numeric allowlisted repository and writer IDs, incident/run ID, attempt and exact single-commit head and parent; verify them through the API. Read the commit as data. It must preserve the failed patch's source and intent and touch only its original files/tests. Reject workflows, gate changes, new exceptions and stale parents. Rebuild under the trusted controller; the request branch is never the workflow or release branch. The owner must approve a repaired candidate by SHA after the full gate. No PR, comment or unsigned shadow issue authorizes work on another machine.

@@ -1,0 +1,15 @@
+name: Manager unit checks
+on:
+  push:
+    branches: [tools]
+  pull_request:
+    branches: [tools]
+permissions: {contents: read}
+jobs:
+  manager:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - run: python3 -m unittest tests.test_hq
