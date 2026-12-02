@@ -1,0 +1,45 @@
+name: Shadow fixture diagnostics
+on: workflow_dispatch
+permissions: {}
+jobs:
+  observe:
+    if: github.repository == 'Zeus-Deus/hermes-fork-ci' && github.ref == 'refs/heads/tools' && github.actor_id == '100132710'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [desktop, fifo]
+        side: [official, candidate]
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {path: controller, persist-credentials: false}
+      - env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          mv controller "$RUNNER_TEMP/"
+          git init -q
+          git fetch -q --no-tags --depth=40 https://github.com/Zeus-Deus/hermes-fork.git refs/tags/v0.0.2
+          test "$(git rev-parse FETCH_HEAD^{commit})" = 7f7b9b6073cb7ecbe0f3f611c441698ebd39f54e
+          rev=7f7b9b6073cb7ecbe0f3f611c441698ebd39f54e
+          if [[ $SIDE == official ]]; then rev=a428f5344f777ccafe389c79d5b09384abef1437; fi
+          git checkout -q --detach "$rev"
+      - uses: ./.github/actions/setup-pm
+        with:
+          toolchain: all
+          extras: '["all","anthropic","bedrock","mistral","fal","modal","daytona","parallel-web","keychain"]'
+          test-environment: 'true'
+          cache: 'false'
+          cache-python: 'false'
+          cache-node: 'false'
+      - if: matrix.kind == 'desktop'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 xdg-utils libatspi2.0-0 libdrm2 libgbm1 libasound2t64
+          uv pip install --python "$HERMES_PYTHON" --no-deps --editable .
+          export PATH="${HERMES_PYTHON%/*}:$PATH" HERMES_DESKTOP_PYTHON="$HERMES_PYTHON"
+          just js-install && just electron-runtime && just desktop-build
+          python3 "$RUNNER_TEMP/controller/ci/observe.py" desktop
+      - if: matrix.kind == 'fifo'
+        run: python3 "$RUNNER_TEMP/controller/ci/observe.py" fifo

@@ -309,8 +309,8 @@ lifecycle_prepare() {
     -e R_TAG_ONLY="$TAG_ONLY" -e R_PRERELEASE="$PRERELEASE" -e R_DRAFT="$DRAFT"
     -e FG_REPOS="$DIST=$gh/fork.git $UPSTREAM=$gh/official.git" -e FG_UPSTREAM="${upstream# }")
   if [ "$SHADOW" = true ]; then
-    # Keep partial-clone negotiation; cap client index-pack parallelism too.
-    EXTRA_RUN_ARGS+=(-e HQ_SIM_HOSTED=1 -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=pack.threads -e GIT_CONFIG_VALUE_0=1)
+    # Bound server-side packing only. Devices refuse injected Git configuration.
+    EXTRA_RUN_ARGS+=(-e HQ_SIM_HOSTED=1)
   fi
   host_check PASS "lab prepared: $DIST = $(basename "$DIST_PATH") + rehearsal tags $TAG_ONLY, $PRERELEASE, $DRAFT; $UPSTREAM = $(basename "$MIRROR") + $NEXT_OFFICIAL on ${NEXT_OFFICIAL_SHA:0:12}; previous build $PREV (${PREV_SHA:0:12}); throwaway CA in image $LC_IMAGE"
 }
