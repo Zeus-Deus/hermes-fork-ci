@@ -187,6 +187,9 @@ class Server(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     git_slots = threading.BoundedSemaphore(4)
+    # Serialize hosted Git workers. A second connection is normal during a
+    # partial clone: wait for capacity instead of failing it immediately.
+    hosted_git_slot = threading.BoundedSemaphore(1)
     protocol_version = "HTTP/1.1"
     server_version = "fakegh/1"
 
@@ -211,10 +214,15 @@ class Handler(BaseHTTPRequestHandler):
             handle.write(json.dumps(entry) + "\n")
 
     def _body(self) -> bytes:
+        # Upload-pack requests contain negotiation packets, never packfiles.
+        # Reject oversized requests before allocating in waiting HTTP threads.
+        limit = 16 * 1024 * 1024 if os.environ.get("HQ_SIM_HOSTED") == "1" else None
         if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
             data = bytearray()
             while True:
-                size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                size = int(self.rfile.readline(8192).split(b";")[0].strip(), 16)
+                if size < 0 or (limit is not None and len(data) + size > limit):
+                    raise OverflowError("request too large")
                 if size == 0:
                     while self.rfile.readline() not in (b"\r\n", b"\n", b""):
                         pass
@@ -222,6 +230,8 @@ class Handler(BaseHTTPRequestHandler):
                 data += self.rfile.read(size)
                 self.rfile.readline()
         length = int(self.headers.get("Content-Length") or 0)
+        if length < 0 or (limit is not None and length > limit):
+            raise OverflowError("request too large")
         return self.rfile.read(length) if length else b""
 
     def _send(self, status: int, body: bytes | str = b"", ctype: str = "application/json; charset=utf-8",
@@ -268,7 +278,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def _route(self):
         self.host = (self.headers.get("Host") or "").split(":")[0].lower()
-        body = self._body() if self.command == "POST" else b""
+        try:
+            body = self._body() if self.command == "POST" else b""
+        except (OverflowError, ValueError) as error:
+            self.close_connection = True
+            return self._send(413 if isinstance(error, OverflowError) else 400, "invalid request body", "text/plain",
+                              {"Connection": "close"})
         try:
             state = load_state()
             path, _, query = self.path.partition("?")
@@ -375,12 +390,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._record(0, full, push=True)
                 return self._send(401, "Unauthorized", "text/plain; charset=UTF-8",
                                   {"WWW-Authenticate": 'Basic realm="GitHub"'}, repo=full)
-            if not self.git_slots.acquire(blocking=False):
+            hosted = os.environ.get("HQ_SIM_HOSTED") == "1"
+            slots = self.hosted_git_slot if hosted else self.git_slots
+            if not slots.acquire(timeout=180 if hosted else 0):
                 return self._send(503, 'simulated Git service busy', 'text/plain', repo=full)
             try:
                 return self._git_http(full, entry, rest, query, body)
             finally:
-                self.git_slots.release()
+                slots.release()
         if rest == ["releases", "latest"]:
             release = latest_release(entry)
             if not release:
@@ -420,10 +437,11 @@ class Handler(BaseHTTPRequestHandler):
         if not link.exists():
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(entry["path"])
-        config = {"uploadpack.allowFilter": os.environ.get("HQ_SIM_FILTER", "true"), "uploadpack.allowAnySHA1InWant": "true",
+        hosted = os.environ.get("HQ_SIM_HOSTED") == "1"
+        config = {"uploadpack.allowFilter": "true", "uploadpack.allowAnySHA1InWant": "true",
                   "uploadpack.allowReachableSHA1InWant": "true", "uploadpack.allowTipSHA1InWant": "true",
                   "http.receivepack": "false", "safe.directory": "*"}
-        if os.environ.get("HQ_SIM_FILTER") == "false":
+        if hosted:
             # A CPU quota is not a CPU affinity mask. Bound Git's per-thread
             # delta search and mapping caches on the hosted rehearsal server.
             config.update({"pack.threads": "1", "pack.window": "0",
@@ -443,7 +461,7 @@ class Handler(BaseHTTPRequestHandler):
             env["HTTP_GIT_PROTOCOL"] = self.headers["Git-Protocol"]
         if self.headers.get("Content-Encoding"):
             env["HTTP_CONTENT_ENCODING"] = self.headers["Content-Encoding"]
-        if os.environ.get("HQ_SIM_FILTER") == "false":
+        if hosted:
             return self._hosted_git(env, body, full)
         proc = subprocess.Popen(["git", "http-backend"], env=env, stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)

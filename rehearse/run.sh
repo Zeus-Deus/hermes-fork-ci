@@ -233,10 +233,14 @@ lifecycle_prepare() {
   # Copies that borrow the objects (alternates): the extra tags below never touch the originals.
   mkdir -p "$gh"
   if [ "$SHADOW" = true ]; then
-    # These are disposable shallow fixtures, not the lab's full mirrors. Keep
-    # the shallow boundaries and pack files, but no promisor or remote helpers.
-    cp -a --reflink=auto "$DIST_PATH" "$gh/fork.git" && cp -a --reflink=auto "$MIRROR" "$gh/official.git" || return 1
+    # Hardlink immutable objects, not refs or config. Refuse shallow sources:
+    # tag-pinned partial clients must be able to fetch every advertised root.
+    for repo in "$DIST_PATH" "$MIRROR"; do
+      test "$(git -C "$repo" rev-parse --is-shallow-repository)" = false || return 1
+    done
+    git clone -q --mirror --local "$DIST_PATH" "$gh/fork.git" && git clone -q --mirror --local "$MIRROR" "$gh/official.git" || return 1
     for repo in "$gh/fork.git" "$gh/official.git"; do
+      git -C "$repo" config --remove-section remote.origin || return 1
       GIT_NO_LAZY_FETCH=1 git -C "$repo" fsck --connectivity-only --no-dangling || return 1
       test ! -s "$repo/objects/info/alternates" || return 1
     done
@@ -305,8 +309,8 @@ lifecycle_prepare() {
     -e R_TAG_ONLY="$TAG_ONLY" -e R_PRERELEASE="$PRERELEASE" -e R_DRAFT="$DRAFT"
     -e FG_REPOS="$DIST=$gh/fork.git $UPSTREAM=$gh/official.git" -e FG_UPSTREAM="${upstream# }")
   if [ "$SHADOW" = true ]; then
-    # These are tiny history fixtures. Serve complete packs on the memory-limited VM.
-    EXTRA_RUN_ARGS+=(-e HQ_SIM_FILTER=false)
+    # Keep partial-clone negotiation; cap client index-pack parallelism too.
+    EXTRA_RUN_ARGS+=(-e HQ_SIM_HOSTED=1 -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=pack.threads -e GIT_CONFIG_VALUE_0=1)
   fi
   host_check PASS "lab prepared: $DIST = $(basename "$DIST_PATH") + rehearsal tags $TAG_ONLY, $PRERELEASE, $DRAFT; $UPSTREAM = $(basename "$MIRROR") + $NEXT_OFFICIAL on ${NEXT_OFFICIAL_SHA:0:12}; previous build $PREV (${PREV_SHA:0:12}); throwaway CA in image $LC_IMAGE"
 }

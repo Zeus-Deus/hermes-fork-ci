@@ -30,6 +30,8 @@ minutes, two containers side by side.
 | `previous-build` | Only if an older build tag exists: install it, `hermes update --yes`. | The normal update button moves a device from the previous build to this one, including across a new official base. |
 | `no-record` | The build installed by tag without the `stable` record, then `hermes update --check` and `hermes update --yes`. | A device that lost its channel record fails or holds: HEAD does not move, no remote is added, nothing is pushed. The report quotes what the updater printed. |
 
+**Hosted shadow transport.** The server fetches complete histories for the selected release tags and the unrelated `tools` branch. This costs a full base-history download per runner, but local fixture copies hardlink the objects. Shallow servers can reject the manager ref during the installer's tag-pinned partial clone; disabling blob filters makes that retry much more expensive. The simulator instead honors the filter, queues Git requests and runs one pack worker at a time. `python3 -m unittest rehearse.test_transport` checks five concurrent HTTPS clones and lazy reads using only synthetic objects. That check does not replace a device scenario or its shape comparison.
+
 ## How the chats work without a model
 
 `fake_model.py` is an OpenAI-compatible endpoint on 127.0.0.1 inside the container. It answers

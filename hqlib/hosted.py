@@ -156,6 +156,13 @@ def python_files(paths, slice_id=None):
         start = '--- '+block+' ---\n'
         body = p.stdout.rpartition(start)[2].split('\n--- ',1)[0].split('\n=== ',1)[0]
         signature[block] = sorted({line.strip() for line in body.splitlines() if re.match(r'^(FAILED |ERROR |E +\S)',line)})
+    # Report source locations, never daemon logs or user-controlled assertion text.
+    if failed and 'tests/gateway/test_journey_compress_restart_fifo.py' in failed:
+        print('FIFO traceback source lines:', sorted(set(re.findall(
+            r'tests/gateway/test_journey_compress_restart_fifo\.py:(\d+)\b', p.stdout))))
+        print('FIFO diagnostic categories:', [label for label in ('automatic compression never published',
+              'admission rows', 'AF_UNIX path too long', 'TimeoutError', 'ConnectionRefusedError',
+              'ModuleNotFoundError', 'FileNotFoundError') if label in p.stdout])
     return {f:(kind, tuple(signature.get(f, []))) for f,kind in failed.items()}, completed
 
 

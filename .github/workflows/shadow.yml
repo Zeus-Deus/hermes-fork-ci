@@ -120,6 +120,8 @@ jobs:
           uv pip install --python "$HERMES_PYTHON" --no-deps --editable .
           test -x "${HERMES_PYTHON%/*}/hermes"
           printf '%s\n' "${HERMES_PYTHON%/*}" >> "$GITHUB_PATH"
+          # Electron's source backend does not resolve a Python interpreter from PATH.
+          printf 'HERMES_DESKTOP_PYTHON=%s\n' "$HERMES_PYTHON" >> "$GITHUB_ENV"
       - name: Execute required suite
         run: PYTHONPATH="$RUNNER_TEMP/controller:$GITHUB_WORKSPACE" /usr/bin/python3 -m hqlib.hosted lane "$LANE"
       - if: failure() && hashFiles('failed-files.json') != ''

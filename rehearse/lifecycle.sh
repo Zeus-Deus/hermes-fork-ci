@@ -43,6 +43,19 @@ A_TURNS=0 C_TURNS=0
 
 fg() { local command="$1"; shift; python3 "$R/fakegh.py" "$command" --state "$FG" "$@"; }
 
+hosted_transport_report() {
+  local rc events=/sys/fs/cgroup/memory.events peak=/sys/fs/cgroup/memory.peak
+  if ! kill -0 "$FG_PID" 2>/dev/null; then
+    wait "$FG_PID"; rc=$?
+    check FAIL "simulated Git service stopped before the scenario exited" "exit $rc"
+  fi
+  if [[ -r $events ]]; then
+    check INFO "container memory events" "$(<"$events")"
+    if grep -Eq '^oom_kill [1-9][0-9]*$' "$events"; then check FAIL "a process was OOM-killed during the scenario"; fi
+  fi
+  if [[ -r $peak ]]; then check INFO "container peak memory (bytes)" "$(<"$peak")"; fi
+}
+
 start_fakegh() {
   step "simulated GitHub"
   local args=() item
@@ -52,8 +65,8 @@ start_fakegh() {
   python3 "$R/fakegh.py" serve --state "$FG" --cert /scripts/tls/server.crt --key /scripts/tls/server.key \
     > "$FG/server.log" 2>&1 &
   FG_PID=$!
-  if [[ ${HQ_SIM_FILTER:-} == false ]]; then
-    trap 'if ! kill -0 "$FG_PID" 2>/dev/null; then wait "$FG_PID"; check INFO "simulated server exit: $?"; fi; if [[ -r /sys/fs/cgroup/memory.events ]]; then check INFO "container memory events" "$(</sys/fs/cgroup/memory.events)"; fi' EXIT
+  if [[ ${HQ_SIM_HOSTED:-} == 1 ]]; then
+    trap hosted_transport_report EXIT
   fi
   local i
   for i in $(seq 1 50); do
