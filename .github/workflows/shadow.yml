@@ -99,9 +99,14 @@ jobs:
         run: '"$HERMES_PYTHON" -c "import hermes_agent.compat as c; c.install(); import sqlite_support as s; assert not s.is_sqlite_wal_reset_vulnerable()"'
       - if: contains(fromJSON('["apps/desktop","ui-tui","web","patch"]'), matrix.lane)
         run: just js-install
+      - name: Install desktop test dependencies
+        if: matrix.lane == 'patch'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 xdg-utils libatspi2.0-0 libdrm2 libgbm1 libasound2t64
       - name: Execute required suite
         run: PYTHONPATH="$RUNNER_TEMP/controller" /usr/bin/python3 -m hqlib.hosted lane "$LANE"
-      - if: '!contains(fromJSON(''["apps/desktop","ui-tui","web","patch"]''), matrix.lane)'
+      - if: always() && !contains(fromJSON('["apps/desktop","ui-tui","web","patch"]'), matrix.lane)
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: shard-${{ github.run_attempt }}-${{ matrix.lane }}
@@ -142,12 +147,8 @@ jobs:
     if: always()
     needs: [prepare, tests, rehearsals]
     runs-on: ubuntu-24.04
-    permissions: {contents: read}
+    permissions: {contents: read, actions: read}
     steps:
-      - name: Require every job to have finished successfully
-        env:
-          RESULTS: ${{ join(needs.*.result, ',') }}
-        run: test "$RESULTS" = success,success,success
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with: {persist-credentials: false}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
@@ -160,3 +161,27 @@ jobs:
       - env:
           TIP: ${{ needs.prepare.outputs.tip }}
         run: python3 -m hqlib.hosted union "$TIP"
+      - if: always()
+        name: Require each named job and matrix leg
+        env:
+          RESULTS: ${{ join(needs.*.result, ',') }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m hqlib.hosted jobs "$GITHUB_RUN_ID"
+          test "$RESULTS" = success,success,success
+  incident:
+    if: always() && needs.verdict.result != 'success' && github.ref == 'refs/heads/tools' && github.repository == 'Zeus-Deus/hermes-fork-ci'
+    needs: verdict
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: shadow-issue-writer
+    permissions: {contents: read, actions: read, issues: write}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.run_id }}
+          SOURCE_ATTEMPT: ${{ github.run_attempt }}
+          VERDICT: ${{ needs.verdict.result }}
+        run: python3 -m hqlib.shadow_report

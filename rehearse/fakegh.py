@@ -411,7 +411,7 @@ class Handler(BaseHTTPRequestHandler):
         if not link.exists():
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(entry["path"])
-        config = {"uploadpack.allowFilter": "true", "uploadpack.allowAnySHA1InWant": "true",
+        config = {"uploadpack.allowFilter": os.environ.get("HQ_SIM_FILTER", "true"), "uploadpack.allowAnySHA1InWant": "true",
                   "uploadpack.allowReachableSHA1InWant": "true", "uploadpack.allowTipSHA1InWant": "true",
                   "http.receivepack": "false", "safe.directory": "*"}
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GIT_PROJECT_ROOT": str(root),

@@ -119,6 +119,14 @@ def prepare(mode):
     Path('manifest.json').write_text(json.dumps(files))
 
 
+def require_jobs(jobs):
+    wanted = ['prepare', *[f'tests ({i})' for i in [*range(1,SLICES+1), *queue.JS_ROOTS[:3], 'patch']],
+              *[f'rehearsals ({s})' for s in ('fork-then-official,official-base','lc-c-cli','no-record','official-to-fork')]]
+    finished = [j['name'] for j in jobs if j['name'] in wanted and j['conclusion'] == 'success']
+    if collections.Counter(finished) != collections.Counter(wanted):
+        raise ValueError('missing or unsuccessful required jobs: '+', '.join(sorted(set(wanted)-set(finished))))
+
+
 def verify_union(tip, expected, reports):
     if len(reports) != SLICES or {r['slice'] for r in reports} != set(range(1, SLICES+1)):
         raise ValueError('missing or duplicate shard')
@@ -141,7 +149,14 @@ def python_files(paths, slice_id=None):
     if (len(completed) != len(set(completed)) or not set(failed) <= set(completed)
             or paths and set(completed) != set(paths)):
         raise ValueError('invalid Python completions')
-    return failed, completed
+    # The broad 'assert' bucket alone could waive a different regression in the same file.
+    # Only use a stable pytest diagnostic as a bare-official waiver; anything else needs retries.
+    signature = {}
+    for block in re.split(r'^--- (\S+\.py) ---$', p.stdout.partition('=== Failure output ===')[2], flags=re.M)[1:][::2]:
+        start = '--- '+block+' ---\n'
+        body = p.stdout.rpartition(start)[2].split('\n--- ',1)[0].split('\n=== ',1)[0]
+        signature[block] = sorted({line.strip() for line in body.splitlines() if re.match(r'^(FAILED |ERROR |E +\S)',line)})
+    return {f:(kind, tuple(signature.get(f, []))) for f,kind in failed.items()}, completed
 
 
 def switch(git, rev):
@@ -167,6 +182,30 @@ def js(root, files):
                 for r in rows if r['name'] in failures}
 
 
+def browser_specs(files):
+    """Desktop e2e specs belong to Playwright, not Vitest. Demand a result for each file."""
+    root = Path('apps/desktop')
+    sp.run(['just','electron-runtime'], check=True)
+    sp.run(['just','desktop-build'], check=True)
+    with tempfile.TemporaryDirectory() as d:
+        report = Path(d)/'result.json'
+        p = sp.run(['xvfb-run','-a','--server-args=-screen 0 1280x1024x24','pnpm','exec','playwright','test',
+                    '--workers=1','--reporter=json',*[p.removeprefix('apps/desktop/') for p in files]],
+                   cwd=root, env={**os.environ, 'PLAYWRIGHT_JSON_OUTPUT_NAME':str(report)})
+        data = json.loads(report.read_text()); ran = set(); failed = set()
+        def visit(suite):
+            for spec in suite.get('specs', []):
+                path = 'apps/desktop/e2e/' + spec['file']
+                results = [r['status'] for t in spec['tests'] for r in t['results']]
+                if any(s != 'skipped' for s in results): ran.add(path)
+                if not spec['ok']: failed.add(path)
+            for child in suite.get('suites', []): visit(child)
+        visit(data)
+        if data['errors'] or ran != set(files) or p.returncode != int(bool(failed)):
+            raise ValueError('incomplete Playwright evidence: '+', '.join(set(files)-ran))
+        return failed
+
+
 def patch_checks(git, base, tip):
     changed = queue.changed_files(git, base, tip)
     tests = [p for p in queue.test_files(changed) if Path(p).is_file()]
@@ -175,8 +214,10 @@ def patch_checks(git, base, tip):
     def run():
         py = [p for p in tests if p.endswith('.py')]
         red = set(python_files(py)[0]) if py else set()
+        specs = [p for p in tests if p.startswith('apps/desktop/e2e/') and p.endswith('.spec.ts')]
+        if specs: red.update(browser_specs(specs))
         for root in queue.JS_ROOTS:
-            files = [p[len(root)+1:] for p in tests if p.startswith(root+'/')]
+            files = [p[len(root)+1:] for p in tests if p.startswith(root+'/') and p not in specs]
             if files:
                 red.update(js(root, files))
         return red
@@ -198,19 +239,19 @@ def lane(kind):
         raise ValueError('wrong candidate')
     if kind.isdecimal():
         i = int(kind); failed, completed = python_files([], i)
+        (Path(os.environ['RUNNER_TEMP'])/f'shard-{i}.json').write_text(json.dumps(dict(slice=i,tip=tip,files=completed)))
         if failed:
             switch(git, base)
             existing = [p for p in failed if Path(p).is_file()]
             bare = python_files(existing)[0] if existing else {}
             switch(git, tip)
             for path, cause in failed.items():
-                if bare.get(path) == cause:
-                    print('Bare control:', path, cause); continue
+                if cause[1] and bare.get(path) == cause:
+                    print('Bare control:', path, cause[0]); continue
                 trials = [python_files([path])[0] for _ in range(2)]
                 if any(trials):
                     raise ValueError('candidate-only Python failure: '+path)
                 print('Flaky under load:', path)
-        (Path(os.environ['RUNNER_TEMP'])/f'shard-{i}.json').write_text(json.dumps(dict(slice=i,tip=tip,files=completed)))
     elif kind in queue.JS_ROOTS[:3]:
         failed = js(kind, [])
         if failed:
@@ -229,6 +270,9 @@ if __name__ == '__main__':
         prepare(arg)
     elif cmd == 'lane':
         lane(arg)
+    elif cmd == 'jobs':
+        repo = os.environ['GITHUB_REPOSITORY']; attempt = int(os.environ['GITHUB_RUN_ATTEMPT'])
+        require_jobs(api(f'repos/{repo}/actions/runs/{int(arg)}/attempts/{attempt}/jobs?per_page=100')['jobs'])
     elif cmd == 'union':
         verify_union(arg, json.loads(Path('manifest.json').read_text()),
                      [json.loads(p.read_text()) for p in Path('reports').rglob('*.json')]); print('Exact file union verified')

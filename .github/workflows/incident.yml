@@ -8,7 +8,7 @@ permissions: {}
 jobs:
   report:
     if: github.repository == 'Zeus-Deus/hermes-fork-ci' && github.event.workflow_run.conclusion != 'success'
-    concurrency: shadow-report-${{ github.event.workflow_run.display_title }}
+    concurrency: shadow-issue-writer
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {contents: read, actions: read, issues: write}

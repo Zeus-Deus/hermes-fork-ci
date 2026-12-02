@@ -294,6 +294,10 @@ lifecycle_prepare() {
     -e R_PREV_SHA="$PREV_SHA" -e R_NEXT_OFFICIAL="$NEXT_OFFICIAL" -e R_NEXT_OFFICIAL_SHA="$NEXT_OFFICIAL_SHA"
     -e R_TAG_ONLY="$TAG_ONLY" -e R_PRERELEASE="$PRERELEASE" -e R_DRAFT="$DRAFT"
     -e FG_REPOS="$DIST=$gh/fork.git $UPSTREAM=$gh/official.git" -e FG_UPSTREAM="${upstream# }")
+  if [ "$SHADOW" = true ]; then
+    # These are tiny history fixtures. Serve complete packs on the memory-limited VM.
+    EXTRA_RUN_ARGS+=(-e HQ_SIM_FILTER=false)
+  fi
   host_check PASS "lab prepared: $DIST = $(basename "$DIST_PATH") + rehearsal tags $TAG_ONLY, $PRERELEASE, $DRAFT; $UPSTREAM = $(basename "$MIRROR") + $NEXT_OFFICIAL on ${NEXT_OFFICIAL_SHA:0:12}; previous build $PREV (${PREV_SHA:0:12}); throwaway CA in image $LC_IMAGE"
 }
 

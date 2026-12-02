@@ -24,10 +24,12 @@ def report():
     run = api(endpoint+'/actions/runs/'+str(int(os.environ['SOURCE_RUN'])))
     attempt = int(os.environ['SOURCE_ATTEMPT']); rid = run['id']
     if run['run_attempt'] != attempt: return  # superseded by a rerun
+    local_verdict = (str(rid) == os.environ.get('GITHUB_RUN_ID') and run['path'] == '.github/workflows/shadow.yml'
+                     and os.environ.get('VERDICT') in ('failure','cancelled','skipped'))
     if (run['head_branch'] != 'tools' or run['head_repository']['id'] != int(os.environ['GITHUB_REPOSITORY_ID'])
         or run['path'] not in ('.github/workflows/shadow.yml','.github/workflows/poll.yml')
         or run['event'] not in ('schedule','workflow_dispatch') or run['actor']['id'] not in (100132710,41898282)
-        or run['triggering_actor']['id'] not in (100132710,41898282) or run['status'] != 'completed'):
+        or run['triggering_actor']['id'] not in (100132710,41898282) or (run['status'] != 'completed' and not local_verdict)):
         raise ValueError('not a trusted controller run')
     if run['conclusion'] == 'success': return
     facts = {}
@@ -43,13 +45,13 @@ def report():
         for k in ('patch','file','base_tag','build'):
             if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,255}',str(data.get(k,''))): facts[k] = data[k]
     jobs = list(pages(endpoint+f'/actions/runs/{rid}/attempts/{attempt}/jobs','jobs'))
-    failed = [j for j in jobs if j['conclusion'] not in ('success','skipped') and j['name'] != 'verdict']
+    failed = [j for j in jobs if j['conclusion'] in ('failure','timed_out','cancelled','action_required') and j['name'] != 'verdict']
     checks = [j['name'] for j in failed if re.fullmatch(r'[A-Za-z0-9 ()_.,/-]{1,120}', j['name'])]
     mode = next((s for s in ('broken','fixture','latest') if run['display_title'].startswith('Shadow '+s)), 'poll')
     key = f'{mode}/{facts.get("base_tag","unresolved")}/{facts.get("build","unresolved")}'
     marker = '<!-- shadow-incident:'+key+' -->'
     fields = dict(schema=1, shadow=True, actionable=False, incident=key, repo_id=run['repository']['id'],
-                  run_id=rid, attempt=attempt, controller=run['head_sha'], conclusion=run['conclusion'],
+                  run_id=rid, attempt=attempt, controller=run['head_sha'], conclusion=run['conclusion'] or os.environ.get('VERDICT'),
                   base=facts.get('base'), candidate=facts.get('tip'), last_successful_pick=facts.get('last_pick'),
                   patch=facts.get('patch'), patch_sha=facts.get('patch_sha'), source_sha=facts.get('source'),
                   failed_checks=checks or ['verdict'], file=facts.get('file'), run_url=run['html_url'])
