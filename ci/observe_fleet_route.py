@@ -15,8 +15,21 @@ sp.run(['git', 'apply', '--unidiff-zero', str(root/'ci'/'replay'/base/'f12cef1ec
 with tempfile.TemporaryDirectory() as d:
     trace = Path(d)/'trace'
     dest = json.dumps(str(trace))
+    vite = Path('apps/desktop/vite.config.ts')
+    code = vite.read_text(); assert code.count('  build: {') == 1
+    vite.write_text(code.replace('  build: {','  build: { minify: false,'))
+    for src in Path('apps/desktop/src').rglob('*.ts'):
+        if '.test.' in src.name or '.spec.' in src.name: continue
+        code = src.read_text()
+        stamp = "__shadow: (new Error().stack || '').split('\\n').slice(1,12).map(x => x.trim().match(/^at (?:async )?([a-zA-Z_$][a-zA-Z_$.]*) /)?.[1] || '_').join(' '), "
+        new = re.sub(r'(getConnectionFor(?:!|\?\.)?\(\{)',lambda m:m[1]+stamp, code)
+        new = new.replace('getConnectionFor(route)', 'getConnectionFor({'+stamp+'...route})')
+        if new != code: src.write_text(new)
     main = Path('apps/desktop/electron/main.ts')
     text = main.read_text()
+    where = "ipcMain.handle('hermes:connection:for', async (event, payload) => {"
+    assert text.count(where) == 1
+    text = text.replace(where, where + f"\n if (payload?.connectionId === 'local' && /^[a-zA-Z0-9_$. ]{{1,500}}$/.test(payload.__shadow)) fs.appendFileSync({dest},'origin ' + payload.__shadow + '\\n')")
     wrapper = f'''function shadowRegistryDial(site: number, ...args: Parameters<typeof ensureRegistryBackend>) {{
   if (args[0] === 'local') fs.appendFileSync({dest}, 'caller ' + site + ' ' + (args[1] == null ? 0 : args[1] === 'default' ? 1 : 2) + '\\n')
   return ensureRegistryBackend(...args)
@@ -38,7 +51,7 @@ with tempfile.TemporaryDirectory() as d:
     sp.run(['just','desktop-build'], check=True, stdout=sp.DEVNULL)
     p = sp.run(['xvfb-run','-a','pnpm','exec','playwright','test','--workers=1','--retries=0','--reporter=list','e2e/fleet-rail-remote-primary.spec.ts'],cwd='apps/desktop',stdout=sp.PIPE,stderr=sp.STDOUT,text=True,errors='replace')
     for line in trace.read_text().splitlines() if trace.exists() else []:
-        if re.fullmatch(r'(?:caller \d+ [012]|route [0-3]|count \d+|spawn [01])[ a-zA-Z_$\d.,"\[\]]*',line) and len(line)<900: print(line)
+        if re.fullmatch(r'(?:origin |caller \d+ [012]|route [0-3]|count \d+|spawn [01])[ a-zA-Z_$\d.,"\[\]]*',line) and len(line)<900: print(line)
     for line in p.stdout.splitlines():
         if re.fullmatch(r'\s*\d+ (?:failed|did not run|passed(?: \([0-9.sm]+\))?)',line): print(line.strip())
     raise SystemExit(p.returncode)
