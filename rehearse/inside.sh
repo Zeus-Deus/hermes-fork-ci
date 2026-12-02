@@ -367,6 +367,7 @@ $(tail_of "$OUT/to-official.log" 40)"
   else
     check FAIL "the checkout is now an official release" "HEAD $(head_sha), exact tag '${tag:-none}', $R_UPSTREAM serves that tag at '${peeled:-nothing}'"
   fi
+  if [ "$R_STAGE" = lifecycle ]; then same "read-back uses the pinned official base" "$tag" "$R_BASE"; fi
   [ "$tag" = "$R_BASE" ] || check INFO "official's latest release is $tag, newer than the build's base $R_BASE: the read-back below is against $tag"
   line="$(version_line)"
   case "$line" in

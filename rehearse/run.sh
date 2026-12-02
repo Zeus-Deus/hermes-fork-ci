@@ -41,6 +41,9 @@ set -uo pipefail
 usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [ $# -eq 6 ] || usage
 STAGE="$1" TAG="$2" DIST="$3" UPSTREAM="$4" BASE="$5" TIP="$6"
+# Shadow uses the same simulated GitHub, but exercises the data/shape gate too.
+SHADOW=false
+if [ "$STAGE" = shadow ]; then SHADOW=true; STAGE=lifecycle; fi
 case "$STAGE" in candidate|published|lifecycle) ;; *) usage ;; esac
 tag_re='^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 repo_re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
@@ -323,10 +326,19 @@ SHAPE_LINES=""
 if [ "$QUOTA_OK" = false ]; then
   say "Not enough GitHub API quota; no container was started."
 elif [ "$TAG_OK" = true ] && ensure_image; then
-  if [ "$STAGE" = lifecycle ]; then
+  if [ "$SHADOW" = true ]; then
+    lifecycle_prepare || die 'shadow repositories not prepared'
+    case "${HQ_REHEARSE_ONLY:-}" in
+      official-to-fork|lc-c-cli|no-record) together "$HQ_REHEARSE_ONLY" ;;
+      fork-then-official,official-base) together fork-then-official official-base ;;
+      *) die 'unknown shadow scenario' ;;
+    esac
+  elif [ "$STAGE" = lifecycle ]; then
     lifecycle_stage
   elif [ "$STAGE" = candidate ]; then
     together fork-then-official official-base
+  fi
+  if [ "$STAGE" = candidate ] || { [ "$SHADOW" = true ] && wanted official-base; }; then
     a="$RUN_DIR/fork-then-official/home/rehearsal/shape.json"
     b="$RUN_DIR/official-base/home/rehearsal/shape.json"
     HOST_GROUP=shape
@@ -350,7 +362,7 @@ $(printf '%s\n' "$SHAPE_LINES" | grep '^REVIEW')"
     elif wanted fork-then-official && wanted official-base; then
       host_check FAIL "both homes were captured" "missing: $([ -f "$a" ] || echo build-home) $([ -f "$b" ] || echo official-home)"
     fi
-  else
+  elif [ "$STAGE" = published ]; then
     PREV=""
     number="${TAG##*.}"
     PREV="$(git ls-remote --tags --refs "$DIST_URL" 'refs/tags/v0.0.*' 2>/dev/null | sed 's#.*refs/tags/##' \

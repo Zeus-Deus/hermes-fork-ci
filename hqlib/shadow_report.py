@@ -1,0 +1,71 @@
+"""Report a completed trusted run. Read bounded JSON as data; never unpack or run its files."""
+import io
+import json
+import os
+import re
+import subprocess as sp
+import zipfile
+
+from .hosted import api, SHA
+
+
+def pages(endpoint, key=None):
+    n = 1
+    while True:
+        data = api(f'{endpoint}{"&" if "?" in endpoint else "?"}per_page=100&page={n}')
+        rows = data[key] if key else data
+        yield from rows
+        if len(rows) < 100: return
+        n += 1
+
+
+def report():
+    repo = os.environ['GITHUB_REPOSITORY']; endpoint = 'repos/'+repo
+    run = api(endpoint+'/actions/runs/'+str(int(os.environ['SOURCE_RUN'])))
+    attempt = int(os.environ['SOURCE_ATTEMPT']); rid = run['id']
+    if run['run_attempt'] != attempt: return  # superseded by a rerun
+    if (run['head_branch'] != 'tools' or run['head_repository']['id'] != int(os.environ['GITHUB_REPOSITORY_ID'])
+        or run['path'] not in ('.github/workflows/shadow.yml','.github/workflows/poll.yml')
+        or run['event'] not in ('schedule','workflow_dispatch') or run['actor']['id'] not in (100132710,41898282)
+        or run['triggering_actor']['id'] not in (100132710,41898282) or run['status'] != 'completed'):
+        raise ValueError('not a trusted controller run')
+    if run['conclusion'] == 'success': return
+    facts = {}
+    artifacts = api(endpoint+f'/actions/runs/{rid}/artifacts')['artifacts']
+    for a in artifacts:
+        if a['name'] != f'incident-{attempt}' or a['size_in_bytes'] > 16384: continue
+        blob = sp.check_output(['gh','api',endpoint+f'/actions/artifacts/{a["id"]}/zip'])
+        with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+            if archive.namelist() != ['incident.json'] or archive.getinfo('incident.json').file_size > 8192: continue
+            data = json.loads(archive.read('incident.json'))
+        for k in ('base','tip','patch_sha','last_pick','source','seed_object','base_object'):
+            if SHA.fullmatch(str(data.get(k,''))): facts[k] = data[k]
+        for k in ('patch','file','base_tag','build'):
+            if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,255}',str(data.get(k,''))): facts[k] = data[k]
+    jobs = list(pages(endpoint+f'/actions/runs/{rid}/attempts/{attempt}/jobs','jobs'))
+    failed = [j for j in jobs if j['conclusion'] not in ('success','skipped') and j['name'] != 'verdict']
+    checks = [j['name'] for j in failed if re.fullmatch(r'[A-Za-z0-9 ()_.,/-]{1,120}', j['name'])]
+    mode = next((s for s in ('broken','fixture','latest') if run['display_title'].startswith('Shadow '+s)), 'poll')
+    key = f'{mode}/{facts.get("base_tag","unresolved")}/{facts.get("build","unresolved")}'
+    marker = '<!-- shadow-incident:'+key+' -->'
+    fields = dict(schema=1, shadow=True, actionable=False, incident=key, repo_id=run['repository']['id'],
+                  run_id=rid, attempt=attempt, controller=run['head_sha'], conclusion=run['conclusion'],
+                  base=facts.get('base'), candidate=facts.get('tip'), last_successful_pick=facts.get('last_pick'),
+                  patch=facts.get('patch'), patch_sha=facts.get('patch_sha'), source_sha=facts.get('source'),
+                  failed_checks=checks or ['verdict'], file=facts.get('file'), run_url=run['html_url'])
+    body=marker+'\nShadow only. No release or repair requested.\n\n```json\n'+json.dumps(fields,indent=2)+'\n```\n'
+    issues = [i for i in pages(endpoint+'/issues?state=all') if 'pull_request' not in i and i['user']['id']==41898282 and (i.get('body') or '').startswith(marker+'\n')]
+    if len(issues)>1: raise ValueError('duplicate incident')
+    payload = {'title':'Shadow gate: '+key, 'body':body}
+    target=endpoint+'/issues'
+    if issues:
+        prior=json.loads(issues[0]['body'].split('```json\n')[1].split('\n```')[0]); payload['state']='open'
+        if (prior['run_id'],prior['attempt']) > (rid,attempt): return
+        target += '/'+str(issues[0]['number'])
+    result=json.loads(sp.check_output(['gh','api','-X','PATCH' if issues else 'POST',target,'--input','-'],input=json.dumps(payload).encode()))
+    if api(endpoint+'/issues/'+str(result['number']))['body']!=body: raise ValueError('issue read-back failed')
+    print(result['html_url'])
+
+
+if __name__ == '__main__':
+    report()

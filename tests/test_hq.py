@@ -439,6 +439,19 @@ together long short third
         self.assertEqual(content.count('=================== scenario '), 3)
 
 
+class TestHosted(unittest.TestCase):
+    def test_exact_union_checks_actual_paths_and_candidate(self):
+        from hqlib.hosted import verify_union
+        files = [f'tests/test_{i}.py' for i in range(12)]
+        reports = [dict(slice=i+1, tip='candidate', files=[p]) for i,p in enumerate(files)]
+        verify_union('candidate', files, reports)
+        for invalid in [reports[:-1], reports[:-1]+reports[:1],
+                        [*reports[:-1], {**reports[-1], 'tip':'stale'}],
+                        [*reports[:-1], {**reports[-1], 'files':files[:1]}]]:
+            with self.assertRaises(ValueError):
+                verify_union('candidate', files, invalid)
+
+
 class TestReleaseEvidence(Lab):
     def test_quick_legacy_and_failed_refresh_cannot_release(self):
         git = self.start()

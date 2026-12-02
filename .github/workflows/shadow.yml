@@ -1,0 +1,161 @@
+name: Shadow gate
+run-name: Shadow ${{ inputs.mode }} ${{ inputs.pin }}
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [fixture, broken, latest]
+        default: fixture
+        required: true
+      pin:
+        description: Optional target selected by the scheduled poll
+        type: string
+      warm:
+        description: Restore dependency downloads (never test results)
+        type: boolean
+        default: false
+permissions: {}
+jobs:
+  prepare:
+    if: github.repository == 'Zeus-Deus/hermes-fork-ci' && github.ref == 'refs/heads/tools' && (github.actor_id == '100132710' || (github.actor == 'github-actions[bot]' && inputs.mode == 'latest'))
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    outputs:
+      base: ${{ steps.pick.outputs.base }}
+      tip: ${{ steps.pick.outputs.tip }}
+      base_tag: ${{ steps.pick.outputs.base_tag }}
+      base_object: ${{ steps.pick.outputs.base_object }}
+      seed_object: ${{ steps.pick.outputs.seed_object }}
+      build: ${{ steps.pick.outputs.build }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - run: python3 -m unittest tests.test_hq
+      - id: pick
+        name: Resolve release, replay and check queue
+        env:
+          MODE: ${{ inputs.mode }}
+          POLL_PIN: ${{ inputs.pin }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m hqlib.hosted prepare "$MODE"
+      - if: always()
+        env:
+          FACTS: ${{ toJSON(steps.pick.outputs) }}
+        run: printf '%s\n' "$FACTS" > incident.json
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: incident-${{ github.run_attempt }}
+          path: incident.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: |
+            candidate.bundle
+            manifest.json
+          if-no-files-found: error
+  tests:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ['1','2','3','4','5','6','7','8','9','10','11','12', apps/desktop, ui-tui, web, patch]
+    env:
+      BASE: ${{ needs.prepare.outputs.base }}
+      TIP: ${{ needs.prepare.outputs.tip }}
+      BASE_TAG: ${{ needs.prepare.outputs.base_tag }}
+      BASE_OBJECT: ${{ needs.prepare.outputs.base_object }}
+      LANE: ${{ matrix.lane }}
+      HERMES_TEST_WORKERS: '4'
+      HERMES_TEST_FORKSERVER: '1'
+      HERMES_TEST_FILE_TIMEOUT: '600'
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {path: controller, persist-credentials: false}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/input
+      - run: mv controller "$RUNNER_TEMP/" && bash "$RUNNER_TEMP/controller/ci/unpack.sh"
+      - uses: ./.github/actions/setup-pm
+        with:
+          toolchain: all
+          extras: '["all","anthropic","bedrock","mistral","fal","modal","daytona","parallel-web","keychain"]'
+          test-environment: 'true'
+          cache: ${{ inputs.warm }}
+          cache-python: ${{ inputs.warm }}
+          cache-node: ${{ inputs.warm }}
+          save-tools-cache: 'false'
+          save-python-cache: 'false'
+          save-node-cache: 'false'
+          cache-suffix: shadow
+      - name: Verify SQLite WAL support
+        run: '"$HERMES_PYTHON" -c "import hermes_agent.compat as c; c.install(); import sqlite_support as s; assert not s.is_sqlite_wal_reset_vulnerable()"'
+      - if: contains(fromJSON('["apps/desktop","ui-tui","web","patch"]'), matrix.lane)
+        run: just js-install
+      - name: Execute required suite
+        run: PYTHONPATH="$RUNNER_TEMP/controller" /usr/bin/python3 -m hqlib.hosted lane "$LANE"
+      - if: '!contains(fromJSON(''["apps/desktop","ui-tui","web","patch"]''), matrix.lane)'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: shard-${{ github.run_attempt }}-${{ matrix.lane }}
+          path: ${{ runner.temp }}/shard-${{ matrix.lane }}.json
+          if-no-files-found: error
+  rehearsals:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ['fork-then-official,official-base', official-to-fork, lc-c-cli, no-record]
+    env:
+      HQ_REHEARSE_ONLY: ${{ matrix.scenario }}
+      MODE: ${{ inputs.mode }}
+      BUILD: ${{ needs.prepare.outputs.build }}
+      BASE: ${{ needs.prepare.outputs.base }}
+      BASE_TAG: ${{ needs.prepare.outputs.base_tag }}
+      BASE_OBJECT: ${{ needs.prepare.outputs.base_object }}
+      SEED_OBJECT: ${{ needs.prepare.outputs.seed_object }}
+      TIP: ${{ needs.prepare.outputs.tip }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {path: controller, persist-credentials: false}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/input
+      - run: mv controller "$RUNNER_TEMP/" && bash "$RUNNER_TEMP/controller/ci/unpack.sh"
+      - name: Enable rootless user namespaces on disposable runner
+        run: |
+          command -v podman || { sudo apt-get update -qq && sudo apt-get install -y podman uidmap slirp4netns; }
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: bash "$RUNNER_TEMP/controller/ci/rehearse.sh"
+  verdict:
+    if: always()
+    needs: [prepare, tests, rehearsals]
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    steps:
+      - name: Require every job to have finished successfully
+        env:
+          RESULTS: ${{ join(needs.*.result, ',') }}
+        run: test "$RESULTS" = success,success,success
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: candidate-${{ github.run_attempt }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          pattern: shard-${{ github.run_attempt }}-*
+          path: reports
+      - env:
+          TIP: ${{ needs.prepare.outputs.tip }}
+        run: python3 -m hqlib.hosted union "$TIP"

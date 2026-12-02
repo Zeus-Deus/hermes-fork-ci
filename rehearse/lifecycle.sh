@@ -897,6 +897,15 @@ scenario_f() {
 }
 
 case "$SCENARIO" in
+  fork-then-official|official-base|no-record|official-to-fork)
+    start_fakegh
+    publish "$R_DIST" "$R_TAG"
+    case "$SCENARIO" in
+      fork-then-official) scenario_fork_then_official ;;
+      official-base) scenario_official_base ;;
+      no-record) scenario_no_record ;;
+      official-to-fork) install_official_latest() { install_official_base; }; scenario_official_to_fork ;;
+    esac ;;
   lc-a-fresh-fork) scenario_a ;;
   lc-b-official-first) scenario_b ;;
   lc-c-cli) scenario_c cli ;;

@@ -1,0 +1,22 @@
+name: Prime fixture dependency downloads
+on: workflow_dispatch
+permissions: {}
+jobs:
+  prime:
+    if: github.repository == 'Zeus-Deus/hermes-fork-ci' && github.ref == 'refs/heads/tools' && github.actor_id == '100132710'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: NousResearch/hermes-agent
+          ref: a428f5344f777ccafe389c79d5b09384abef1437
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pm
+        with:
+          toolchain: all
+          extras: '["all","anthropic","bedrock","mistral","fal","modal","daytona","parallel-web","keychain"]'
+          test-environment: 'true'
+          cache-suffix: shadow
+      - run: just js-install

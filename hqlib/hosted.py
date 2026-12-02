@@ -1,0 +1,236 @@
+"""Read-only shadow controller. All application execution belongs on disposable hosted runners."""
+from __future__ import annotations
+
+import collections
+import json
+import os
+from pathlib import Path
+import re
+import subprocess as sp
+import sys
+import tempfile
+
+from . import evidence, lab, ops, queue
+from .core import BUILD_TAG, STABLE_TAG, Git, Stop, load_config
+
+SLICES = 12
+FIXTURE = ('v0.23.5', 'bdd68e2233fe0c62552221558be6aab7b72f1e71',
+           'v0.0.2', '2ed6126a2bf2131e26cce9c31a2e7f6dc4635144')
+SHA = re.compile('[0-9a-f]{40}')
+COMPLETE = re.compile(r'^\[[ 0-9.]+% .*?\] [✓✗] (\S+\.py) \(')
+
+
+def api(path):
+    return json.loads(sp.check_output(['gh', 'api', path]))
+
+
+def stable(repo, endpoint, pattern):
+    release = api(f'repos/{repo}/releases/{endpoint}')
+    tag = release['tag_name']
+    if release['draft'] or release['prerelease'] or not pattern.fullmatch(tag):
+        raise ValueError('not a published stable release')
+    return tag
+
+
+def tag_pin(repo, tag):
+    obj = api(f'repos/{repo}/git/ref/tags/{tag}')['object']
+    if obj['type'] not in ('tag', 'commit') or not SHA.fullmatch(obj['sha']):
+        raise ValueError('invalid tag reference')
+    return obj['sha']
+
+
+def outputs(**values):
+    with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+        for name, value in values.items():
+            if not re.fullmatch(r'[a-zA-Z0-9._/-]+', str(value)):
+                raise ValueError('invalid output')
+            print(f'{name}={value}', file=out)
+
+
+def manifest(git, tip):
+    # Independent of the candidate's discovery code. A changed discovery contract must fail closed.
+    return sorted(p for p in git('ls-tree', '-r', '--name-only', tip, '--', 'tests').splitlines()
+                  if Path(p).match('test_*.py') and not {'docker', 'e2e', 'integration'}.intersection(Path(p).parts))
+
+
+def prepare(mode):
+    cfg = load_config()
+    if mode not in ('fixture', 'broken', 'latest'):
+        raise ValueError('unknown mode')
+    fixture = mode != 'latest'
+    base_tag = stable(cfg.upstream, 'tags/' + FIXTURE[0] if fixture else 'latest', STABLE_TAG)
+    build = stable(cfg.dist, 'tags/' + FIXTURE[2] if fixture else 'latest', BUILD_TAG)
+    obj, seed = tag_pin(cfg.upstream, base_tag), tag_pin(cfg.dist, build)
+    pin = os.environ.get('POLL_PIN')
+    if pin and pin != '/'.join((base_tag, obj, build, seed)):
+        raise ValueError('release changed after dispatch')
+    if fixture and (base_tag, obj, build, seed) != FIXTURE:
+        raise ValueError('fixture refs moved')
+    outputs(base_tag=base_tag, base_object=obj, seed_object=seed, build=build)
+    src = Path('source').resolve()
+    src.mkdir(); git = Git(src)
+    git('init', '-q'); git('config', 'user.name', cfg.name); git('config', 'user.email', cfg.email)
+    dist = f'https://github.com/{cfg.dist}.git'
+    git('fetch', '-q', '--no-tags', '--depth=256', dist, f'refs/tags/{build}:refs/tags/{build}')
+    # Only mirrored official tags are eligible as the source queue base.
+    tags = git('ls-remote', '--tags', '--refs', dist).splitlines()
+    for row in tags:
+        dist_obj, ref = row.split(); tag = ref.removeprefix('refs/tags/')
+        if STABLE_TAG.fullmatch(tag) and not BUILD_TAG.fullmatch(tag):
+            if tag_pin(cfg.upstream, tag) != dist_obj:
+                raise ValueError('mirrored upstream tag moved')
+            git('fetch', '-q', '--no-tags', '--depth=1', dist, f'{ref}:{ref}')
+    git('fetch', '-q', '--no-tags', '--depth=256', cfg.upstream_url, f'refs/tags/{base_tag}:refs/tags/{base_tag}')
+    if (git('rev-parse', base_tag), git('rev-parse', build)) != (obj, seed):
+        raise ValueError('refs changed during fetch')
+    base = git('rev-parse', base_tag + '^{commit}'); outputs(base=base)
+    old, patches = queue.load(git, build)
+    if not patches or fixture and len(patches) != 33:
+        raise ValueError('unexpected queue')
+    git('checkout', '-q', '--detach', build if old == base_tag else base)
+    if old != base_tag:
+        for patch in patches:
+            try:
+                if ops.pick(git, cfg, patch.sha, patch.slug, None) != 'ok':
+                    raise Stop('patch is empty on the new base')
+            except Stop:
+                source = patch.sources[0].split()[-1]
+                outputs(patch=patch.slug, patch_sha=patch.sha, last_pick=git('rev-parse', 'HEAD'),
+                        source=source if SHA.fullmatch(source) else patch.sha,
+                        file=(ops.unmerged(git) or ['queue'])[0]); raise
+    if mode == 'broken':
+        path = 'persistence/sqlite/_schema_ddl.py'
+        with (src/path).open('a') as out:
+            out.write('\n# Disposable regression in a frozen file.\n')
+        git('add', '--', path)
+        parent = git('rev-parse', 'HEAD')
+        git('commit', '-qm', queue.compose('Exercise the frozen storage gate', '', 'shadow-storage-regression',
+                                           ['local ' + parent], 'none', 'intentional negative control'))
+        outputs(patch='shadow-storage-regression', patch_sha=git('rev-parse', 'HEAD'), source=parent, file=path)
+    tip = git('rev-parse', 'HEAD'); outputs(tip=tip)
+    notes = lab.local_checks(git, cfg, base_tag, tip, queue.patches(git, base_tag, tip))
+    for note in notes:
+        print('REVIEW:', note)
+    git('branch', 'candidate', tip)
+    git('bundle', 'create', str(Path('candidate.bundle').resolve()), 'refs/heads/candidate', '^' + base)
+    files = manifest(git, tip)
+    if not files:
+        raise ValueError('empty discovery manifest')
+    Path('manifest.json').write_text(json.dumps(files))
+
+
+def verify_union(tip, expected, reports):
+    if len(reports) != SLICES or {r['slice'] for r in reports} != set(range(1, SLICES+1)):
+        raise ValueError('missing or duplicate shard')
+    if any(r['tip'] != tip or not r['files'] for r in reports):
+        raise ValueError('stale or empty shard')
+    actual = collections.Counter(p for r in reports for p in r['files'])
+    if not expected or len(set(expected)) != len(expected) or actual != collections.Counter(expected):
+        raise ValueError('completed Python files differ from the candidate manifest')
+
+
+def python_files(paths, slice_id=None):
+    env = os.environ.copy(); env.pop('HERMES_TEST_PATHS', None); env.pop('HERMES_TEST_SLICE', None)
+    if slice_id:
+        env['HERMES_TEST_SLICE'] = f'{slice_id}/{SLICES}'
+    p = sp.run(['scripts/run_tests.sh', '-q', '-p', 'no:cacheprovider', *paths],
+               env=env, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, errors='replace')
+    reduced = sp.check_output(['bash', '-c', lab.PY_REPORT], input=p.stdout, text=True)
+    failed = evidence.failures(p.returncode, reduced, suite=bool(slice_id))
+    completed = [m[1] for l in p.stdout.split('=== Summary:', 1)[0].splitlines() if (m := COMPLETE.match(l))]
+    if (len(completed) != len(set(completed)) or not set(failed) <= set(completed)
+            or paths and set(completed) != set(paths)):
+        raise ValueError('invalid Python completions')
+    return failed, completed
+
+
+def switch(git, rev):
+    git('checkout', '-q', '--detach', rev)
+    if git('rev-parse', 'HEAD') != rev or not git.ok('diff', '--quiet', 'HEAD'):
+        raise ValueError('checkout mismatch')
+
+
+def js(root, files):
+    if root == 'ui-tui':
+        sp.run(['pnpm', 'run', 'build:ink'], cwd=root, check=True)
+    with tempfile.TemporaryDirectory() as d:
+        report = Path(d)/'vitest.json'
+        p = sp.run(['pnpm', 'exec', 'vitest', 'run', *files, '--no-cache', '--reporter=json', '--outputFile='+str(report)], cwd=root)
+        reduced = sp.check_output([sys.executable, '-I', '-c', lab.JS_REPORT, report], text=True)
+        failures = evidence.js_failures(p.returncode, reduced)
+        rows = json.loads(report.read_text())['testResults']
+        ran = {Path(r['name']).relative_to(Path(root).resolve()).as_posix() for r in rows}
+        if not set(files) <= ran:
+            raise ValueError('missing patch vitest file')
+        # A red root is waived only for the same failing assertions, never another red file.
+        return {Path(r['name']).relative_to(Path.cwd()).as_posix(): tuple(sorted(a['fullName'] for a in r['assertionResults'] if a['status']=='failed')) or ('collection: '+str(r.get('message')),)
+                for r in rows if r['name'] in failures}
+
+
+def patch_checks(git, base, tip):
+    changed = queue.changed_files(git, base, tip)
+    tests = [p for p in queue.test_files(changed) if Path(p).is_file()]
+    support = [p for p in changed if p.startswith(('tests/', 'tests-js/')) and p not in tests and Path(p).is_file()]
+    overlay = lab.overlay(git, base, tip, tests+support)
+    def run():
+        py = [p for p in tests if p.endswith('.py')]
+        red = set(python_files(py)[0]) if py else set()
+        for root in queue.JS_ROOTS:
+            files = [p[len(root)+1:] for p in tests if p.startswith(root+'/')]
+            if files:
+                red.update(js(root, files))
+        return red
+    if failures := run():
+        raise ValueError('patch tests fail: ' + ', '.join(failures))
+    for root in queue.JS_ROOTS[:3]:
+        if any(p.startswith(root+'/') and p.endswith(('.ts','.tsx','.mts')) for p in changed):
+            sp.run(['pnpm','run','typecheck'], cwd=root, check=True)
+    switch(git, overlay); failed = run()
+    for patch in queue.patches(git, base, tip):
+        owned = queue.test_files(queue.changed_files(git, patch.sha+'^', patch.sha))
+        if patch.test == 'red' and not set(owned).intersection(failed):
+            raise ValueError(f'{patch.slug}: no failing test on bare official')
+
+
+def lane(kind):
+    base, tip = os.environ['BASE'], os.environ['TIP']; git = Git(Path.cwd())
+    if git('rev-parse', 'HEAD') != tip:
+        raise ValueError('wrong candidate')
+    if kind.isdecimal():
+        i = int(kind); failed, completed = python_files([], i)
+        if failed:
+            switch(git, base)
+            existing = [p for p in failed if Path(p).is_file()]
+            bare = python_files(existing)[0] if existing else {}
+            switch(git, tip)
+            for path, cause in failed.items():
+                if bare.get(path) == cause:
+                    print('Bare control:', path, cause); continue
+                trials = [python_files([path])[0] for _ in range(2)]
+                if any(trials):
+                    raise ValueError('candidate-only Python failure: '+path)
+                print('Flaky under load:', path)
+        (Path(os.environ['RUNNER_TEMP'])/f'shard-{i}.json').write_text(json.dumps(dict(slice=i,tip=tip,files=completed)))
+    elif kind in queue.JS_ROOTS[:3]:
+        failed = js(kind, [])
+        if failed:
+            switch(git, base); bare = js(kind, [])
+            if bad := sorted(p for p,v in failed.items() if bare.get(p) != v):
+                raise ValueError('candidate-only vitest failures: '+', '.join(bad))
+    elif kind == 'patch':
+        patch_checks(git, base, tip)
+    else:
+        raise ValueError('invalid lane')
+
+
+if __name__ == '__main__':
+    cmd, arg = sys.argv[1:]
+    if cmd == 'prepare':
+        prepare(arg)
+    elif cmd == 'lane':
+        lane(arg)
+    elif cmd == 'union':
+        verify_union(arg, json.loads(Path('manifest.json').read_text()),
+                     [json.loads(p.read_text()) for p in Path('reports').rglob('*.json')]); print('Exact file union verified')
+    else:
+        raise SystemExit('unknown command')
