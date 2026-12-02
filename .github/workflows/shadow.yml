@@ -107,6 +107,11 @@ jobs:
           cache-suffix: shadow
       - name: Verify SQLite WAL support
         run: '"$HERMES_PYTHON" -c "import hermes_agent.compat as c; c.install(); import sqlite_support as s; assert not s.is_sqlite_wal_reset_vulnerable()"'
+      - name: Use a private pytest base inside each upstream attempt
+        if: '!contains(fromJSON(''["apps/desktop","ui-tui","web"]''), matrix.lane)'
+        run: |
+          site=$("$HERMES_PYTHON" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+          install -m 644 "$RUNNER_TEMP/controller/ci/shadow_temproot.py" "$site/shadow_temproot.py"
       - name: Compare stock client responses and events with official
         if: matrix.lane == 'web'
         run: /usr/bin/python3 "$RUNNER_TEMP/controller/ci/wire.py"

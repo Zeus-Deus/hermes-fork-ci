@@ -141,11 +141,18 @@ def python_files(paths, slice_id=None):
     env = os.environ.copy(); env.pop('HERMES_TEST_PATHS', None); env.pop('HERMES_TEST_SLICE', None)
     if slice_id:
         env['HERMES_TEST_SLICE'] = f'{slice_id}/{SLICES}'
-    p = sp.run(['scripts/run_tests.sh', '-q', '-p', 'no:cacheprovider', *paths],
+    p = sp.run(['scripts/run_tests.sh', '-q', '-p', 'no:cacheprovider', '-p', 'shadow_temproot', *paths],
                env=env, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, errors='replace')
     reduced = sp.check_output(['bash', '-c', lab.PY_REPORT], input=p.stdout, text=True)
     failed = evidence.failures(p.returncode, reduced, suite=bool(slice_id))
     completed = [m[1] for l in p.stdout.split('=== Summary:', 1)[0].splitlines() if (m := COMPLETE.match(l))]
+    journey = 'tests/gateway/test_journey_compress_restart_fifo.py'
+    if journey in completed and journey not in failed:
+        rows = [l for l in p.stdout.splitlines() if (m := COMPLETE.match(l)) and m[1] == journey]
+        if len(rows) != 1 or not re.search(r'\(2✓, [0-9.]+s\)$', rows[0]) or re.search(
+                r'^  ' + re.escape(journey) + r'\s', p.stdout.partition('=== Summary:')[2], re.M):
+            raise ValueError('missing two first-attempt FIFO passes')
+        print('FIFO witness:', rows[0].strip())
     if (len(completed) != len(set(completed)) or not set(failed) <= set(completed)
             or paths and set(completed) != set(paths)):
         raise ValueError('invalid Python completions')
@@ -197,7 +204,7 @@ def browser_specs(files):
     with tempfile.TemporaryDirectory() as d:
         report = Path(d)/'result.json'
         p = sp.run(['xvfb-run','-a','--server-args=-screen 0 1280x1024x24','pnpm','exec','playwright','test',
-                    '--workers=1','--reporter=json',*[p.removeprefix('apps/desktop/') for p in files]],
+                    '--workers=1','--retries=0','--reporter=json',*[p.removeprefix('apps/desktop/') for p in files]],
                    cwd=root, env={**os.environ, 'PLAYWRIGHT_JSON_OUTPUT_NAME':str(report)})
         data = json.loads(report.read_text()); ran = set(); failed = set()
         def visit(suite):
@@ -256,6 +263,10 @@ def lane(kind):
     if kind.isdecimal():
         i = int(kind); failed, completed = python_files([], i)
         (Path(os.environ['RUNNER_TEMP'])/f'shard-{i}.json').write_text(json.dumps(dict(slice=i,tip=tip,files=completed)))
+        journey = 'tests/gateway/test_journey_compress_restart_fifo.py'
+        if journey in failed:
+            failed_files([journey])
+            raise ValueError('required FIFO journey failed on candidate')
         if failed:
             switch(git, base)
             existing = [p for p in failed if Path(p).is_file()]
