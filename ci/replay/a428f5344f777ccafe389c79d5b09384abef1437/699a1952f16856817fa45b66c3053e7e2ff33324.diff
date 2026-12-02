@@ -1,0 +1,10 @@
+diff --git c/apps/desktop/e2e/theme-scope.spec.ts w/apps/desktop/e2e/theme-scope.spec.ts
+index 8bf2ae1d7173092cc8fdb5bc10b7f9d7f521c06e..6618d784b5a63efd67c580022b3eb9877cf05f76 100644
+--- c/apps/desktop/e2e/theme-scope.spec.ts
++++ w/apps/desktop/e2e/theme-scope.spec.ts
+@@ -63 +63 @@ function seedProfiles(home: string, mockUrl: string, names: string[]): void {
+-    writeEnvFile(dir)
++    writeEnvFile(dir, undefined, mockUrl)
+@@ -163 +163 @@ test.describe('theme scope — per-profile vs shared appearance', () => {
+-    writeEnvFile(sandbox.hermesHome)
++    writeEnvFile(sandbox.hermesHome, undefined, mock.url)

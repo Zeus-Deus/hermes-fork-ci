@@ -1,0 +1,71 @@
+diff --git c/apps/desktop/e2e/fleet-rail-remote-primary.spec.ts w/apps/desktop/e2e/fleet-rail-remote-primary.spec.ts
+index 6a90c5d7bc11fc4e8df71eabac8fdaadca3daea9..1dbfae91a42c8b087e16095e23eeae0074fe3733 100644
+--- c/apps/desktop/e2e/fleet-rail-remote-primary.spec.ts
++++ w/apps/desktop/e2e/fleet-rail-remote-primary.spec.ts
+@@ -21,0 +22 @@ import { startMockServer } from '../../../tests-js/scripts/mock-server'
++import { sandboxProcessesOf } from './core/process-census'
+@@ -73 +74 @@ async function freePort(): Promise<number> {
+-function seedProfiles(home: string, names: string[]): void {
++function seedProfiles(home: string, names: string[], mockUrl: string): void {
+@@ -77 +78,2 @@ function seedProfiles(home: string, names: string[]): void {
+-    fs.writeFileSync(path.join(dir, 'config.yaml'), '', 'utf8')
++    writeMockProviderConfig(dir, mockUrl)
++    writeEnvFile(dir, undefined, mockUrl)
+@@ -85,2 +87,2 @@ async function startRemoteGateway(root: string, mockUrl: string, profiles: strin
+-  writeEnvFile(home)
+-  seedProfiles(home, profiles)
++  writeEnvFile(home, undefined, mockUrl)
++  seedProfiles(home, profiles, mockUrl)
+@@ -216 +218 @@ const activeGatewayLabel = (page: Page) => page.getByRole('button', { name: /^Re
+-/** Local `hermes serve` children spawned by this Electron app (by HERMES_HOME). */
++/** Count live servers in this device's homes, never the separate remote-primary home. */
+@@ -218 +220,3 @@ function localBackendCount(hermesHome: string): number {
+-  const result = spawnSync('pgrep', ['-f', `hermes_cli.main --profile .* serve`], { encoding: 'utf8' })
++  const homes = [hermesHome, path.join(hermesHome, 'profiles', LOCAL_NAMED_PROFILE)]
++  const servers = homes.flatMap(home => sandboxProcessesOf(home)).filter(proc =>
++    /\bhermes_cli\.main\s+(?:--profile\s+\S+\s+)?(?:serve|gateway run)(?:\s|$)/.test(proc.cmdline))
+@@ -220,19 +224 @@ function localBackendCount(hermesHome: string): number {
+-  if (result.status !== 0) {
+-    return 0
+-  }
+-
+-  let count = 0
+-
+-  for (const pid of result.stdout.split('\n').map(line => line.trim()).filter(Boolean)) {
+-    try {
+-      const environ = fs.readFileSync(`/proc/${pid}/environ`, 'utf8')
+-
+-      if (environ.includes(`HERMES_HOME=${hermesHome}\0`)) {
+-        count += 1
+-      }
+-    } catch {
+-      // process gone or unreadable
+-    }
+-  }
+-
+-  return count
++  return new Set(servers.map(proc => proc.pid)).size
+@@ -255 +241 @@ test.describe('fleet profile rail — remote primary, This device on demand', ()
+-    writeEnvFile(sandbox.hermesHome)
++    writeEnvFile(sandbox.hermesHome, undefined, mock.url)
+@@ -258 +244 @@ test.describe('fleet profile rail — remote primary, This device on demand', ()
+-    seedProfiles(sandbox.hermesHome, [LOCAL_NAMED_PROFILE])
++    seedProfiles(sandbox.hermesHome, [LOCAL_NAMED_PROFILE], mock.url)
+@@ -292,17 +277,0 @@ test.describe('fleet profile rail — remote primary, This device on demand', ()
+-    if (localBackendCount(sandbox.hermesHome) !== 0) {
+-      const ps = spawnSync('ps', ['-eo', 'pid,ppid,etimes,args'], { encoding: 'utf8' }).stdout
+-        .split('\n')
+-        .filter(line => line.includes('hermes_cli.main'))
+-        .join('\n')
+-
+-      let log = ''
+-
+-      try {
+-        log = fs.readFileSync(path.join(sandbox.hermesHome, 'logs', 'desktop.log'), 'utf8')
+-      } catch {
+-        log = '(no desktop.log)'
+-      }
+-
+-      console.log(`--- hermes processes ---\n${ps}\n--- desktop.log ---\n${log.slice(-12_000)}`)
+-    }
+-

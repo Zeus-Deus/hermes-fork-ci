@@ -119,8 +119,12 @@ def prepare(mode):
     old, patches = queue.load(git, build)
     if not patches or fixture and len(patches) != 33:
         raise ValueError('unexpected queue')
-    git('checkout', '-q', '--detach', build if old == base_tag else base)
-    if old != base_tag:
+    # The published seed is immutable. Rebuild its 33 commits only for the two
+    # reviewed test-fixture repairs; the pinned tree excludes any runtime delta.
+    repair_fixture = old == base_tag and (base_tag, obj, build, seed) == FIXTURE
+    rebuild = old != base_tag or repair_fixture
+    git('checkout', '-q', '--detach', base if rebuild else build)
+    if rebuild:
         for patch in patches:
             try:
                 if replay_pick(git, cfg, base, patch) != 'ok':
@@ -130,6 +134,8 @@ def prepare(mode):
                 outputs(patch=patch.slug, patch_sha=patch.sha, last_pick=git('rev-parse', 'HEAD'),
                         source=source if SHA.fullmatch(source) else patch.sha,
                         file=(ops.unmerged(git) or ['queue'])[0]); raise
+    if repair_fixture and git('rev-parse', 'HEAD^{tree}') != 'e08a6c23af9ac5237938d269107aa41b882f3ec9':
+        raise Stop('repaired fixture tree changed')
     if mode == 'broken':
         path = 'persistence/sqlite/_schema_ddl.py'
         with (src/path).open('a') as out:
@@ -228,7 +234,7 @@ def js(root, files):
                 for r in rows if r['name'] in failures}
 
 
-def browser_specs(files):
+def browser_specs(files, *, candidate):
     """Desktop e2e specs belong to Playwright, not Vitest. Demand a result for each file."""
     root = Path('apps/desktop')
     sp.run(['just','electron-runtime'], check=True)
@@ -245,6 +251,8 @@ def browser_specs(files):
                 results = [r['status'] for t in spec['tests'] for r in t['results']]
                 if any(s != 'skipped' for s in results): ran.add(path)
                 if not spec['ok']: failed.add(path)
+                if candidate and (not results or any(s != 'passed' for s in results)):
+                    failed.add(path)
             for child in suite.get('suites', []): visit(child)
         visit(data)
         if data['errors'] or ran != set(files) or p.returncode != int(bool(failed)):
@@ -257,23 +265,23 @@ def patch_checks(git, base, tip):
     tests = [p for p in queue.test_files(changed) if Path(p).is_file()]
     support = [p for p in changed if p.startswith(('tests/', 'tests-js/')) and p not in tests and Path(p).is_file()]
     overlay = lab.overlay(git, base, tip, tests+support)
-    def run():
+    def run(*, candidate):
         py = [p for p in tests if p.endswith('.py')]
         red = set(python_files(py)[0]) if py else set()
         specs = [p for p in tests if p.startswith('apps/desktop/e2e/') and p.endswith('.spec.ts')]
-        if specs: red.update(browser_specs(specs))
+        if specs: red.update(browser_specs(specs, candidate=candidate))
         for root in queue.JS_ROOTS:
             files = [p[len(root)+1:] for p in tests if p.startswith(root+'/') and p not in specs]
             if files:
                 red.update(js(root, files))
         return red
-    candidate_failures = run()
+    candidate_failures = run(candidate=True)
     if candidate_failures:
         failed_files(candidate_failures)
     for root in queue.JS_ROOTS[:3]:
         if any(p.startswith(root+'/') and p.endswith(('.ts','.tsx','.mts')) for p in changed):
             sp.run(['pnpm','run','typecheck'], cwd=root, check=True)
-    switch(git, overlay); failed = run()
+    switch(git, overlay); failed = run(candidate=False)
     if candidate_failures:
         raise ValueError('patch tests fail on candidate: ' + ', '.join(sorted(candidate_failures)) +
                          '; failing bare-official overlay files: ' + ', '.join(sorted(failed)))

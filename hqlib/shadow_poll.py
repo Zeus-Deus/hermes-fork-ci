@@ -11,6 +11,13 @@ def main():
     base, build = stable(cfg.upstream, 'latest', STABLE_TAG), stable(cfg.dist, 'latest', BUILD_TAG)
     obj, seed = tag_pin(cfg.upstream, base), tag_pin(cfg.dist, build)
     pin = '/'.join([base, obj, build, seed])
+    # Phase 1b order: the first new-official rehearsal follows, never races,
+    # two complete manual fixture verdicts from this exact controller.
+    if base == 'v0.23.6' and build == 'v0.0.2':
+        fixtures = api(f'repos/{repo}/actions/workflows/shadow.yml/runs?branch=tools&head_sha={os.environ["GITHUB_SHA"]}&event=workflow_dispatch&status=success&per_page=100')['workflow_runs']
+        if not {'Shadow fixture cold', 'Shadow fixture warm'} <= {r['display_title'] for r in fixtures if r['head_sha'] == os.environ['GITHUB_SHA'] and r['conclusion'] == 'success'}:
+            print('Waiting for successful cold and warm fixture verdicts on this revision.')
+            return
     # Consult only this workflow's previous bot dispatches, not issue or PR text.
     page = 1; seen = False
     while True:

@@ -1,5 +1,5 @@
 name: Shadow gate
-run-name: Shadow ${{ inputs.mode }} ${{ inputs.pin }}
+run-name: Shadow ${{ inputs.mode }} ${{ inputs.mode == 'fixture' && (inputs.warm && 'warm' || 'cold') || inputs.pin }}
 on:
   workflow_dispatch:
     inputs:
