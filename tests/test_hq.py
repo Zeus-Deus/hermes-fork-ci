@@ -440,6 +440,21 @@ together long short third
 
 
 class TestHosted(unittest.TestCase):
+    def test_synthetic_git_advertisement_has_exact_content_length(self):
+        import io
+        import os
+        from rehearse import fakegh
+        with tempfile.TemporaryDirectory() as d, patch.object(fakegh, 'STATE_DIR', Path(d)):
+            sh(d, 'git', 'init', '--bare', '-b', 'tools', 'tiny.git')
+            handler = Mock(command='GET', wfile=io.BytesIO())
+            env = dict(PATH=os.environ['PATH'], HOME=d, GIT_PROJECT_ROOT=d, GIT_HTTP_EXPORT_ALL='1',
+                       PATH_INFO='/tiny.git/info/refs', QUERY_STRING='service=git-upload-pack', REQUEST_METHOD='GET')
+            fakegh.Handler._hosted_git(handler, env, b'', 'tiny')
+            reply = handler.wfile.getvalue()
+            self.assertIn(b'git-upload-pack', reply)
+            handler.send_response.assert_called_once_with(200)
+            handler.send_header.assert_any_call('Content-Length', str(len(reply)))
+
     def test_missing_skipped_cancelled_or_duplicate_job_cannot_pass(self):
         from hqlib.hosted import require_jobs
         names = ['prepare', *[f'tests ({n})' for n in [*range(1,13), 'apps/desktop','ui-tui','web','patch']],

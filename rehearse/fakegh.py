@@ -44,10 +44,13 @@ import fcntl
 import http.client
 import json
 import os
+import shutil
+import signal
 import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -301,7 +304,7 @@ class Handler(BaseHTTPRequestHandler):
         repo, rest = entry["path"], parts[3:]
         if not rest:
             return self._json(200, {"full_name": full, "name": full.split("/")[1], "private": False,
-                                    "fork": False, "default_branch": "main",
+                                    "fork": False, "default_branch": git(repo, "symbolic-ref", "--short", "HEAD").stdout.strip(),
                                     "html_url": f"https://github.com/{full}"}, full)
         if rest == ["releases", "latest"]:
             release = latest_release(entry)
@@ -440,6 +443,8 @@ class Handler(BaseHTTPRequestHandler):
             env["HTTP_GIT_PROTOCOL"] = self.headers["Git-Protocol"]
         if self.headers.get("Content-Encoding"):
             env["HTTP_CONTENT_ENCODING"] = self.headers["Content-Encoding"]
+        if os.environ.get("HQ_SIM_FILTER") == "false":
+            return self._hosted_git(env, body, full)
         proc = subprocess.Popen(["git", "http-backend"], env=env, stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
@@ -479,6 +484,39 @@ class Handler(BaseHTTPRequestHandler):
         proc.wait()
         self._record(status, full, bytes=sent, service=rest[-1] if rest else "",
                      stderr=(b"".join(errors).decode("utf-8", "replace")[-300:] or None))
+
+    def _hosted_git(self, env, body, full):
+        # Spool in the disposable home. A TLS disconnect must not strand pack
+        # workers on full pipes or write a second HTTP response inside a pack.
+        with tempfile.TemporaryFile(dir=STATE_DIR) as reply, tempfile.TemporaryFile(dir=STATE_DIR) as errors:
+            proc = subprocess.Popen(["git", "http-backend"], env=env, stdin=subprocess.PIPE,
+                                    stdout=reply, stderr=errors, start_new_session=True)
+            try:
+                proc.communicate(body, timeout=180)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL); proc.wait()
+                return self._send(504, 'Git pack timed out', 'text/plain', repo=full)
+            if proc.returncode:
+                return self._send(502, f'Git service exited {proc.returncode}', 'text/plain', repo=full)
+            end = reply.tell(); reply.seek(0)
+            headers = {}; status = 200
+            while True:
+                line = reply.readline(8192)
+                if line in (b'\r\n', b'\n'): break
+                if not line or len(line) >= 8192: raise ValueError('invalid Git CGI header')
+                key, value = line.decode('latin-1').split(':', 1)
+                if key.lower() == 'status': status = int(value.strip().split()[0])
+                elif key.lower() not in HOP: headers[key] = value.strip()
+            size = end - reply.tell()
+            self.send_response(status)
+            for key, value in headers.items(): self.send_header(key, value)
+            self.send_header('Content-Length', str(size)); self.end_headers()
+            try:
+                if self.command != 'HEAD': shutil.copyfileobj(reply, self.wfile, length=65536)
+            except OSError:
+                self.close_connection = True
+                return
+            self._record(status, full, bytes=size)
 
     def _proxy(self, body: bytes):
         """Relay a request for anything this server does not simulate to the real host."""
