@@ -21,6 +21,7 @@ jobs:
     if: github.repository == 'Zeus-Deus/hermes-fork-ci' && github.ref == 'refs/heads/tools' && (github.actor_id == '100132710' || (github.actor == 'github-actions[bot]' && inputs.mode == 'latest'))
     runs-on: ubuntu-24.04
     permissions: {contents: read}
+    timeout-minutes: 20
     outputs:
       base: ${{ steps.pick.outputs.base }}
       tip: ${{ steps.pick.outputs.tip }}
