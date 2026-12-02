@@ -10,8 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [fleet-route]
-        side: [candidate]
+        kind: [keeper]
+        side: [candidate, official]
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with: {path: controller, persist-credentials: false}
@@ -34,7 +34,14 @@ jobs:
           cache: 'false'
           cache-python: 'false'
           cache-node: 'false'
-      - if: matrix.kind != 'fifo'
+      - if: matrix.kind == 'keeper'
+        working-directory: apps/desktop
+        run: |
+          just js-install
+          test "$(git hash-object src/store/gateway-persistence.ts)" = 7cee5d088bb49cff2d897810b42c05c0b8467d4b
+          test "$(git hash-object src/store/gateway-persistence.test.ts)" = e718b4947ca1e0f0f938d1ee50617ced5e3ceb57
+          pnpm exec vitest run --no-cache src/store/gateway-persistence.test.ts
+      - if: matrix.kind == 'fleet-route'
         env:
           SPEC: ${{ matrix.kind }}
         run: |
