@@ -55,6 +55,19 @@ jobs:
           command -v podman || { sudo apt-get update -qq && sudo apt-get install -y podman uidmap slirp4netns; }
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+      - name: Wait for anonymous GitHub API quota on this runner
+        timeout-minutes: 65
+        run: |
+          need=35; [[ $STAGE != candidate ]] || need=20
+          while true; do
+            quota=$(curl --fail --silent --show-error --max-time 20 https://api.github.com/rate_limit)
+            remaining=$(jq -er '.resources.core.remaining' <<<"$quota")
+            (( remaining < need )) || break
+            reset=$(jq -er '.resources.core.reset' <<<"$quota")
+            delay=$((reset - $(date +%s) + 10)); (( delay >= 10 )) || delay=10
+            echo "Anonymous quota: $remaining remaining; waiting ${delay}s for reset."
+            sleep "$delay"
+          done
       - name: Exercise real distribution in credential-free containers
         env:
           HQ_REHEARSE_ONLY: ${{ matrix.leg }}
