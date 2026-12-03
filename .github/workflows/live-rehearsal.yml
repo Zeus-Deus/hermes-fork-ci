@@ -1,0 +1,69 @@
+name: Live release rehearsal
+run-name: live ${{ inputs.stage }} ${{ inputs.tag }} ${{ inputs.tip }} ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Real GitHub release state to exercise
+        type: choice
+        options: [candidate, published]
+        required: true
+      tag:
+        description: Distribution build tag
+        required: true
+      tag_object:
+        description: Expected annotated build tag object (full SHA)
+        required: true
+      tip:
+        description: Expected tested commit (full SHA)
+        required: true
+      base:
+        description: Official base tag
+        required: true
+      previous:
+        description: Previous stable distribution build tag (required)
+        required: true
+      request_id:
+        description: Unique dispatch identifier (32 lowercase hex digits)
+        required: true
+permissions: {contents: read}
+jobs:
+  rehearsal:
+    name: live ${{ inputs.stage }} / ${{ matrix.leg }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: ${{ fromJSON(inputs.stage == 'published' && '["official-to-fork","previous-build","no-record"]' || '["fork-then-official,official-base"]') }}
+    env:
+      STAGE: ${{ inputs.stage }}
+      TAG: ${{ inputs.tag }}
+      TAG_OBJECT: ${{ inputs.tag_object }}
+      TIP: ${{ inputs.tip }}
+      BASE: ${{ inputs.base }}
+      PREVIOUS: ${{ inputs.previous }}
+      REQUEST_ID: ${{ inputs.request_id }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {ref: '${{ github.sha }}', persist-credentials: false}
+      - name: Verify live tag and release state
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: bash ci/live-release-state.sh
+      - name: Enable rootless user namespaces on disposable runner
+        run: |
+          command -v podman || { sudo apt-get update -qq && sudo apt-get install -y podman uidmap slirp4netns; }
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+      - name: Exercise real distribution in credential-free containers
+        env:
+          HQ_REHEARSE_ONLY: ${{ matrix.leg }}
+          HQ_REHEARSE_EXPECT_PREV: ${{ inputs.previous }}
+          HQ_REHEARSE_LANES: 1
+          HQ_REHEARSE_CPUS: 3
+          HQ_REHEARSE_MEMORY: 10g
+          HERMES_FORK_LAB: ${{ runner.temp }}/live-release
+        run: bash rehearse/run.sh "$STAGE" "$TAG" Zeus-Deus/hermes-fork NousResearch/hermes-agent "$BASE" "$TIP"
+      - name: Verify release state did not change during the drill
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: bash ci/live-release-state.sh

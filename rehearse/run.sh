@@ -386,6 +386,9 @@ $(printf '%s\n' "$SHAPE_LINES" | grep '^REVIEW')"
     PREV="$(git ls-remote --tags --refs "$DIST_URL" 'refs/tags/v0.0.*' 2>/dev/null | sed 's#.*refs/tags/##' \
       | awk -F. -v n="$number" '$3 + 0 < n + 0' | sort -t. -k3,3n | tail -n 1)"
     HOST_GROUP=published
+    if [[ -n ${HQ_REHEARSE_EXPECT_PREV:-} && $PREV != "$HQ_REHEARSE_EXPECT_PREV" ]]; then
+      die "expected previous build $HQ_REHEARSE_EXPECT_PREV; found ${PREV:-none}"
+    fi
     if [ -n "$PREV" ]; then
       together official-to-fork previous-build no-record
     else
