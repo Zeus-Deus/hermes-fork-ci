@@ -1,0 +1,37 @@
+diff --git i/apps/shared/src/slash-exec-verdicts.json w/apps/shared/src/slash-exec-verdicts.json
+index c1fc5064b104946ba91ce72331d858fd8e856828..4eca27a9609acd8cd39c53096f263776f1f40e6f 100644
+--- i/apps/shared/src/slash-exec-verdicts.json
++++ w/apps/shared/src/slash-exec-verdicts.json
+@@ -49,4 +49,5 @@
+   "/moa": true,
+   "/model": false,
++  "/mouse": false,
+   "/mute": false,
+   "/new": false,
+diff --git i/tests/gateway/test_process_snapshot_contract_fields.py w/tests/gateway/test_process_snapshot_contract_fields.py
+index 9d992f1f0e602ddc1065c1d4222edb4ec69e288d..d33807e77476647b4dda1efa803ea268ad95f134 100644
+--- i/tests/gateway/test_process_snapshot_contract_fields.py
++++ w/tests/gateway/test_process_snapshot_contract_fields.py
+@@ -17,9 +17,9 @@ def test_rows_carry_watch_patterns_only_when_set_and_only_declared_fields(monkey
+     procs = [_proc(id="watching", watch_patterns=["ERROR", "ready"]), _proc(id="plain")]
+     registry = SimpleNamespace(_lock=threading.Lock())
+-    monkeypatch.setitem(sys.modules, "tools.process_registry", SimpleNamespace(process_registry=registry))
++    monkeypatch.setitem(sys.modules, "terminal_backends.process_registry", SimpleNamespace(process_registry=registry))
+     monkeypatch.setattr(session_ancillary, "_ownership", lambda *_: (set(), set()))
+     monkeypatch.setattr(session_ancillary, "_owned_locked", lambda *_: procs)
+ 
+-    watching, plain = session_ancillary.process_snapshot(None, None, None, [])
++    watching, plain = session_ancillary.process_snapshot(None, None, None, [], set())
+ 
+     assert watching["watch_patterns"] == ["ERROR", "ready"]
+diff --git i/tests/hermes_cli/test_status_bar_legend.py w/tests/hermes_cli/test_status_bar_legend.py
+index b475aa564ce29ba75515cebb18ef3918ea1a243d..60fc4db671326a3e068a927661a1216f6c44b910 100644
+--- i/tests/hermes_cli/test_status_bar_legend.py
++++ w/tests/hermes_cli/test_status_bar_legend.py
+@@ -22,5 +22,5 @@ def _make_cli():
+ def _with_counts(monkeypatch, *, shells=0, agents=0):
+     import tools.async_delegation as ad_mod
+-    import tools.process_registry as pr_mod
++    import terminal_backends.process_registry as pr_mod
+     monkeypatch.setattr(ad_mod, "active_count", lambda: agents)
+     monkeypatch.setattr(pr_mod, "process_registry", SimpleNamespace(count_running=lambda: shells))

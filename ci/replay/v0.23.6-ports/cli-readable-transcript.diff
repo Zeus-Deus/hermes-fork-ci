@@ -1,0 +1,11 @@
+diff --git i/tests/hermes_cli/test_cli_transcript_chrome.py w/tests/hermes_cli/test_cli_transcript_chrome.py
+index 0df7b405e9eff85955d598d2897acb8d46e4b207..6a4b49094ddcb36fc269df851efe830723cd2fc9 100644
+--- i/tests/hermes_cli/test_cli_transcript_chrome.py
++++ w/tests/hermes_cli/test_cli_transcript_chrome.py
+@@ -13,5 +13,5 @@ from cli import HermesCLI
+ from hermes_cli import cli_transcript as ct
+ from hermes_cli.skin_engine import _BUILTIN_SKINS, load_skin, set_active_skin
+-from tools.ansi_strip import strip_ansi
++from utils.text import strip_ansi
+ 
+ 

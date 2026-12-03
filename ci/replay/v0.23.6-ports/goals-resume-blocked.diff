@@ -1,0 +1,11 @@
+diff --git i/tests/tui_gateway/test_goal_command.py w/tests/tui_gateway/test_goal_command.py
+index 1f4a1947c044c71407ab4b4cea4be4b47db9455c..ae228ae62617c2bafaff8ec2e8ec4cd608faba41 100644
+--- i/tests/tui_gateway/test_goal_command.py
++++ w/tests/tui_gateway/test_goal_command.py
+@@ -709,5 +709,5 @@ def test_prompt_submit_rpc_marks_turn_as_user_turn(server, session, monkeypatch)
+ @pytest.mark.parametrize("origin", ["hidden", "relay"])
+ def test_queued_non_user_does_not_become_a_user_answer(server, session, monkeypatch, isolated, origin):
+-    from tools.bot_relay import DeliveryAuthor
++    from bots.relay import DeliveryAuthor
+ 
+     sid, _, record = session

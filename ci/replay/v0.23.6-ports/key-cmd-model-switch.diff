@@ -1,0 +1,38 @@
+diff --git i/tests/hermes_cli/test_key_cmd_model_switch_http.py w/tests/hermes_cli/test_key_cmd_model_switch_http.py
+index 616e3729ce37686cf9a64e5271b9fe62d7361c76..3d7b1eb32c1572522a6a4c2a85cdab4e74a97dc0 100644
+--- i/tests/hermes_cli/test_key_cmd_model_switch_http.py
++++ w/tests/hermes_cli/test_key_cmd_model_switch_http.py
+@@ -285,6 +285,9 @@ def test_probe_bad_credentials_never_leak_or_borrow(tmp_path, monkeypatch, endpo
+ 
+     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
++    # Anthropic discovery honors matching route headers on this release. Use
++    # a different route here to check that it never borrows that credential.
++    route_url = endpoint.base_url + "/other" if route == "anthropic-native" else endpoint.base_url
+     atomic_config_write(tmp_path / "config.yaml", {"providers": {"ollama": {
+-        "base_url": endpoint.base_url, "extra_headers": {"Authorization": "Bearer fixture-config-key"}}}})
++        "base_url": route_url, "extra_headers": {"Authorization": "Bearer fixture-config-key"}}}})
+     caplog.set_level(logging.DEBUG)
+     calls = []
+@@ -302,5 +305,5 @@ def test_probe_bad_credentials_never_leak_or_borrow(tmp_path, monkeypatch, endpo
+         assert result["recognized"] == (outcome == "override")
+     elif route == "anthropic-native":
+-        # This API has no extra-header override; a callable's token uses Bearer directly.
++        # No headers match this route, so the callable's token must be used directly.
+         if outcome == "override":
+             endpoint.token = "fixture-source-key"
+@@ -322,4 +325,15 @@ def test_probe_bad_credentials_never_leak_or_borrow(tmp_path, monkeypatch, endpo
+ 
+ 
++def test_anthropic_callable_probe_honors_matching_route_headers(tmp_path, monkeypatch, endpoint):
++    from hermes_cli import models
++
++    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
++    atomic_config_write(tmp_path / "config.yaml", {"providers": {"catalog": {
++        "base_url": endpoint.base_url, "extra_headers": {"Authorization": "Bearer " + endpoint.token}}}})
++    assert models._fetch_anthropic_models(api_key=lambda: "fixture-source-key", base_url=endpoint.base_url) == ["fixture-selected"]
++    assert len(endpoint.calls) == 1
++    assert endpoint.calls[0][1]["authorization"] == "Bearer " + endpoint.token
++
++
+ @pytest.mark.parametrize("generic_owner", [False, True])
+ def test_probe_fast_exits_do_not_mint(monkeypatch, endpoint, generic_owner):

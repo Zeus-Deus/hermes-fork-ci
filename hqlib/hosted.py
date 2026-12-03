@@ -89,22 +89,28 @@ def replay_pick(git, cfg, base, patch):
 # resolutions before replacing one commit; the new tips bind the resulting chain.
 FLEET_TIPS = {
     '7e78d381d1ad8f693c545f4b023918d753b79a71': 'e1609590eea440ee5c5dd7d3bcffe63d9c257687',
-    '6551e28feeefe1c373bf66d75997104e7a13babb': '55909216b853037774c9eee2f8a8c037d04d1605',
+    '6551e28feeefe1c373bf66d75997104e7a13babb': 'f42af629af0332c1c416e9d20b0b68ee929b816e',
 }
 
 
-def narrow_fleet(git, base):
+def adapt_queue(git, base):
     previous = git('rev-parse', 'HEAD')
     if previous not in FLEET_TIPS:
         raise Stop('unreviewed queue for the narrowed fleet patch')
-    patches = queue.patches(git, base, previous)
-    fleet = queue.find(patches, 'desktop-fleet-rail-local-gateway')
-    git('checkout', '-q', '--detach', fleet.sha + '^')
-    git('am', '--committer-date-is-author-date', str(Path(__file__).resolve().parents[1] / 'ci/replay/fleet-rail.patch'))
-    for patch in patches[patches.index(fleet) + 1:]:
-        git('cherry-pick', patch.sha, env={'GIT_COMMITTER_DATE': git('show', '-s', '--format=%aI', patch.sha)})
-    if git('rev-parse', 'HEAD') != FLEET_TIPS[previous]:
-        raise Stop('narrowed queue does not match the reviewed candidate')
+    folder = Path(__file__).resolve().parents[1] / 'ci/replay'
+    repairs = {p.stem: p for p in (folder / 'v0.23.6-ports').glob('*.diff')} if base == 'a6d60eda2aa6d0bf59189a79647ca8e35600a141' else {}
+    git('checkout', '-q', '--detach', base)
+    for patch in queue.patches(git, base, previous):
+        if patch.slug == 'desktop-fleet-rail-local-gateway':
+            git('am', '--committer-date-is-author-date', str(folder / 'fleet-rail.patch'))
+            continue
+        env = {'GIT_COMMITTER_DATE': git('show', '-s', '--format=%aI', patch.sha)}
+        git('cherry-pick', patch.sha, env=env)
+        if delta := repairs.pop(patch.slug, None):
+            git('apply', '--index', str(delta))
+            git('commit', '--amend', '--no-edit', env=env)
+    if repairs or git('rev-parse', 'HEAD') != FLEET_TIPS[previous]:
+        raise Stop('adapted queue does not match the reviewed candidate')
 
 
 def prepare(mode):
@@ -159,7 +165,7 @@ def prepare(mode):
     if repair_fixture and git('rev-parse', 'HEAD^{tree}') != 'e08a6c23af9ac5237938d269107aa41b882f3ec9':
         raise Stop('repaired fixture tree changed')
     if any(p.sha == 'f12cef1ec9335289955a966ce7efb4784b106843' for p in patches):
-        narrow_fleet(git, base)
+        adapt_queue(git, base)
     if mode == 'broken':
         path = 'persistence/sqlite/_schema_ddl.py'
         with (src/path).open('a') as out:
