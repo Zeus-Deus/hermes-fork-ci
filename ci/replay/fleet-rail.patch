@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zeus-Deus <github.commits@widow.cc>
+Date: Sun, 29 Nov 2026 19:07:59 +0100
+Subject: [PATCH] fix(desktop): show a deferred local gateway at rest on the
+ fleet rail
+
+Narrowed the patch to the rail marker: a deferred local roster read is not a failed connection. Keep official startup auto-connect and roster enumeration unchanged.
+
+Source: https://github.com/NousResearch/hermes-agent/pull/95733
+Source-Head: 3bc795abc323f9bdf1eac6da6fe32e16ba818f45
+Fork-Patch: desktop-fleet-rail-local-gateway
+Fork-Source: #95733 3bc795abc323f9bdf1eac6da6fe32e16ba818f45
+Fork-Test: red
+---
+ .../src/app/chat/sidebar/fleet-rail.ts        |  3 ++-
+ .../chat/sidebar/profile-rail-fleet.test.tsx  | 19 +++++++++++++++++++
+ .../user-guide/multi-connection-desktop.md    |  7 +++++--
+ 3 files changed, 26 insertions(+), 3 deletions(-)
+
+diff --git a/apps/desktop/src/app/chat/sidebar/fleet-rail.ts b/apps/desktop/src/app/chat/sidebar/fleet-rail.ts
+index 10de23cfa6..1d865f958e 100644
+--- a/apps/desktop/src/app/chat/sidebar/fleet-rail.ts
++++ b/apps/desktop/src/app/chat/sidebar/fleet-rail.ts
+@@ -95,7 +95,8 @@ export function buildRestGroups({
+       connectionId: connection.id,
+       kind: connection.kind,
+       label: connection.label,
+-      reachable: source?.reachable ?? true,
++      // Skipping the local probe on a remote primary is not a connection failure.
++      reachable: !source || source.reachable || (connection.kind === 'local' && source.error === 'connect-on-demand'),
+       ...(source?.error && source.error !== 'connect-on-demand' ? { error: source.error } : {}),
+       ...(source?.needsSignIn ? { needsSignIn: true } : {}),
+       defaultAgent: toAgent(DEFAULT_PROFILE, defaultRow?.handle),
+diff --git a/apps/desktop/src/app/chat/sidebar/profile-rail-fleet.test.tsx b/apps/desktop/src/app/chat/sidebar/profile-rail-fleet.test.tsx
+index 384b95faa0..f3fe6a863d 100644
+--- a/apps/desktop/src/app/chat/sidebar/profile-rail-fleet.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/profile-rail-fleet.test.tsx
+@@ -526,6 +526,25 @@ describe('ProfileRail fleet mode', () => {
+     expect(within(gatewayB as HTMLElement).getByRole('button', { name: 'default · Gateway B' })).toBeTruthy()
+   })
+ 
++  it.each([
++    { id: 'local', error: 'connect-on-demand', marked: false },
++    { id: 'local', error: 'connection refused', marked: true },
++    { id: 'gateway-b', error: 'connect-on-demand', marked: true }
++  ])('renders the $id unreachable marker as $marked for $error', async ({ id, error, marked }) => {
++    armFleet()
++    getAgentRoster.mockResolvedValue({
++      agents: roster.agents.filter(agent => agent.connectionId !== id),
++      sources: roster.sources.map(source =>
++        source.connectionId === id ? { ...source, reachable: false, error } : source
++      )
++    })
++    const container = await renderFleet()
++    const divider = container.querySelector(`[data-slot="profile-rail-divider"][data-connection-id="${id}"]`)
++
++    expect(divider).not.toBeNull()
++    expect(Boolean(divider?.querySelector('[data-slot="profile-rail-unreachable"]'))).toBe(marked)
++  })
++
+   it('re-homes onto the exact (gateway, profile) when an at-rest square is clicked', async () => {
+     armFleet()
+     await renderFleet()
+diff --git a/website/docs/user-guide/multi-connection-desktop.md b/website/docs/user-guide/multi-connection-desktop.md
+index c1bf02e9de..96f3d689c5 100644
+--- a/website/docs/user-guide/multi-connection-desktop.md
++++ b/website/docs/user-guide/multi-connection-desktop.md
+@@ -251,8 +251,11 @@ that live on one gateway.
+   confirmation names the machine. Picking **This device** asks for
+   confirmation only when Hermes is not installed on this computer yet.
+ - A gateway the last enumeration could not reach keeps its squares, marked
+-  with an amber dot on its glyph — a sleeping box is still yours. Two
+-  registrations of one backend collapse to a single group. Past thirteen
++  with an amber dot on its glyph. When a remote gateway is primary and the
++  roster skips **This device**, its square has no amber dot: no connection
++  failed. Listing the fleet does not start a local gateway in this case;
++  Desktop can still connect to an installed local gateway at startup.
++  Two registrations of one backend collapse to a single group. Past thirteen
+   squares across the fleet, the strip condenses into one menu sectioned by
+   gateway.
+ - The selected gateway survives a quit and relaunch only when **Settings →

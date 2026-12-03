@@ -85,6 +85,28 @@ def replay_pick(git, cfg, base, patch):
     return 'ok'
 
 
+# Old and narrowed queue tips. The old tips authenticate all phase-1b conflict
+# resolutions before replacing one commit; the new tips bind the resulting chain.
+FLEET_TIPS = {
+    '7e78d381d1ad8f693c545f4b023918d753b79a71': 'e1609590eea440ee5c5dd7d3bcffe63d9c257687',
+    '6551e28feeefe1c373bf66d75997104e7a13babb': '55909216b853037774c9eee2f8a8c037d04d1605',
+}
+
+
+def narrow_fleet(git, base):
+    previous = git('rev-parse', 'HEAD')
+    if previous not in FLEET_TIPS:
+        raise Stop('unreviewed queue for the narrowed fleet patch')
+    patches = queue.patches(git, base, previous)
+    fleet = queue.find(patches, 'desktop-fleet-rail-local-gateway')
+    git('checkout', '-q', '--detach', fleet.sha + '^')
+    git('am', '--committer-date-is-author-date', str(Path(__file__).resolve().parents[1] / 'ci/replay/fleet-rail.patch'))
+    for patch in patches[patches.index(fleet) + 1:]:
+        git('cherry-pick', patch.sha, env={'GIT_COMMITTER_DATE': git('show', '-s', '--format=%aI', patch.sha)})
+    if git('rev-parse', 'HEAD') != FLEET_TIPS[previous]:
+        raise Stop('narrowed queue does not match the reviewed candidate')
+
+
 def prepare(mode):
     cfg = load_config()
     if mode not in ('fixture', 'broken', 'latest'):
@@ -136,6 +158,8 @@ def prepare(mode):
                         file=(ops.unmerged(git) or ['queue'])[0]); raise
     if repair_fixture and git('rev-parse', 'HEAD^{tree}') != 'e08a6c23af9ac5237938d269107aa41b882f3ec9':
         raise Stop('repaired fixture tree changed')
+    if any(p.sha == 'f12cef1ec9335289955a966ce7efb4784b106843' for p in patches):
+        narrow_fleet(git, base)
     if mode == 'broken':
         path = 'persistence/sqlite/_schema_ddl.py'
         with (src/path).open('a') as out:
@@ -217,7 +241,28 @@ def switch(git, rev):
         raise ValueError('checkout mismatch')
 
 
-def js(root, files):
+FLEET_TEST = 'src/app/chat/sidebar/profile-rail-fleet.test.tsx'
+
+
+def fleet_marker_evidence(rows, candidate):
+    assertions = [a for row in rows if Path(row['name']).as_posix().endswith('/' + FLEET_TEST)
+                  for a in row['assertionResults'] if a['title'].startswith('renders the ')
+                  and ' unreachable marker as ' in a['title']]
+    if len(assertions) != 3:
+        raise ValueError('missing fleet marker regression or controls')
+    deferred = [a for a in assertions if 'local' in a['title'] and 'connect-on-demand' in a['title']]
+    if len(deferred) != 1 or any(a['status'] != 'passed' for a in assertions if a is not deferred[0]):
+        raise ValueError('fleet control cases did not pass')
+    case = deferred[0]
+    if candidate:
+        if case['status'] != 'passed':
+            raise ValueError('candidate marks the deferred local unreachable')
+    elif case['status'] != 'failed' or 'expected true to be false' not in ' '.join(case['failureMessages']).lower():
+        raise ValueError('bare official did not fail the deferred-local marker assertion')
+    print(('Candidate PASS' if candidate else 'Bare official RED') + ': deferred-local unreachable marker; controls passed')
+
+
+def js(root, files, *, fleet_candidate=None):
     if root == 'ui-tui':
         sp.run(['pnpm', 'run', 'build:ink'], cwd=root, check=True)
     with tempfile.TemporaryDirectory() as d:
@@ -226,6 +271,8 @@ def js(root, files):
         reduced = sp.check_output([sys.executable, '-I', '-c', lab.JS_REPORT, report], text=True)
         failures = evidence.js_failures(p.returncode, reduced)
         rows = json.loads(report.read_text())['testResults']
+        if fleet_candidate is not None:
+            fleet_marker_evidence(rows, fleet_candidate)
         ran = {Path(r['name']).relative_to(Path(root).resolve()).as_posix() for r in rows}
         if not set(files) <= ran:
             raise ValueError('missing patch vitest file')
@@ -273,7 +320,8 @@ def patch_checks(git, base, tip):
         for root in queue.JS_ROOTS:
             files = [p[len(root)+1:] for p in tests if p.startswith(root+'/') and p not in specs]
             if files:
-                red.update(js(root, files))
+                witness = candidate if tip in FLEET_TIPS.values() and root == 'apps/desktop' else None
+                red.update(js(root, files, fleet_candidate=witness))
         return red
     candidate_failures = run(candidate=True)
     if candidate_failures:
