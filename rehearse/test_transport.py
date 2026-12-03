@@ -49,9 +49,10 @@ class ShadowTransport(unittest.TestCase):
                 tree = git(src, 'mktree', data=f'100644 blob {blob}\tfile\n')
                 return git(src, 'commit-tree', tree, *parents, '-m', 'fixture')
 
-            base = node('old'); prev = node('previous', '-p', base); tip = node('current', '-p', prev)
+            prior = node('earlier'); prev = node('previous', '-p', prior)
+            base = node('old', '-p', prior); tip = node('current', '-p', base)
             tools = node('tools', '-p', node('manager history'))
-            for tag, sha in [('v1.2.3', base), ('v0.0.1', prev)]:
+            for tag, sha in [('v1.2.2', prior), ('v1.2.3', base), ('v0.0.1', prev)]:
                 git(src, 'tag', '-a', tag, sha, '-m', tag)
             git(src, 'update-ref', 'refs/heads/tools', tools)
             git(src, 'update-ref', 'refs/heads/candidate', tip)
@@ -63,6 +64,8 @@ class ShadowTransport(unittest.TestCase):
             run('bash', here / 'shadow-repos.sh', src.as_uri(), src.as_uri(), off, dist, bundle,
                 'v0.0.1', git(src, 'rev-parse', 'v0.0.1'), 'v0.0.2')
             self.assertEqual(git(dist, 'for-each-ref', '--format=%(refname)', 'refs/heads'), 'refs/heads/tools')
+            self.assertEqual(git(dist, 'rev-parse', 'v1.2.2'), git(src, 'rev-parse', 'v1.2.2'))
+            self.assertEqual(git(dist, 'tag', '--merged', prev, '--list', 'v1.*'), 'v1.2.2')
             for repo in [off, dist]:
                 self.assertEqual(git(repo, 'rev-parse', '--is-shallow-repository'), 'false')
                 git(repo, 'fsck', '--connectivity-only')

@@ -30,4 +30,13 @@ git -C "$dist" fetch -q "$bundle" refs/heads/candidate
 test "$(git -C "$dist" rev-parse FETCH_HEAD)" = "$TIP"
 git -C "$dist" fetch -q --no-tags "$dist_url" "refs/tags/$prev:refs/tags/$prev"
 test "$(git -C "$dist" rev-parse "$prev")" = "$prev_object"
+# The previous build may be based on an older official release. Devices fetch
+# that mirrored tag to identify the installed version before the update.
+refs=$(git ls-remote --tags --refs "$dist_url" 'refs/tags/v*')
+while read -r oid ref; do
+  [[ $ref =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ && $ref != refs/tags/v0.0.* ]] || continue
+  test "$(git ls-remote --refs "$upstream" "$ref")" = "$(printf '%s\t%s' "$oid" "$ref")"
+  git -C "$dist" fetch -q --no-tags "$dist_url" "$ref:$ref"
+  test "$(git -C "$dist" rev-parse "$ref")" = "$oid"
+done <<< "$refs"
 git -C "$dist" tag "$tag" "$TIP"

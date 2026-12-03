@@ -146,9 +146,14 @@ switch_with() {  # switch_with <to-fork.sh|to-official.sh> <label>: run the devi
 }
 
 version_of_sha() {  # base+K of a build commit, from the checkout's tags
-  local count
-  count="$(git -C "$CHECKOUT" rev-list --count "refs/tags/$R_BASE..$1" 2>/dev/null)" || return 1
-  printf '%s+%s' "${R_BASE#v}" "$count"
+  local count base="$R_BASE"
+  if [[ $1 == "$R_PREV_SHA" ]]; then
+    base=$(git -C "$CHECKOUT" tag --merged "$1" --sort=-version:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !/^v0\.0\./ {print; exit}')
+    [[ -n $base ]] || return 1
+  fi
+  git -C "$CHECKOUT" merge-base --is-ancestor "refs/tags/$base" "$1" || return 1
+  count="$(git -C "$CHECKOUT" rev-list --count "refs/tags/$base..$1" 2>/dev/null)" || return 1
+  printf '%s+%s' "${base#v}" "$count"
 }
 
 RECORDLESS=""   # profiles made after the last device script (an empty profile gets no record)
