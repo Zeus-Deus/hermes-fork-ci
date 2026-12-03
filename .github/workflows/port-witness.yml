@@ -1,0 +1,45 @@
+name: Release port witnesses
+on: workflow_dispatch
+permissions: {}
+jobs:
+  witness:
+    if: github.repository == 'Zeus-Deus/hermes-fork-ci' && github.ref == 'refs/heads/tools' && github.actor_id == '100132710'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {contents: read, actions: read}
+    env:
+      BASE_TAG: v0.23.6
+      BASE_OBJECT: da946250c0b2007b2a0b04efe51815849fa63ed3
+      BASE: a6d60eda2aa6d0bf59189a79647ca8e35600a141
+      TIP: 55909216b853037774c9eee2f8a8c037d04d1605
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {path: controller, persist-credentials: false}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: candidate-1
+          run-id: 47006654531
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/input
+      - run: mv controller "$RUNNER_TEMP/" && bash "$RUNNER_TEMP/controller/ci/unpack.sh"
+      - uses: ./.github/actions/setup-pm
+        with:
+          toolchain: python
+          extras: '["all","anthropic","bedrock","mistral","fal","modal","daytona","parallel-web","keychain"]'
+          test-environment: 'true'
+          cache: 'false'
+      - name: Trace changed Python test failures
+        run: |
+          mapfile -t files < <(git diff --name-only --diff-filter=AM "$BASE" HEAD -- 'tests/**/test_*.py')
+          set +e
+          scripts/run_tests.sh -q --tb=short tests/hermes_cli/test_slash_exec_verdicts.py "${files[@]}" > "$RUNNER_TEMP/results" 2>&1
+          status=$?
+          set -e
+          python3 - "$RUNNER_TEMP/results" <<'PY'
+          import pathlib,re,sys
+          for line in pathlib.Path(sys.argv[1]).read_text(errors='replace').splitlines():
+              if re.match(r'^(FAILED|ERROR) tests/', line): print(line.partition(' - ')[0][:240])
+              match=re.match(r'^E\s+(ImportError|ModuleNotFoundError|AttributeError|TypeError): (.*)',line)
+              if match: print(match[1], re.sub(r'(/[^\s]+)+','<path>',match[2])[:220])
+          PY
+          exit "$status"
