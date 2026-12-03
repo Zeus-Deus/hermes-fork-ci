@@ -25,13 +25,15 @@ index 9d992f1f0e602ddc1065c1d4222edb4ec69e288d..d33807e77476647b4dda1efa803ea268
  
      assert watching["watch_patterns"] == ["ERROR", "ready"]
 diff --git i/tests/hermes_cli/test_status_bar_legend.py w/tests/hermes_cli/test_status_bar_legend.py
-index b475aa564ce29ba75515cebb18ef3918ea1a243d..60fc4db671326a3e068a927661a1216f6c44b910 100644
+index b475aa564ce29ba75515cebb18ef3918ea1a243d..997c2ea884383a045cf82f82fbca08871d44b944 100644
 --- i/tests/hermes_cli/test_status_bar_legend.py
 +++ w/tests/hermes_cli/test_status_bar_legend.py
-@@ -22,5 +22,5 @@ def _make_cli():
+@@ -21,6 +21,6 @@ def _make_cli():
+ 
  def _with_counts(monkeypatch, *, shells=0, agents=0):
-     import tools.async_delegation as ad_mod
+-    import tools.async_delegation as ad_mod
 -    import tools.process_registry as pr_mod
++    import agent.subagents.background as ad_mod
 +    import terminal_backends.process_registry as pr_mod
      monkeypatch.setattr(ad_mod, "active_count", lambda: agents)
      monkeypatch.setattr(pr_mod, "process_registry", SimpleNamespace(count_running=lambda: shells))

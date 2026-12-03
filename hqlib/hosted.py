@@ -89,7 +89,7 @@ def replay_pick(git, cfg, base, patch):
 # resolutions before replacing one commit; the new tips bind the resulting chain.
 FLEET_TIPS = {
     '7e78d381d1ad8f693c545f4b023918d753b79a71': 'e1609590eea440ee5c5dd7d3bcffe63d9c257687',
-    '6551e28feeefe1c373bf66d75997104e7a13babb': 'f42af629af0332c1c416e9d20b0b68ee929b816e',
+    '6551e28feeefe1c373bf66d75997104e7a13babb': 'a7d044aa4ab4ff723befb810a5f9afb1adc71329',
 }
 
 
