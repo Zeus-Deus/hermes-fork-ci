@@ -11,9 +11,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {contents: read, actions: write}
+    outputs:
+      seen: ${{ steps.poll.outputs.seen }}
+      build: ${{ steps.poll.outputs.build }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - id: poll
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m hqlib.shadow_poll
+  # First gate for a new official release: one phone notification. A failure here never fails the poll.
+  seen:
+    needs: poll
+    if: needs.poll.outputs.seen != ''
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: notify
+    permissions: {contents: read}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with: {persist-credentials: false}
       - env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -m hqlib.shadow_poll
+          HARK_WEBHOOK_URL: ${{ secrets.HARK_WEBHOOK_URL }}
+          EVENT: seen
+          BASE_TAG: ${{ needs.poll.outputs.seen }}
+          BUILD: ${{ needs.poll.outputs.build }}
+        run: python3 -m hqlib.notify

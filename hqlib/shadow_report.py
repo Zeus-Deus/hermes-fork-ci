@@ -6,7 +6,12 @@ import re
 import subprocess as sp
 import zipfile
 
+from .core import BUILD_TAG, STABLE_TAG, load_config, version_key
 from .hosted import api, SHA
+from .shadow_poll import build_base
+
+TRUSTED = (100132710, 41898282)   # the owner; github-actions[bot]
+RED = ('failure', 'timed_out')
 
 
 def pages(endpoint, key=None):
@@ -40,6 +45,52 @@ def incident_matches(repo, marker):
         cursor = page['pageInfo']['endCursor']
 
 
+def first_red(endpoint, run):
+    """Whether this failed gate is the first red outcome of its incident: the last earlier gate of
+    the same releases that reached an outcome, on any controller revision, did not fail as well.
+    Run history only; issue text and state are never consulted."""
+    if run['run_attempt'] != 1:
+        return False
+    listing = endpoint + '/actions/workflows/shadow.yml/runs?branch=tools&event=workflow_dispatch&status=completed'
+    for row in pages(listing, 'workflow_runs'):   # newest first
+        if (row['run_number'] >= run['run_number'] or row['display_title'] != run['display_title']
+                or row['actor']['id'] not in TRUSTED):
+            continue
+        if row['conclusion'] == 'success':
+            return True
+        if row['conclusion'] in RED:
+            return False
+    return True
+
+
+def why(facts, checks, hints):
+    """A few plain words for a lock screen, from job names and validated facts only."""
+    if 'prepare' in checks:
+        return f'patch {facts["patch"]} does not apply' if facts.get('patch') else 'the queue was refused'
+    parts = [label + ' ' + ', '.join(c[len(label) + 2:-1] for c in checks if c.startswith(label + ' ('))
+             for label in ('tests', 'rehearsals') if any(c.startswith(label + ' (') for c in checks)]
+    text = ' + '.join(parts) or 'the gate did not complete'
+    return text + (f' ({hints[0].rsplit("/", 1)[-1]})' if len(hints) == 1 else '')
+
+
+def alert(endpoint, run, mode, facts, checks, hints, link):
+    """Ask the notification job for one phone alert: a new official release whose gate just turned
+    red. A build already on that release, a re-run and a repeated failure stay silent."""
+    base, build, seed = (str(facts.get(k, '')) for k in ('base_tag', 'build', 'seed_object'))
+    if (os.environ.get('ALERT') != '1' or mode != 'latest' or run['conclusion'] not in RED
+            or not STABLE_TAG.fullmatch(base) or BUILD_TAG.fullmatch(base) or not BUILD_TAG.fullmatch(build)
+            or not SHA.fullmatch(seed)):
+        return
+    if version_key(base) <= version_key(build_base(load_config().dist, build, seed)) or not first_red(endpoint, run):
+        return
+    values = dict(alert='true', base_tag=base, build=build, reason=why(facts, checks, hints)[:160], link=link)
+    with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+        for name, value in values.items():
+            if not re.fullmatch(r'[A-Za-z0-9 ()_.,:/+-]{1,200}', value):
+                raise ValueError('invalid output')
+            print(f'{name}={value}', file=out)
+
+
 def report():
     repo = os.environ['GITHUB_REPOSITORY']; endpoint = 'repos/'+repo
     run = api(endpoint+'/actions/runs/'+str(int(os.environ['SOURCE_RUN'])))
@@ -49,8 +100,8 @@ def report():
                      and os.environ.get('VERDICT') in ('failure','cancelled','skipped'))
     if (run['head_branch'] != 'tools' or run['head_repository']['id'] != int(os.environ['GITHUB_REPOSITORY_ID'])
         or run['path'] not in ('.github/workflows/shadow.yml','.github/workflows/poll.yml')
-        or run['event'] not in ('schedule','workflow_dispatch') or run['actor']['id'] not in (100132710,41898282)
-        or run['triggering_actor']['id'] not in (100132710,41898282) or (run['status'] != 'completed' and not local_verdict)):
+        or run['event'] not in ('schedule','workflow_dispatch') or run['actor']['id'] not in TRUSTED
+        or run['triggering_actor']['id'] not in TRUSTED or (run['status'] != 'completed' and not local_verdict)):
         raise ValueError('not a trusted controller run')
     if run['conclusion'] == 'success': return
     facts = {}
@@ -97,6 +148,7 @@ def report():
     result=json.loads(sp.check_output(['gh','api','-X','PATCH' if issues else 'POST',target,'--input','-'],input=json.dumps(payload).encode()))
     if api(endpoint+'/issues/'+str(result['number']))['body']!=body: raise ValueError('issue read-back failed')
     print(result['html_url'])
+    alert(endpoint, run, mode, facts, checks, sorted(file_hints), result['html_url'])
 
 
 if __name__ == '__main__':

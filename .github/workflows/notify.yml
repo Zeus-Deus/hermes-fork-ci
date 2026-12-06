@@ -1,0 +1,18 @@
+name: Notification test
+on: workflow_dispatch
+permissions: {}
+jobs:
+  test:
+    if: github.repository == 'Zeus-Deus/hermes-fork-ci' && github.ref == 'refs/heads/tools' && github.actor_id == '100132710'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: notify
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - env:
+          HARK_WEBHOOK_URL: ${{ secrets.HARK_WEBHOOK_URL }}
+          EVENT: test
+          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: python3 -m hqlib.notify

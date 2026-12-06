@@ -12,11 +12,38 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {contents: read, actions: read, issues: write}
+    outputs:
+      alert: ${{ steps.report.outputs.alert }}
+      base_tag: ${{ steps.report.outputs.base_tag }}
+      build: ${{ steps.report.outputs.build }}
+      reason: ${{ steps.report.outputs.reason }}
+      link: ${{ steps.report.outputs.link }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {ref: '${{ github.sha }}', persist-credentials: false}
+      - id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+          SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          ALERT: '1'
+        run: python3 -m hqlib.shadow_report
+  # The only job of this workflow that can read the webhook. It gets validated facts, no token.
+  alert:
+    needs: report
+    if: needs.report.outputs.alert == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: notify
+    permissions: {contents: read}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with: {ref: '${{ github.sha }}', persist-credentials: false}
       - env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN: ${{ github.event.workflow_run.id }}
-          SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-        run: python3 -m hqlib.shadow_report
+          HARK_WEBHOOK_URL: ${{ secrets.HARK_WEBHOOK_URL }}
+          EVENT: red
+          BASE_TAG: ${{ needs.report.outputs.base_tag }}
+          BUILD: ${{ needs.report.outputs.build }}
+          REASON: ${{ needs.report.outputs.reason }}
+          LINK: ${{ needs.report.outputs.link }}
+        run: python3 -m hqlib.notify
