@@ -1,0 +1,82 @@
+name: Publish distribution
+run-name: ${{ github.event_name == 'workflow_run' && format('Publish after gate {0}', github.event.workflow_run.id) || inputs.run && format('Publish after gate {0} (repeat)', inputs.run) || 'Check the publisher App' }}
+on:
+  workflow_run:
+    workflows: ['Shadow gate']
+    types: [completed]
+    branches: [tools]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Green gate run to publish again after an interruption. Empty = only check the publisher App.
+        type: string
+permissions: {}
+# One publication at a time; a started one is never cancelled.
+concurrency:
+  group: publish-distribution
+  cancel-in-progress: false
+jobs:
+  # The only job that can hold the publisher App key. It runs this revision of the controller, never
+  # candidate code, and stops green when there is no App or nothing to publish.
+  publish:
+    if: >-
+      github.repository == 'Zeus-Deus/hermes-fork-ci' && github.ref == 'refs/heads/tools' &&
+      ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
+       (github.event_name == 'workflow_dispatch' && github.actor_id == '100132710'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    environment: publish
+    permissions: {contents: read, actions: write}
+    outputs:
+      notify: ${{ steps.publish.outputs.notify }}
+      base_tag: ${{ steps.publish.outputs.base_tag }}
+      build: ${{ steps.publish.outputs.build }}
+      tag: ${{ steps.publish.outputs.tag }}
+      patches: ${{ steps.publish.outputs.patches }}
+      reason: ${{ steps.publish.outputs.reason }}
+      link: ${{ steps.publish.outputs.link }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {ref: '${{ github.sha }}', persist-credentials: false}
+      - run: python3 -m unittest discover -s tests
+      - id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id || inputs.run }}
+          PUBLISHER_APP_ID: ${{ secrets.PUBLISHER_APP_ID }}
+          PUBLISHER_APP_PRIVATE_KEY: ${{ secrets.PUBLISHER_APP_PRIVATE_KEY }}
+        run: |
+          gh --version | head -n 1
+          python3 -m hqlib.autopublish
+      - if: steps.publish.outputs.outcome == 'published'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: release-${{ steps.publish.outputs.tag }}
+          path: |
+            PATCHES.md
+            README.md
+            release-evidence.json
+          if-no-files-found: error
+  notify:
+    needs: publish
+    # Also when the job died without saying why (timeout, runner loss) after it named the release.
+    if: >-
+      always() && (needs.publish.outputs.notify != '' ||
+      (needs.publish.outputs.base_tag != '' && (needs.publish.result == 'failure' || needs.publish.result == 'cancelled')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: notify
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {ref: '${{ github.sha }}', persist-credentials: false}
+      - env:
+          HARK_WEBHOOK_URL: ${{ secrets.HARK_WEBHOOK_URL }}
+          EVENT: ${{ needs.publish.outputs.notify || 'publish-failed' }}
+          BASE_TAG: ${{ needs.publish.outputs.base_tag }}
+          BUILD: ${{ needs.publish.outputs.build }}
+          TAG: ${{ needs.publish.outputs.tag }}
+          PATCHES: ${{ needs.publish.outputs.patches }}
+          REASON: ${{ needs.publish.outputs.reason || 'the publish job did not finish' }}
+          LINK: ${{ needs.publish.outputs.link || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+        run: python3 -m hqlib.notify

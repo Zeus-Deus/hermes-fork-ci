@@ -509,6 +509,28 @@ class TestHosted(unittest.TestCase):
 
 
 class TestReleaseEvidence(Lab):
+    def test_resume_hosted_release_never_uses_local_receipt_or_rehearsal(self):
+        git = self.start()
+        self.add(self.port("patch", {"test_a.py": "def test_a(): pass\n"}), name="patch")
+        tag, base, tip = 'v0.0.3', 'v0.1.0', git('rev-parse', 'HEAD')
+        self.cfg.dist, self.cfg.upstream = 'Zeus-Deus/hermes-fork', 'NousResearch/hermes-agent'
+        state = {'stage': 'prerelease', 'tag': tag, 'tip': tip, 'hosted_verdict': {'run_id': 123}}
+        publish.state_file(self.cfg).write_text(json.dumps(state))
+        with patch.object(publish.hosted_verdict, 'verify_verdict', return_value={'base_tag': base}) as verify, \
+             patch.object(publish.hosted_rehearsal, 'controller'), \
+             patch.object(publish.hosted_rehearsal, 'dispatch', return_value={'id': 42}) as dispatch, \
+             patch.object(publish.hosted_rehearsal, 'wait', side_effect=Stop('red drill')), \
+             patch.object(publish, 'rehearse', side_effect=AssertionError), \
+             patch.object(lab, 'tested_file', side_effect=AssertionError), \
+             patch.object(publish, 'gh', side_effect=AssertionError):
+            with self.assertRaisesRegex(Stop, 'cannot change the gate'):
+                publish.release(self.cfg, git, ci_run='124')
+            with self.assertRaisesRegex(Stop, 'red drill'):
+                publish.release(self.cfg, git)
+            verify.assert_called_once_with('123', tip, git('rev-parse', base+'^{commit}'))
+            self.assertEqual(dispatch.call_args.args[1], 'candidate')
+            self.assertEqual(json.loads(publish.state_file(self.cfg).read_text())['stage'], 'prerelease')
+
     def test_quick_legacy_and_failed_refresh_cannot_release(self):
         git = self.start()
         self.add(self.port('patch', {'app.py': 'new\n', 'tests/test_app.py': 'test\n'}), name='patch')

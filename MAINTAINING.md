@@ -31,6 +31,11 @@ command again, or run it with `--abort`.
 
 ## When official ships a new release
 
+The CI controller does this by itself when every patch still applies and the gate is green:
+it replays the published queue, tests it, publishes the next build and notifies the owner
+(`ci/publisher/README.md`). The steps below are for when it reports a failure, and for
+releases on the same official version.
+
 ```
 hq doctor      # how big is the job
 hq sync        # replay; stops at each patch that needs a hand

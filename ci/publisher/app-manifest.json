@@ -1,0 +1,9 @@
+{
+  "name": "hermes-fork-publisher",
+  "url": "https://github.com/Zeus-Deus/hermes-fork",
+  "description": "Publishes tested builds of Zeus-Deus/hermes-fork from its CI controller.",
+  "public": false,
+  "hook_attributes": {"url": "https://github.com/Zeus-Deus/hermes-fork", "active": false},
+  "default_permissions": {"contents": "write", "workflows": "write", "metadata": "read"},
+  "default_events": []
+}

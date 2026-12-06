@@ -8,19 +8,30 @@ of the distribution repository. Everything before that switch is invisible to th
 
 The stage reached is recorded in .work/release.json. Running `hq release` again continues from
 there; a tag is never moved or recreated and a build number is never reused.
+
+The same function publishes automatically from the CI controller (hqlib.autopublish passes
+`controller`). That caller keeps nothing between runs, so an interrupted automatic release is
+continued from what the distribution itself shows.
 """
 from __future__ import annotations
 
 import datetime as dt
+import json
+import os
 import re
 import subprocess
 
-from . import lab, ops
+from . import hosted_rehearsal, hosted_verdict, lab, ops
 from . import queue as q
 from .core import (BUILD_TAG, EXIT_GATE, EXIT_TESTS, ROOT, Config, Git, Stop, clone_git, read_json, run, say,
-                   write_json)
+                   version_key, write_json)
 
 STAGES = ["tagged", "pushed", "prerelease", "rehearsed", "promoted", "verified", "done"]
+
+# Both are set only by the automatic publisher, which has no maintainer login.
+dist_token = None    # callable: a current token for the distribution repository
+actions_off = None   # callable(cfg): its own witness that Actions are disabled there (the setting
+#                      itself can only be read with repository administration, which it lacks)
 
 
 def state_file(cfg: Config):
@@ -105,8 +116,12 @@ def landing_readme(cfg: Config, git: Git, base: str) -> str:
             + _LINK.sub(absolute, official))
 
 
+def _dist_env():
+    return {**os.environ, "GH_TOKEN": dist_token()} if dist_token else None
+
+
 def gh(*args, check=True) -> str:
-    proc = run(["gh", *args], check=False)
+    proc = run(["gh", *args], check=False, env=_dist_env())
     if proc.returncode != 0:
         if check:
             raise Stop(f"gh {' '.join(args[:4])}… failed: {(proc.stderr or proc.stdout).strip()[-400:]}")
@@ -118,7 +133,8 @@ def preflight(cfg: Config, clone: Git, base: str) -> None:
     """Checks against the outside world, repeated right before anything is pushed."""
     if gh("api", f"repos/{cfg.dist}", "--jq", ".full_name", check=False).lower() != cfg.dist.lower():
         raise Stop(f"cannot reach the distribution repository {cfg.dist} with gh")
-    if gh("api", f"repos/{cfg.dist}/actions/permissions", "--jq", ".enabled", check=False) != "false":
+    if not (actions_off(cfg) if actions_off else
+            gh("api", f"repos/{cfg.dist}/actions/permissions", "--jq", ".enabled", check=False) == "false"):
         raise Stop(f"GitHub Actions must be disabled on {cfg.dist} before a tag is pushed there "
                    "(a pushed tag would start the official workflows):\n"
                    f"  gh api -X PUT repos/{cfg.dist}/actions/permissions -F enabled=false", EXIT_GATE)
@@ -131,7 +147,58 @@ def preflight(cfg: Config, clone: Git, base: str) -> None:
         raise Stop(f"local tag {base} is not the object upstream has; refusing to mirror it", EXIT_GATE)
 
 
-def release(cfg: Config, git: Git, resume_only: bool = False, abandon: bool = False) -> None:
+def gate_line(verdict: dict) -> str:
+    return (f"\nHosted release gate: {verdict['url']} (attempt {verdict['run_attempt']}, "
+            f"{verdict['shards']} shards, {verdict['python_files']:,} Python files).\n")
+
+
+def recover(cfg: Config, clone: Git, git: Git, tip: str, base: str, patches: list[q.Patch], verdict: dict) -> dict:
+    """The state of an automatic release an earlier run left unfinished, read from the distribution;
+    {} when no build tag points at this commit yet. Both drills are run again. A build that was
+    published and is no longer the latest release was withdrawn: that one is left to the owner."""
+    # Checked, unlike remote_tags: a distribution that cannot be reached must not look like one without builds.
+    listing = clone("ls-remote", "--tags", cfg.dist_url, "refs/tags/v0.0.*")
+    there = {ref: sha for sha, ref in (line.split() for line in listing.splitlines() if line.strip())}
+    if f"refs/tags/{verdict['build']}" not in there:
+        raise Stop(f"{cfg.dist} does not list {verdict['build']}, the build this gate replayed", EXIT_GATE)
+    mine = [ref[len("refs/tags/"):-len("^{}")] for ref, sha in there.items() if ref.endswith("^{}") and sha == tip]
+    if not mine:
+        return {}
+    builds = build_tags([ref.removeprefix("refs/tags/") for ref in there if not ref.endswith("^{}")])
+    tag = mine[0]
+    if len(mine) != 1 or tag != builds[-1]:
+        raise Stop(f"{', '.join(mine)} already point(s) at this commit and {builds[-1]} is the newest build", EXIT_GATE)
+    clone("fetch", "--quiet", "--no-tags", cfg.dist_url, "+refs/tags/v0.0.*:refs/tags/v0.0.*")
+    previous = builds[-2] if len(builds) > 1 else ""
+    if (clone("rev-parse", f"refs/tags/{tag}") != there[f"refs/tags/{tag}"] or base_of_tag(clone, tag) != base
+            or previous != verdict["build"]):
+        raise Stop(f"{tag} on {cfg.dist} is not the build of this commit on {base} that follows {verdict['build']}", EXIT_GATE)
+    found = gh("api", f"repos/{cfg.dist}/releases/tags/{tag}", check=False)
+    info = json.loads(found) if found else None
+    latest = gh("api", f"repos/{cfg.dist}/releases/latest", "--jq", ".tag_name", check=False)
+    if info is None or info["draft"] is False and info["prerelease"] is True:
+        if latest != previous:
+            raise Stop(f"the latest release of {cfg.dist} is {latest or 'missing'}, not {previous or 'none'}", EXIT_GATE)
+        stage = "tagged" if info is None else "prerelease"   # "tagged": the push is repeated, a no-op for refs that arrived
+    elif info["draft"] is False and latest == tag:
+        stage = "promoted"
+    else:
+        raise Stop(f"{tag} was published and is not the latest release of {cfg.dist}; it needs the owner", EXIT_GATE)
+    number = int(BUILD_TAG.match(tag)[1])
+    before = q.patches(clone, base_of_tag(clone, previous), previous) if previous else None
+    say(f"→ Continuing {tag} from stage '{stage}', as found on {cfg.dist}")
+    return {"tag": tag, "number": number, "base": base, "tip": tip, "stage": stage, "previous": previous,
+            "title": clone("tag", "-l", "--format=%(contents:subject)", tag), "tag_object": there[f"refs/tags/{tag}"],
+            "notes": notes(cfg, git, base, patches, number, before) + gate_line(verdict), "hosted_verdict": verdict}
+
+
+def release(cfg: Config, git: Git, resume_only: bool = False, abandon: bool = False, ci_run: str | None = None,
+            controller: str | None = None) -> dict | None:
+    """`controller` is given only by the automatic publisher: the CI revision it runs from. The gate
+    run and both drills must then be executions of exactly that revision."""
+    if controller and ci_run is None:
+        raise Stop("an automatic release needs the gate run it publishes", EXIT_GATE)
+    pin = (controller,) if controller else ()
     clone = clone_git(cfg)
     state = read_json(state_file(cfg))
     if resume_only:
@@ -150,11 +217,25 @@ def release(cfg: Config, git: Git, resume_only: bool = False, abandon: bool = Fa
     if state and state["tip"] != tip:
         raise Stop(f"release {state['tag']} of another commit is unfinished (stage '{state['stage']}'). "
                    f"Finish it from that commit, or give it up with `hq release --abandon`.", EXIT_GATE)
-    tested = read_json(lab.tested_file(cfg), {})
-    if (not isinstance(tested, dict) or tested.get("tip") != tip
-            or tested.get("base_sha") != git("rev-parse", f"{base}^{{commit}}")
-            or tested.get("full") is not True or tested.get("gate") != lab.gate_identity(cfg)):
-        raise Stop("this exact queue needs a completed release gate: run `hq test`", EXIT_GATE)
+    base_sha = git("rev-parse", f"{base}^{{commit}}")
+    if state:
+        saved = state.get("hosted_verdict", {}).get("run_id")
+        if "hosted_verdict" in state and saved is None:
+            raise Stop("unfinished release has no hosted run ID", EXIT_GATE)
+        if ci_run is not None and ci_run != str(saved):
+            raise Stop("cannot change the gate of an unfinished release", EXIT_GATE)
+        ci_run = str(saved) if saved is not None else None
+    verdict = None
+    if ci_run is not None:
+        verdict = hosted_verdict.verify_verdict(ci_run, tip, base_sha, *pin)
+        if (cfg.dist, cfg.upstream, base) != ("Zeus-Deus/hermes-fork", "NousResearch/hermes-agent", verdict["base_tag"]):
+            raise Stop("hosted verdict does not cover this distribution or official base", EXIT_GATE)
+        hosted_rehearsal.controller(*pin)
+    else:
+        tested = read_json(lab.tested_file(cfg), {})
+        if (not isinstance(tested, dict) or tested.get("tip") != tip or tested.get("base_sha") != base_sha
+                or tested.get("full") is not True or tested.get("gate") != lab.gate_identity(cfg)):
+            raise Stop("this exact queue needs a completed release gate: run `hq test`", EXIT_GATE)
     if not patches:
         raise Stop("the queue is empty: point the devices back at official instead of releasing", EXIT_GATE)
 
@@ -162,15 +243,35 @@ def release(cfg: Config, git: Git, resume_only: bool = False, abandon: bool = Fa
         state.update(stage=stage, **extra)
         write_json(state_file(cfg), state)
 
+    if controller and not state:
+        state = recover(cfg, clone, git, tip, base, patches, verdict)
+        if state:
+            write_json(state_file(cfg), state)
     if not state:
         preflight(cfg, clone, base)
         clone("fetch", "--quiet", "--no-tags", cfg.dist_url, "+refs/tags/v0.0.*:refs/tags/v0.0.*", check=False)
-        existing = build_tags([r.removeprefix("refs/tags/") for r in remote_tags(clone, cfg.dist_url, "refs/tags/v0.0.*")
+        builds = remote_tags(clone, cfg.dist_url, "refs/tags/v0.0.*")
+        existing = build_tags([r.removeprefix("refs/tags/") for r in builds
                                if not r.endswith("^{}")] + clone("tag", "--list", "v0.0.*").splitlines())
         number = int(BUILD_TAG.match(existing[-1])[1]) + 1 if existing else 1
         tag = f"v0.0.{number}"
         previous = q.patches(clone, base_of_tag(clone, existing[-1]), existing[-1]) if existing else None
         body = notes(cfg, git, base, patches, number, previous)
+        if verdict:
+            latest = gh("api", f"repos/{cfg.dist}/releases/latest", "--jq", ".tag_name")
+            if controller:
+                # The gate replayed the newest published build onto a newer official release. Publish
+                # only while that is still the whole picture: same build, same tag objects.
+                newest = existing[-1] if existing else ""
+                if (not newest or (latest, verdict["build"]) != (newest, newest)
+                        or builds.get(f"refs/tags/{newest}") != verdict["seed_object"]
+                        or clone("rev-parse", f"refs/tags/{base}") != verdict["base_object"]
+                        or version_key(base) <= version_key(base_of_tag(clone, newest))):
+                    raise Stop(f"the gate does not describe the next build after {newest or 'nothing'}: an automatic "
+                               "release follows a new official release from the latest published build only", EXIT_GATE)
+            elif tag != "v0.0.3" or latest != "v0.0.2":
+                raise Stop("this verdict is approved only for v0.0.2 → v0.0.3", EXIT_GATE)
+            body += gate_line(verdict)
         # The name people read: official version + fork build on that version (1, 2, … restarting
         # at every new official release). The tag itself has to stay a plain vX.Y.Z below every
         # official version: Hermes' updater accepts only that shape as a stable release, and the
@@ -183,6 +284,8 @@ def release(cfg: Config, git: Git, resume_only: bool = False, abandon: bool = Fa
               + "\n".join(q.format_list(git, patches, stat=False)))
         state = {"tag": tag, "number": number, "base": base, "tip": tip, "title": title, "notes": body,
                  "tag_object": clone("rev-parse", f"refs/tags/{tag}"), "previous": existing[-1] if existing else ""}
+        if verdict:
+            state["hosted_verdict"] = verdict
         advance("tagged")
         say(f"→ {tag}: {title}")
     tag = state["tag"]
@@ -203,19 +306,37 @@ def release(cfg: Config, git: Git, resume_only: bool = False, abandon: bool = Fa
         there = remote_tags(clone, cfg.dist_url, f"refs/tags/{tag}*")
         if there.get(f"refs/tags/{tag}^{{}}") != state["tip"]:
             raise Stop(f"{tag} on {cfg.dist} does not point at the tested commit", EXIT_GATE)
+        if actions_off and not actions_off(cfg):
+            raise Stop(f"a workflow run appeared on {cfg.dist} after the tags were pushed; disable Actions there", EXIT_GATE)
         advance("pushed")
     if not stage("prerelease"):
         if not gh("api", f"repos/{cfg.dist}/releases/tags/{tag}", "--jq", ".tag_name", check=False):
             run(["gh", "release", "create", tag, "--repo", cfg.dist, "--verify-tag", "--prerelease",
-                 "--title", state["title"], "--notes-file", "-"], stdin=state["notes"])
+                 "--title", state["title"], "--notes-file", "-"], stdin=state["notes"], env=_dist_env())
         if gh("api", f"repos/{cfg.dist}/releases/tags/{tag}", "--jq", ".prerelease", check=False) != "true":
             raise Stop(f"the GitHub release {tag} does not exist as a prerelease after creating it", EXIT_GATE)
         advance("prerelease")
         say(f"  {tag} is on GitHub as a prerelease. No device sees it yet.")
+    def drill(kind):
+        if not verdict:
+            return rehearse(cfg, tag, kind)
+        runs = state.setdefault("rehearsals", {})
+        if kind not in runs:
+            runs[kind] = hosted_rehearsal.dispatch(state, kind, *pin)
+            write_json(state_file(cfg), state)
+        hosted_rehearsal.wait(state, kind, runs[kind], *pin)
+
     if not stage("rehearsed"):
-        rehearse(cfg, tag, "candidate")
+        drill("candidate")
         advance("rehearsed")
     if not stage("promoted"):
+        if verdict:
+            hosted_verdict.verify_verdict(ci_run, tip, base_sha, *pin)
+            hosted_rehearsal.wait(state, "candidate", state["rehearsals"]["candidate"], *pin)
+            if (gh("api", f"repos/{cfg.dist}/releases/latest", "--jq", ".tag_name") != state["previous"] or
+                    gh("api", f"repos/{cfg.dist}/git/ref/tags/{tag}", "--jq", ".object.sha") != state["tag_object"] or
+                    gh("api", f"repos/{cfg.dist}/releases/tags/{tag}", "--jq", ".prerelease") != "true"):
+                raise Stop("release or tag changed after the candidate rehearsal", EXIT_GATE)
         gh("release", "edit", tag, "--repo", cfg.dist, "--prerelease=false", "--latest")
         advance("promoted")
     if not stage("verified"):
@@ -228,8 +349,17 @@ def release(cfg: Config, git: Git, resume_only: bool = False, abandon: bool = Fa
         say(f"✓ {tag} is the latest release. Devices on the stable channel will be offered it.")
     if not stage("done"):
         try:
-            rehearse(cfg, tag, "published")
+            drill("published")
         except Stop as stop:
+            if controller and state["previous"]:
+                # Nobody is watching an automatic release: take it back the documented way, at once.
+                gh("release", "edit", state["previous"], "--repo", cfg.dist, "--latest", check=False)
+                latest = gh("api", f"repos/{cfg.dist}/releases/latest", "--jq", ".tag_name", check=False)
+                advance(state["stage"], withdrawn=latest == state["previous"])
+                raise Stop(f"{stop}\n\nThe update drill failed AFTER {tag} became the latest release. "
+                           + (f"{state['previous']} is the latest release again." if state["withdrawn"] else
+                              f"Restoring {state['previous']} as the latest release FAILED: do it by hand.")
+                           + " Do not update devices. Fix the cause and release the next number.", EXIT_TESTS)
             back = f"  gh release edit {state['previous']} --repo {cfg.dist} --latest\n" if state["previous"] else \
                    f"  gh release edit {tag} --repo {cfg.dist} --prerelease\n"
             raise Stop(f"{stop}\n\nThe update drill failed AFTER {tag} became the latest release. Do not update "
@@ -237,12 +367,15 @@ def release(cfg: Config, git: Git, resume_only: bool = False, abandon: bool = Fa
         advance("done")
     (ROOT / "PATCHES.md").write_text(patches_md(cfg, git, base, patches, tag))
     (ROOT / "README.md").write_text(landing_readme(cfg, git, base))
+    if verdict:
+        write_json(cfg.work / f"release-{tag}.json", state)
     state_file(cfg).unlink()
     say(f"\n✓ Released {tag}: {state['title']}")
     say(f"  https://github.com/{cfg.dist}/releases/tag/{tag}")
     say("  PATCHES.md and README.md are updated; commit and push them (branch tools).")
     say("  Update one device with its normal update button, check `hermes --version` reads "
         f"{base[1:]}+{len(patches)}, then the rest.")
+    return state
 
 
 def base_of_tag(git: Git, tag: str) -> str:

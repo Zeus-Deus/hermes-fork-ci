@@ -155,7 +155,7 @@ def cmd_test(cfg, args) -> None:
 
 def cmd_release(cfg, args) -> None:
     ops.require_idle(cfg)
-    publish.release(cfg, queue_git(cfg), resume_only=args.status, abandon=args.abandon)
+    publish.release(cfg, queue_git(cfg), resume_only=args.status, abandon=args.abandon, ci_run=args.ci_run)
 
 
 def cmd_rehearse(cfg, args) -> None:
@@ -184,6 +184,7 @@ def main() -> None:
     mode.add_argument("--quick", action="store_true", help="only patch tests; does not authorize release")
     p = sub.add_parser("release"); p.add_argument("--status", action="store_true", help="show an unfinished release, do nothing")
     p.add_argument("--abandon", action="store_true", help="give up an unfinished release; its number is not reused")
+    p.add_argument("--ci-run", metavar="ID", help="use the approved hosted verdict and both hosted rehearsals")
     p.set_defaults(fn=cmd_release)
     p = sub.add_parser("rehearse"); p.add_argument("tag", nargs="?")
     p.add_argument("--stage", choices=["candidate", "published"], default="published"); p.set_defaults(fn=cmd_rehearse)

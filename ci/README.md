@@ -1,6 +1,6 @@
-# Report-only controller
+# Controller
 
-Only the `tools` controller runs. Application commits travel as a base-relative Git bundle, not workflow branches. The repository token cannot change distribution. No workflow creates a release receipt for `hq release`. No notification or fixer is connected. The scheduled job follows GitHub's published latest stable release, not the greatest version tag. Dispatch `fixture` to replay the measurement, or `broken` to exercise the real frozen-storage check. `warm` restores dependency downloads only: fresh test and rehearsal results are always required. The `prime` dispatch fills the fixture downloads from untouched official with no candidate checkout.
+Only the `tools` controller runs. Application commits travel as a base-relative Git bundle, not workflow branches. The repository token cannot change distribution; no gate job holds a credential. A green gate for a new official release is published by the separate `publish` job and its GitHub App, and the owner is notified once per outcome: see `publisher/README.md`. No fixer is connected. The scheduled job tests only when the latest published build is on an older official release. It follows GitHub's published latest stable release, not the greatest version tag. Dispatch `fixture` to replay the measurement, or `broken` to exercise the real frozen-storage check. `warm` restores dependency downloads only: fresh test and rehearsal results are always required. The `prime` dispatch fills the fixture downloads from untouched official with no candidate checkout.
 
 ## Future repair intake (closed in shadow)
 
