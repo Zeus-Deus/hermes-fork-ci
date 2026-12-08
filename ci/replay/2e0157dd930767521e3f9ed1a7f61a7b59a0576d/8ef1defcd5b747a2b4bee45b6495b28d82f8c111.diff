@@ -177,6 +177,24 @@ index c20dd238a3d2dca5926e925eaa4a7a6a37dd739d..2eb3bdebced182e85102ec8f3dae8a82
 +        renderInstalledDetail={renderInstalledDetail}
 @@ -1492 +1398,0 @@ export const PluginsTab = memo(function PluginsTab({
 ->>>>>>> theirs
+diff --git a/apps/desktop/src/i18n/redesign/en.ts b/apps/desktop/src/i18n/redesign/en.ts
+index cd2b0e05825a50e3196b56a5eefc0e5ffd15246f..cfe932e84ffea632a0d6ad2bec9d707fab126823 100644
+--- a/apps/desktop/src/i18n/redesign/en.ts
++++ b/apps/desktop/src/i18n/redesign/en.ts
+@@ -462,0 +463,13 @@ export const enRedesign: RedesignOverlay = {
++      fleet: {
++        updateAllTip: (installs: number, plugins: number) =>
++          `${plugins === 1 ? '1 plugin' : `${plugins} plugins`} out of date in ${installs === 1 ? '1 agent' : `${installs} agents`} across your machines`,
++        summary: (installs: number, gateways: number) =>
++          `${installs === 1 ? '1 agent' : `${installs} agents`} on ${gateways === 1 ? '1 machine' : `${gateways} machines`} run an older version.`,
++        summaryDone: (installs: number) =>
++          `Updated ${installs === 1 ? '1 agent' : `${installs} agents`}. Restart those machines to load the new version.`,
++        thisProfile: '· this agent',
++        consentBody: (names: string, installs: number) =>
++          `The new catalog pin of ${names} adds surfaces the installed version does not have. Approving applies it to ${installs === 1 ? '1 agent' : `${installs} agents`}:`,
++        finished: (installs: number) =>
++          `Updated ${installs === 1 ? '1 agent' : `${installs} agents`}. Restart those machines to apply.`
++      },
 diff --git a/apps/desktop/src/store/agent-plugins.ts b/apps/desktop/src/store/agent-plugins.ts
 index ffcbcac86a883450c5f08bdc9e599894bac74b25..52c61c2220fb3ec662a4f378a45c2fdfc7889b18 100644
 --- a/apps/desktop/src/store/agent-plugins.ts
@@ -193,3 +211,9 @@ index ffcbcac86a883450c5f08bdc9e599894bac74b25..52c61c2220fb3ec662a4f378a45c2fdf
 +    if (generation === loadGeneration && $agentPluginsOwnerKey.get() === request.ownerKey) {
 +      await loadAgentPlugins(request, profile)
 +    }
+diff --git a/apps/desktop/src/store/plugin-fleet-updates.test.ts b/apps/desktop/src/store/plugin-fleet-updates.test.ts
+index 951cf1d534ce45895067f77f12b14bb337e1a1ec..590baac9c7d877ad8bd3474220bd6d07dc840ca0 100644
+--- a/apps/desktop/src/store/plugin-fleet-updates.test.ts
++++ b/apps/desktop/src/store/plugin-fleet-updates.test.ts
+@@ -0,0 +1 @@
++// @vitest-environment jsdom

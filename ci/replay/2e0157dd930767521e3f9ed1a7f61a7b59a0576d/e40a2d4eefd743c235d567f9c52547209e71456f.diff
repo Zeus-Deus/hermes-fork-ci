@@ -34,3 +34,16 @@ index ec3afa01e9b8f2ee57a69772715dc86512b267d5..73c73ccdecb7c3dbc3a8aa2799fdc748
 -    an opted-in relay's rows: only the chat model menu sets it, so settings editors never offer it there."""
 -    from agent.codex_service_tiers import daybreak_models, ultrafast_offered
 ->>>>>>> theirs
+diff --git a/tests/agent/test_codex_daybreak.py b/tests/agent/test_codex_daybreak.py
+index 6c40cd0a11781fd50fa32f9f5e1b60ad3d0d4453..0e8c27849296f3b69f1be0c78fbb5d70e23203d7 100644
+--- a/tests/agent/test_codex_daybreak.py
++++ b/tests/agent/test_codex_daybreak.py
+@@ -389,0 +390 @@ def test_unreadable_config_never_opts_in(relay, monkeypatch):
++    from agent.codex_service_tiers import _relay_forwards_daybreak
+@@ -404 +405,5 @@ def test_unreadable_config_never_opts_in(relay, monkeypatch):
+-        assert not relay_sends_daybreak(relay_agent())
++        assert not _relay_forwards_daybreak(("custom:my-relay",), RELAY)
++        # A backend outage ends the request in the release's own config readers (it is a SystemExit
++        # on purpose); where a request is still built, it carries no Daybreak.
++        if not isinstance(outcome, ConfigBackendUnavailable):
++            assert not relay_sends_daybreak(relay_agent())

@@ -218,7 +218,11 @@ def sent(args) -> int:
 
 # Never walked: code, toolchains and package stores (re-creatable, and not what a build "writes").
 PRUNE_PATHS = {".hermes/hermes-agent", ".hermes/tools", ".hermes/installs", ".hermes/node", ".cache", ".local/share",
-               "rehearsal", "work"}
+               "rehearsal", "work",
+               # The release's own per-process copies of provider plugins, under names drawn at random
+               # ("one directory per process, live or left by a crash, rebuilt from plugins/":
+               # hermes_cli/home_data_layout.py). Official leaves them out of backups and transfers.
+               ".hermes/runtime/provider-plugins"}
 PRUNE_NAMES = {"node_modules", ".git", "__pycache__", "site-packages",
                # The update check's cache: written by the official updater (which no patch may
                # touch, see `frozen` in config.toml) and shaped by the feed's state at that moment

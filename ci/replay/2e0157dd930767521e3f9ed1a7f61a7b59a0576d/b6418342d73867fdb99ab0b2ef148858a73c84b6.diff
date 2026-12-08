@@ -148,6 +148,21 @@ index 4681c1f0518a586acdacae4b29acbdf9d46cfb8d..741cd1db20264b83870f39dcb4f860f5
 +          <CodingWorkspaceSetting />
 +        </SettingsCard>
 +      ) : null}
+diff --git a/apps/desktop/src/i18n/redesign/en.ts b/apps/desktop/src/i18n/redesign/en.ts
+index cfe932e84ffea632a0d6ad2bec9d707fab126823..ea5c985067fed5d7f69da4cbae096f7653fa025e 100644
+--- a/apps/desktop/src/i18n/redesign/en.ts
++++ b/apps/desktop/src/i18n/redesign/en.ts
+@@ -800,0 +801,4 @@ export const enRedesign: RedesignOverlay = {
++  codingWorkspace: {
++    showControlsDescription:
++      'Show Project and Work in above the input for new chats with this agent. Existing chats and sidebar preferences stay unchanged.'
++  },
+diff --git a/apps/desktop/src/store/coding-workspaces.test.ts b/apps/desktop/src/store/coding-workspaces.test.ts
+index be9139d2d425addba14f0a638a52fe6201718058..a3bcb5af73d8107c3c7d44c9b05a2676f6979cb4 100644
+--- a/apps/desktop/src/store/coding-workspaces.test.ts
++++ b/apps/desktop/src/store/coding-workspaces.test.ts
+@@ -0,0 +1 @@
++// @vitest-environment jsdom
 diff --git a/locales/_keys.desktop.json b/locales/_keys.desktop.json
 index 7d25dfd6dab2fbb5d73ff5a369b36d0ff43f2c71..2dc56d655fdc58edaa09269b979ee30c0d18b627 100644
 --- a/locales/_keys.desktop.json

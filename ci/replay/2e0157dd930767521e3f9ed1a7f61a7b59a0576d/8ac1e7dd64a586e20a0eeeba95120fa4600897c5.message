@@ -1,0 +1,10 @@
+fix(desktop): bind profile picks to the source they were made on
+
+Narrowed for official 1.0.0, which stamps every listed session with the source
+it was requested on and carries session owners in chat URLs. The two other
+fixes of the source branch (an ownerless resume keeps the source in front, a
+session page keeps the source that served it) are no longer part of this patch.
+
+Fork-Patch: desktop-source-bound-routing
+Fork-Source: Zeus-Deus:fix/desktop-source-bound-routing d7e9ef5feeda7ec587cddff1d1b4a917c08f7fd1
+Fork-Test: red

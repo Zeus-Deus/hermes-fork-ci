@@ -1,0 +1,19 @@
+feat(desktop): distinguish monitoring from active agent work
+
+Renderer-only reduction of the source: an opt-in sidebar indicator
+(Filters > Show > Monitoring) for a chat whose agent has yielded and is
+only waiting on a background process that will report back, computed from
+the notify_on_complete / watch_patterns / watch_hit fields process.list
+already returns. A closed tab keeps the row mapping its indicator needs.
+Official 1.0.0 shows delegation with a state of its own, so that part of
+the source is gone.
+
+The source's backend half is left out: no notification_pending field, no
+subagent.roster recount, no change to notification retention or delivery.
+A silent server therefore still lights its row as before, a row that has
+not been opened in this window shows no indicator, and the indicator ends
+when the process exits rather than when its result is delivered.
+
+Fork-Patch: desktop-monitoring-vs-working
+Fork-Source: #105354 bd089b7b3e8f4fdf7b3cb492f6ff848df719a9e0
+Fork-Test: red

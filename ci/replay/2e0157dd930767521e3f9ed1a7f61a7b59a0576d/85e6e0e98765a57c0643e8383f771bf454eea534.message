@@ -1,0 +1,11 @@
+fix(codex): list gpt-6.1-sol offline and refresh a cached fallback catalog
+
+Narrowed for official 1.0.0, which ships the 500K Codex default and its own
+extended-window rule. What is left of the source branch: gpt-6.1-sol in the
+offline model list and the forward-compatibility template, and a cached
+fallback catalog that is refreshed from those defaults. The gateway model
+code-skew guard of the same branch stays left out.
+
+Fork-Patch: codex-sol-context
+Fork-Source: Zeus-Deus:fix/codex-sol-context-runtime ea317c2becd8723eaba1b1f047296f203720abe7
+Fork-Test: red
