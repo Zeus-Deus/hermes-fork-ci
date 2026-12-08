@@ -1,10 +1,16 @@
 diff --git a/apps/desktop/e2e/theme-scope.spec.ts b/apps/desktop/e2e/theme-scope.spec.ts
-index 6618d784b5a63efd67c580022b3eb9877cf05f76..280fcc50a0d63ad1bfe1f12bc24031098e2409b9 100644
+index 6618d784b5a63efd67c580022b3eb9877cf05f76..00a51afd5883c6ee40383ebfb007999e853fd69d 100644
 --- a/apps/desktop/e2e/theme-scope.spec.ts
 +++ b/apps/desktop/e2e/theme-scope.spec.ts
 @@ -39,0 +40 @@ import { type ElectronApplication, expect, type Page, test } from './test'
 +import { CLASSIC_SHELL, seedUiPreferences } from './ui-preferences-seed'
-@@ -164,0 +166,2 @@ test.describe('theme scope — per-profile vs shared appearance', () => {
+@@ -123,2 +124,3 @@ async function switchProfile(page: Page, name: 'default' | 'work' | 'research'):
+-    // Off `default` the pinned pill is the way home; on it, it's the all-profiles toggle.
+-    await rail(page).getByRole('button', { name: 'Switch to default', exact: true }).click()
++    // Off `default` the pinned pill is the way home (it names the default agent, "Hermes"); on it,
++    // it's the all-profiles toggle.
++    await rail(page).getByRole('button', { name: 'Switch to Hermes', exact: true }).click()
+@@ -164,0 +167,2 @@ test.describe('theme scope — per-profile vs shared appearance', () => {
 +    // The profile rail and the statusbar this spec drives belong to the classic shell.
 +    seedUiPreferences(sandbox.hermesHome, CLASSIC_SHELL)
 diff --git a/apps/desktop/src/app/settings/appearance-settings.tsx b/apps/desktop/src/app/settings/appearance-settings.tsx

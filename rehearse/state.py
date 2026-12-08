@@ -227,7 +227,11 @@ PRUNE_NAMES = {"node_modules", ".git", "__pycache__", "site-packages",
                # The update check's cache: written by the official updater (which no patch may
                # touch, see `frozen` in config.toml) and shaped by the feed's state at that moment
                # (a candidate has no published release yet), not by the build.
-               "source-checks"}
+               "source-checks",
+               # The updater's receipts: also written only by the official updater (`hermes_cli/update_*.py`
+               # is frozen), and shaped by which update action ran last in that home and when (a
+               # background sync's receipt may or may not exist yet at capture), not by the build.
+               "update_receipts"}
 PRUNE_UNDER_CACHE = {"uv", "pnpm", "partials", "scratch"}
 # Liveness markers of a running process, not state.
 RUNTIME = re.compile(r"(\.pid|\.lock|\.sock|-shm|-wal|\.heartbeat|\.tmp|heartbeat|ticker_last_success)$")
