@@ -18,6 +18,9 @@ FIXTURE = ('v0.23.5', 'bdd68e2233fe0c62552221558be6aab7b72f1e71',
            'v0.0.2', '2ed6126a2bf2131e26cce9c31a2e7f6dc4635144')
 SHA = re.compile('[0-9a-f]{40}')
 COMPLETE = re.compile(r'^\[[ 0-9.]+% .*?\] [✓✗] (\S+\.py) \(')
+# pytest explains an assertion with object reprs (`<function f at 0x7f...>`); the address differs in every
+# process, so the same failure on bare official would never compare equal with it left in.
+ADDRESS = re.compile(r'\b0x[0-9a-f]+\b')
 
 
 def api(path):
@@ -237,7 +240,7 @@ def python_files(paths, slice_id=None):
     for block in re.split(r'^--- (\S+\.py) ---$', p.stdout.partition('=== Failure output ===')[2], flags=re.M)[1:][::2]:
         start = '--- '+block+' ---\n'
         body = p.stdout.rpartition(start)[2].split('\n--- ',1)[0].split('\n=== ',1)[0]
-        signature[block] = sorted({line.strip() for line in body.splitlines() if re.match(r'^(FAILED |ERROR |E +\S)',line)})
+        signature[block] = sorted({ADDRESS.sub('0x', line.strip()) for line in body.splitlines() if re.match(r'^(FAILED |ERROR |E +\S)',line)})
     # Report source locations, never daemon logs or user-controlled assertion text.
     if failed and 'tests/gateway/test_journey_compress_restart_fifo.py' in failed:
         print('FIFO traceback source lines:', sorted(set(re.findall(

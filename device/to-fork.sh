@@ -10,7 +10,7 @@
 #
 #   hermes -p default update --set-channel stable && git -C ~/.hermes/hermes-agent remote set-url origin https://github.com/REPO.git && hermes -p default update --yes
 #
-# (plus `hermes -p NAME update --set-channel stable` once for every named profile).
+# (plus `hermes -p NAME update --set-channel stable` once for every named profile on a release before 1.0.0).
 #
 # The channel is saved BEFORE origin changes: an install that points at a non-official
 # repository without that record follows a branch named main instead of the releases.
@@ -122,8 +122,15 @@ hermes_root() { "$LAUNCHER" -p default "$@"; }
 INSTALL_ID="$(hermes_root update --install-id 2>/dev/null | tail -n 1)"
 [ "$INSTALL_ID" = "$(sha16 "$ROOT")" ] \
   || die "the launcher reports install id '$INSTALL_ID', but $ROOT is $(sha16 "$ROOT"): it belongs to another checkout. Nothing was changed"
-# This checkout's record in one home, read with the release's own config reader.
-record() { "$LAUNCHER" -p "$1" config get "update.installs.$INSTALL_ID.$2" 2>/dev/null | tail -n 1; }
+# This checkout's record for one home, read with the release's own config reader. Since official
+# 1.0.0 one record in the root home serves every profile and a named profile's own entry is ignored;
+# older releases read each home's own. The checkout is asked as it is at that moment.
+one_record() { grep -q '^def channel_config_path' "$ROOT/hermes_cli/update_channel.py" 2>/dev/null; }
+record() {
+  local home="$1"
+  if one_record; then home=default; fi
+  "$LAUNCHER" -p "$home" config get "update.installs.$INSTALL_ID.$2" 2>/dev/null | tail -n 1
+}
 PROFILES=(default)
 for dir in "$HOME_DIR"/profiles/*/; do
   [ -d "$dir" ] && PROFILES+=("$(basename "$dir")")
@@ -274,5 +281,5 @@ if [ -n "$owed" ]; then
   exit 3
 fi
 say "Done: this install now follows $TARGET_NAME ($TARGET_REPO, stable channel)."
-note "A profile created later has no channel record: run $SELF again after creating one."
+one_record || note "A profile created later has no channel record: run $SELF again after creating one."
 note "Restart the Desktop app and any gateway that was not restarted by the update."

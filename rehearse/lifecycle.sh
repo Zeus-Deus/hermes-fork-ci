@@ -164,7 +164,12 @@ records_stable() {  # records_stable <when>: default and every named profile
     [ -d "$dir" ] || continue
     name="$(basename "$dir")"
     case " $RECORDLESS " in
-      *" $name "*) same "$1: profile $name (created empty after the install) has no channel record; the update did not add one" "$(channel_of "$dir/config.yaml")" "" ;;
+      *" $name "*)
+        if one_record; then
+          same "$1: profile $name (created empty after the install) is covered by the root home's stable record" "$(channel_of "$dir/config.yaml")" "stable"
+        else
+          same "$1: profile $name (created empty after the install) has no channel record; the update did not add one" "$(channel_of "$dir/config.yaml")" ""
+        fi ;;
       *) same "$1: stable channel record: profile $name" "$(channel_of "$dir/config.yaml")" "stable" ;;
     esac
   done
@@ -627,7 +632,11 @@ sticky_and_new_profile() {
   hermes profile use work > "$OUT/profile-use.log" 2>&1
   same "sticky active profile set" "$(cat "$H/active_profile" 2>/dev/null)" "work"
   hermes -p default profile create later --no-alias > "$OUT/profile-later.log" 2>&1 || check FAIL "profile later is created" "$(tail_of "$OUT/profile-later.log")"
-  same "the new profile 'later' has no channel record yet" "$(channel_of "$H/profiles/later/config.yaml")" ""
+  if one_record; then
+    same "the new profile 'later' is covered by the root home's stable record" "$(channel_of "$H/profiles/later/config.yaml")" "stable"
+  else
+    same "the new profile 'later' has no channel record yet" "$(channel_of "$H/profiles/later/config.yaml")" ""
+  fi
   local out before
   before="$(head_sha)"
   out="$(hermes -p later update --check 2>&1)"

@@ -102,4 +102,6 @@ jobs:
           cd apps/desktop
           rc=0; xvfb-run -a --server-args='-screen 0 1280x1024x24' pnpm exec playwright test --workers=1 --retries=0 --reporter=line $SPECS > "$RUNNER_TEMP/spec.log" 2>&1 || rc=$?
           tail -n 300 "$RUNNER_TEMP/spec.log"
+          # What the window showed when a spec gave up (Playwright's own page snapshot).
+          find test-results -name error-context.md | sort | head -n 3 | while read -r file; do echo "--- $file"; head -n 200 "$file"; done
           echo "::notice title=playwright on $SIDE::exit $rc"

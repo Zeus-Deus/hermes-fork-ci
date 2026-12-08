@@ -162,6 +162,16 @@ class TestQueue(Lab):
         self.assertEqual((removed[0]["slug"], removed[0]["reason"]), ("a", "upstream fixed it"))
 
 
+class TestFailureSignature(unittest.TestCase):
+    def test_a_memory_address_does_not_make_the_same_failure_another_one(self):
+        from hqlib import hosted
+
+        line = "E        +  where True = <function version_satisfies at 0x%s>('>=v0.27.0', '1.0.0')"
+        self.assertEqual(hosted.ADDRESS.sub('0x', line % '7f2f4b118e00'), hosted.ADDRESS.sub('0x', line % '7fe864c6c460'))
+        self.assertNotEqual(hosted.ADDRESS.sub('0x', line % '7f2f4b118e00'),
+                            hosted.ADDRESS.sub('0x', (line % '7f2f4b118e00').replace('1.0.0', '1.0.1')))
+
+
 class TestReplay(Lab):
     def test_hosted_repair_requires_both_exact_trees_and_preserves_source(self):
         from hqlib import hosted

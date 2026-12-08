@@ -173,8 +173,15 @@ hermes_at() { HERMES_HOME="$HOME_DIR" "$LAUNCHER" "$@"; }
 INSTALL_ID="$(hermes_at -p default update --install-id | tail -n 1)"
 [ "$INSTALL_ID" = "$(sha16 "$INSTALL_DIR")" ] \
   || die "the launcher reports install id '$INSTALL_ID', but $INSTALL_DIR is $(sha16 "$INSTALL_DIR")"
-# This install's record in one home, read with the release's own config reader.
-record() { hermes_at -p "$1" config get "update.installs.$INSTALL_ID.$2" 2>/dev/null | tail -n 1; }
+# This install's record for one home, read with the release's own config reader. Since official
+# 1.0.0 one record in the root home serves every profile and a named profile's own entry is ignored;
+# older releases read each home's own.
+one_record() { grep -q '^def channel_config_path' "$INSTALL_DIR/hermes_cli/update_channel.py" 2>/dev/null; }
+record() {
+  local home="$1"
+  if one_record; then home=default; fi
+  hermes_at -p "$home" config get "update.installs.$INSTALL_ID.$2" 2>/dev/null | tail -n 1
+}
 PROFILES=(default)
 for dir in "$HOME_DIR"/profiles/*/; do
   [ -d "$dir" ] && PROFILES+=("$(basename "$dir")")
@@ -224,4 +231,4 @@ if [ -n "$owed" ]; then
   exit 3
 fi
 say "Done. Updates from now on: \`hermes update\` or the update button."
-note "A profile created later has no channel record: run to-fork.sh once after creating one."
+one_record || note "A profile created later has no channel record: run to-fork.sh once after creating one."

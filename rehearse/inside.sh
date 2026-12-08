@@ -107,8 +107,13 @@ version_line() { hermes --version 2>/dev/null | grep -m 1 '^Hermes Agent v' || t
 head_sha() { git -C "$CHECKOUT" rev-parse HEAD; }
 remotes() { git -C "$CHECKOUT" remote | tr '\n' ' ' | sed 's/ $//'; }
 gateway_pids() { pgrep -f 'hermes_cli.main .*gateway run' | sort | tr '\n' ' ' | sed 's/ $//'; }
-channel_of() {  # channel_of <config.yaml>: this install's saved channel, or nothing
-  python3 - "$1" "$(hermes update --install-id 2>/dev/null | tail -n 1)" <<'EOF'
+# Since official 1.0.0 one record in the root home serves every profile and a named profile's own
+# entry is ignored; older releases read each home's own.
+one_record() { grep -q '^def channel_config_path' "$CHECKOUT/hermes_cli/update_channel.py" 2>/dev/null; }
+channel_of() {  # channel_of <config.yaml>: this install's saved channel as the release reads it for that home, or nothing
+  local file="$1"
+  case "$file" in "$H"/profiles/*) if one_record; then file="$H/config.yaml"; fi ;; esac
+  python3 - "$file" "$(hermes update --install-id 2>/dev/null | tail -n 1)" <<'EOF'
 import sys, yaml
 try:
     config = yaml.safe_load(open(sys.argv[1], encoding="utf-8")) or {}
