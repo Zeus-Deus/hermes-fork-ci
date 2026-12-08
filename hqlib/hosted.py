@@ -356,6 +356,15 @@ def patch_checks(git, base, tip):
             raise ValueError(f'{patch.slug}: no failing test on bare official')
 
 
+def passes_alone(run, path, trials=2):
+    """Whether `path`, red inside a full run, is green every time it runs alone (`run` returns its failures)."""
+    for _ in range(trials):
+        if run(path):
+            return False
+    print('Flaky under load:', path)
+    return True
+
+
 def failed_files(paths):
     Path('failed-files.json').write_text(json.dumps(sorted(paths)[:12]))
 
@@ -390,7 +399,12 @@ def lane(kind):
         failed = js(kind, [])
         if failed:
             switch(git, base); bare = js(kind, [])
-            if bad := sorted(p for p,v in failed.items() if bare.get(p) != v):
+            switch(git, tip)
+            # The rule of the Python shards: a file that fails only inside the full run, and not on
+            # bare official, must pass alone twice on the candidate or it is the candidate's failure.
+            bad = [p for p in sorted(failed) if bare.get(p) != failed[p]
+                   and not passes_alone(lambda path: js(kind, [path[len(kind) + 1:]]), p)]
+            if bad:
                 failed_files(bad)
                 raise ValueError('candidate-only vitest failures: '+', '.join(bad))
     elif kind == 'patch':

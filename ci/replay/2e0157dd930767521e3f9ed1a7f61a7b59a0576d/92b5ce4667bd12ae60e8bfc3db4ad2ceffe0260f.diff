@@ -1,19 +1,12 @@
 diff --git a/apps/desktop/e2e/theme-scope.spec.ts b/apps/desktop/e2e/theme-scope.spec.ts
-index 6618d784b5a63efd67c580022b3eb9877cf05f76..c63a567a4acac94e4dfc3e4c4f4f1f7555e0f207 100644
+index 6618d784b5a63efd67c580022b3eb9877cf05f76..280fcc50a0d63ad1bfe1f12bc24031098e2409b9 100644
 --- a/apps/desktop/e2e/theme-scope.spec.ts
 +++ b/apps/desktop/e2e/theme-scope.spec.ts
-@@ -49,0 +50,2 @@ const LAST_PROFILE_KEY = 'hermes-desktop-active-profile-v1'
-+// The stored shell choice (src/store/shell-variant.ts): 'false' is the classic shell.
-+const SHELL_KEY = 'hermes.desktop.agentShell.v1'
-@@ -152,0 +155,8 @@ test.describe('theme scope — per-profile vs shared appearance', () => {
-+
+@@ -39,0 +40 @@ import { type ElectronApplication, expect, type Page, test } from './test'
++import { CLASSIC_SHELL, seedUiPreferences } from './ui-preferences-seed'
+@@ -164,0 +166,2 @@ test.describe('theme scope — per-profile vs shared appearance', () => {
 +    // The profile rail and the statusbar this spec drives belong to the classic shell.
-+    if ((await storage(page, SHELL_KEY)) !== 'false') {
-+      await page.evaluate(key => window.localStorage.setItem(key, 'false'), SHELL_KEY)
-+      await page.reload()
-+      await waitForAppReady({ app, page } as MockBackendFixture, 120_000)
-+    }
-+
++    seedUiPreferences(sandbox.hermesHome, CLASSIC_SHELL)
 diff --git a/apps/desktop/src/app/settings/appearance-settings.tsx b/apps/desktop/src/app/settings/appearance-settings.tsx
 index 9ad10fd2d0c62e6a87238b549c543f8ca8c0a7ce..5575b42ec1d96457c0cd26e95925ae1368a6dbc8 100644
 --- a/apps/desktop/src/app/settings/appearance-settings.tsx

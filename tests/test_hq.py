@@ -172,6 +172,17 @@ class TestFailureSignature(unittest.TestCase):
                             hosted.ADDRESS.sub('0x', (line % '7f2f4b118e00').replace('1.0.0', '1.0.1')))
 
 
+class TestIsolatedRetry(unittest.TestCase):
+    def test_a_file_is_only_cleared_when_it_passes_alone_every_time(self):
+        from hqlib import hosted
+
+        for outcomes, cleared, runs in [([{}, {}], True, 2), ([{'a': ('x',)}, {}], False, 1), ([{}, {'a': ('x',)}], False, 2)]:
+            run = Mock(side_effect=outcomes)
+            with self.subTest(outcomes=outcomes), patch('builtins.print'):
+                self.assertIs(hosted.passes_alone(run, 'apps/desktop/src/a.test.tsx'), cleared)
+                self.assertEqual(run.call_count, runs)
+
+
 class TestReplay(Lab):
     def test_hosted_repair_requires_both_exact_trees_and_preserves_source(self):
         from hqlib import hosted
