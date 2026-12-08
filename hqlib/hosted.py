@@ -80,6 +80,13 @@ def replay_pick(git, cfg, base, patch):
     if git('write-tree') != row[1]:
         raise Stop(f'{patch.slug}: resolution tree mismatch')
     git(*finish)
+    # A narrowed patch says what it still does. Its name, sources and test claim stay the seed's.
+    message = folder / (patch.sha + '.message')
+    if message.exists():
+        git('commit', '--amend', '-q', '-F', str(message))
+        said = queue.patches(git, 'HEAD~1', 'HEAD')[0]
+        if (said.slug, said.sources, said.test) != (patch.slug, patch.sources, patch.test):
+            raise Stop(f'{patch.slug}: reworded message changes the patch identity')
     if git('rev-parse', 'HEAD^{tree}') != row[1] or git('rev-parse', 'HEAD~1^{tree}') == row[1]:
         raise Stop(f'{patch.slug}: invalid resolved commit')
     return 'ok'

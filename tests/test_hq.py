@@ -192,6 +192,21 @@ class TestReplay(Lab):
                     self.assertEqual(hosted.replay_pick(g, self.cfg, base, entry), 'ok')
         self.assertEqual(g('rev-parse', 'HEAD^{tree}'), post)
         self.assertEqual(g('show', '-s', '--format=%B', 'HEAD'), g('show', '-s', '--format=%B', entry.sha))
+        with patch.object(hosted, '__file__', str(Path(self.tmp.name) / 'hqlib' / 'hosted.py')):
+            # A narrowed patch may be reworded, never renamed or given another source or test claim.
+            seed = g('show', '-s', '--format=%B', entry.sha)
+            for text, error in [(seed.replace(entry.subject, 'fix: what is left of b'), None),
+                                (seed.replace('Fork-Patch: b', 'Fork-Patch: other'), 'changes the patch identity')]:
+                g('reset', '--hard', base)
+                (folder / (entry.sha + '.message')).write_text(text)
+                if error:
+                    with self.assertRaisesRegex(Stop, error):
+                        hosted.replay_pick(g, self.cfg, base, entry)
+                else:
+                    self.assertEqual(hosted.replay_pick(g, self.cfg, base, entry), 'ok')
+                    said = q.patches(g, base, 'HEAD')[0]
+                    self.assertEqual((said.subject, said.slug, said.sources, g('rev-parse', 'HEAD^{tree}')),
+                                     ('fix: what is left of b', 'b', entry.sources, post))
 
     def release2(self, files):
         for path, text in files.items():

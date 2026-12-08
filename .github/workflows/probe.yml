@@ -1,0 +1,105 @@
+name: Probe test files
+run-name: Probe gate ${{ inputs.run }}
+# Re-run named test files alone, on the candidate a gate run prepared and on bare official with the
+# candidate's copies of those files, and show their output. A probe is never a verdict: it holds no
+# credential, publishes nothing and no other workflow reads it.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Gate run whose prepared candidate is probed
+        type: string
+        required: true
+      python:
+        description: Python test files, space separated
+        type: string
+      desktop:
+        description: apps/desktop vitest files (paths under apps/desktop), space separated
+        type: string
+      specs:
+        description: apps/desktop Playwright specs (paths under apps/desktop), space separated
+        type: string
+permissions: {}
+jobs:
+  probe:
+    if: github.repository == 'Zeus-Deus/hermes-fork-ci' && github.ref == 'refs/heads/tools' && github.actor_id == '100132710'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions: {contents: read, actions: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [candidate, official]
+    env:
+      SIDE: ${{ matrix.side }}
+      RUN: ${{ inputs.run }}
+      PY: ${{ inputs.python }}
+      DESKTOP: ${{ inputs.desktop }}
+      SPECS: ${{ inputs.specs }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {path: controller, persist-credentials: false}
+      - name: Fetch the candidate that gate run prepared
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $RUN =~ ^[1-9][0-9]{0,18}$ && "$PY $DESKTOP $SPECS" =~ ^[A-Za-z0-9_./\ -]*$ ]]
+          mv controller "$RUNNER_TEMP/"
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n candidate-1 -D "$RUNNER_TEMP/input"
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n incident-1 -D "$RUNNER_TEMP/facts"
+          python3 - >> "$GITHUB_ENV" <<'PY'
+          import json, os, re
+          facts = json.load(open(os.environ['RUNNER_TEMP'] + '/facts/incident.json'))
+          for key in ('base', 'tip', 'base_tag', 'base_object'):
+              assert re.fullmatch(r'[A-Za-z0-9.]{1,64}', facts[key])
+              print(f'{key.upper()}={facts[key]}')
+          PY
+      - run: bash "$RUNNER_TEMP/controller/ci/unpack.sh"
+      - name: Bare official with the candidate's copies of the named files
+        if: matrix.side == 'official'
+        run: |
+          git checkout -q --detach "$BASE"
+          for path in $PY $(printf 'apps/desktop/%s ' $DESKTOP $SPECS); do
+            git cat-file -e "$TIP:$path" && git checkout -q "$TIP" -- "$path"
+          done
+          git status --short
+      - uses: ./.github/actions/setup-pm
+        with:
+          toolchain: all
+          extras: '["all","anthropic","bedrock","mistral","fal","modal","daytona","parallel-web","keychain"]'
+          test-environment: 'true'
+          cache: 'false'
+          cache-python: 'false'
+          cache-node: 'false'
+          save-tools-cache: 'false'
+          save-python-cache: 'false'
+          save-node-cache: 'false'
+          cache-suffix: shadow
+      - name: Python files
+        if: inputs.python != ''
+        run: |
+          site=$("$HERMES_PYTHON" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+          install -m 644 "$RUNNER_TEMP/controller/ci/shadow_temproot.py" "$site/shadow_temproot.py"
+          rc=0; HERMES_TEST_FILE_RETRIES=0 scripts/run_tests.sh -q -p no:cacheprovider -p shadow_temproot $PY > "$RUNNER_TEMP/py.log" 2>&1 || rc=$?
+          tail -n 400 "$RUNNER_TEMP/py.log"
+          echo "::notice title=python on $SIDE::exit $rc"
+      - name: Desktop vitest files
+        if: inputs.desktop != ''
+        run: |
+          just js-install > /dev/null
+          cd apps/desktop
+          rc=0; pnpm exec vitest run --no-cache $DESKTOP > "$RUNNER_TEMP/js.log" 2>&1 || rc=$?
+          tail -n 400 "$RUNNER_TEMP/js.log"
+          echo "::notice title=vitest on $SIDE::exit $rc"
+      - name: Desktop Playwright specs
+        if: inputs.specs != ''
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 xdg-utils libatspi2.0-0 libdrm2 libgbm1 libasound2t64
+          uv pip install --python "$HERMES_PYTHON" --no-deps --editable .
+          export PATH="${HERMES_PYTHON%/*}:$PATH" HERMES_DESKTOP_PYTHON="$HERMES_PYTHON"
+          just js-install > /dev/null && just electron-runtime > /dev/null && just desktop-build > /dev/null
+          cd apps/desktop
+          rc=0; xvfb-run -a --server-args='-screen 0 1280x1024x24' pnpm exec playwright test --workers=1 --retries=0 --reporter=line $SPECS > "$RUNNER_TEMP/spec.log" 2>&1 || rc=$?
+          tail -n 300 "$RUNNER_TEMP/spec.log"
+          echo "::notice title=playwright on $SIDE::exit $rc"
