@@ -1,0 +1,37 @@
+diff --git a/hermes_cli/plugins.py b/hermes_cli/plugins.py
+index bb3bf4053c2651e1e7690a6eeb7ed47cfd2121c7..2940d169f4506a5e190ba67f8c2448675a40c752 100644
+--- a/hermes_cli/plugins.py
++++ b/hermes_cli/plugins.py
+@@ -51,2 +51 @@ from hermes_cli.plugins_loader import (
+-    PluginHomeMoved, PluginLoaderMixin, _BARE_MODULE_SCOPE, _MODULE_NAMESPACE_LOCK, _NS_PARENT,
+-    _clear_plugin_submodules, _evict_modules,
++    PluginHomeMoved, PluginLoaderMixin, _BARE_MODULE_SCOPE, _MODULE_NAMESPACE_LOCK, _NS_PARENT, _evict_modules,
+@@ -844 +842,0 @@ def _plugin_home_key() -> str:
+-<<<<<<< ours
+@@ -861,2 +858,0 @@ def _clear_plugin_submodules(manager: Optional[PluginManager]) -> None:
+-=======
+->>>>>>> theirs
+diff --git a/hermes_cli/plugins_loader.py b/hermes_cli/plugins_loader.py
+index fbe6cfa2f5c43ed640ebcd9b78176c9cb502ea2a..9564641a7792aec6817fd31492cac6bd6a713488 100644
+--- a/hermes_cli/plugins_loader.py
++++ b/hermes_cli/plugins_loader.py
+@@ -32 +32 @@ if TYPE_CHECKING:  # pragma: no cover
+-    from hermes_cli.plugins import LoadedPlugin, PluginContext, PluginManager
++    from hermes_cli.plugins import LoadedPlugin, PluginContext
+@@ -173,16 +172,0 @@ def _evict_modules(module_name: str) -> None:
+-def _clear_plugin_submodules(manager: Optional[PluginManager]) -> None:
+-    """Purge ``sys.modules`` entries for this manager's directory plugins (package AND submodules —
+-    otherwise a same-slug plugin in another profile reuses the previous profile's submodule state).
+-    """
+-    if manager is None:
+-        return
+-    for loaded in getattr(manager, "_plugins", {}).values():  # tolerates test-double managers
+-        module_name = getattr(getattr(loaded, "module", None), "__name__", None)
+-        if not module_name or not module_name.startswith(f"{_NS_PARENT}."):
+-            continue
+-        _evict_modules(module_name)
+-        with _MODULE_NAMESPACE_LOCK:
+-            if _BARE_MODULE_SCOPE.get(module_name) == manager.scope_key:
+-                _BARE_MODULE_SCOPE.pop(module_name, None)
+-
+-

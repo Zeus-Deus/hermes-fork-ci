@@ -1,0 +1,13 @@
+diff --git a/apps/desktop/src/app/shell/approval-mode-menu.tsx b/apps/desktop/src/app/shell/approval-mode-menu.tsx
+index 64f26231ef56c4da119324fd89ff6b54d952a89a..eae451ed3da39d46a3353473a50a420d40049c41 100644
+--- a/apps/desktop/src/app/shell/approval-mode-menu.tsx
++++ b/apps/desktop/src/app/shell/approval-mode-menu.tsx
+@@ -153,4 +152,0 @@ export function useApprovalModeStatusbarItem(
+-<<<<<<< ours
+-    className: mode === 'off' ? 'bg-(--chrome-action-hover) text-foreground' : undefined,
+-    icon: mode === 'off' ? <ShieldOff className="size-3.5" /> : <Shield className="size-3.5 opacity-70" />,
+-=======
+@@ -158,2 +154 @@ export function useApprovalModeStatusbarItem(
+-    icon: bypass ? <ZapFilled className="size-3.5" /> : <Zap className="size-3.5 opacity-70" />,
+->>>>>>> theirs
++    icon: bypass ? <ShieldOff className="size-3.5" /> : <Shield className="size-3.5 opacity-70" />,

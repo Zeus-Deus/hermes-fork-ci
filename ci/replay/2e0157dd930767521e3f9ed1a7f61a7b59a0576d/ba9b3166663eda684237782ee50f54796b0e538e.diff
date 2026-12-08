@@ -1,0 +1,15 @@
+diff --git a/hermes_cli/gateway_agent.py b/hermes_cli/gateway_agent.py
+index 4f7fcb548f62a48b092c8d22aec84eaa2c13954a..992bdeb5e2d50e59761a6ce8d4666c3a9f7072fc 100644
+--- a/hermes_cli/gateway_agent.py
++++ b/hermes_cli/gateway_agent.py
+@@ -1056 +1055,0 @@ class GatewayAgent:
+-<<<<<<< ours
+@@ -1059,5 +1057,0 @@ class GatewayAgent:
+-            self._emit_print(text)
+-        turn.seen.add(stripped)  # shown: by its deltas, the callback, or the print above
+-=======
+-            self.interim_assistant_callback(text, already_streamed=bool(payload.get("already_streamed")))
+-        elif text and str(text).strip():
+@@ -1071 +1065 @@ class GatewayAgent:
+->>>>>>> theirs
++        turn.seen.add(stripped)  # shown: by its deltas, the callback, or the print above

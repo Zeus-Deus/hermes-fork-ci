@@ -1,0 +1,12 @@
+diff --git a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+index c22d2c6bb555a2b9396ec521f6606ff2fcd681ac..05c6fb9197876946b4d6be22389fe5e0ae6c88e7 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+@@ -36,4 +35,0 @@ import { ReactionPicker } from '@/components/assistant-ui/thread/message-reactio
+-<<<<<<< ours
+-import { ResponseMessageIds } from '@/components/assistant-ui/thread/response-group'
+-import { useResponseHover } from '@/components/assistant-ui/thread/response-hover'
+-=======
+@@ -41 +37 @@ import { ResponseMessageIds, responseMessageRole } from '@/components/assistant-
+->>>>>>> theirs
++import { useResponseHover } from '@/components/assistant-ui/thread/response-hover'

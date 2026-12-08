@@ -1,0 +1,27 @@
+diff --git a/website/docs/developer-guide/gateway-command-parity.md b/website/docs/developer-guide/gateway-command-parity.md
+index 105df61d9049136594f93a2b81d9d0449706c4d2..82fd042028435c2b9e241a918f2186d1a6e73ae3 100644
+--- a/website/docs/developer-guide/gateway-command-parity.md
++++ b/website/docs/developer-guide/gateway-command-parity.md
+@@ -29 +29 @@ handler does; `client-local (cli_only)` commands are terminal/UI features of a c
+-91 registry commands: 26 control, 18 read, 47 refused.
++92 registry commands: 26 control, 18 read, 48 refused.
+diff --git a/website/docs/reference/slash-commands.md b/website/docs/reference/slash-commands.md
+index bd9ff5cbc30437683797827f68eac12bae553f63..d3915304059bfee385f7c2b6670e29863d06bd2d 100644
+--- a/website/docs/reference/slash-commands.md
++++ b/website/docs/reference/slash-commands.md
+@@ -88 +87,0 @@ Type `/` in the CLI to open the autocomplete menu. Built-in commands are case-in
+-<<<<<<< ours
+@@ -91,4 +89,0 @@ Type `/` in the CLI to open the autocomplete menu. Built-in commands are case-in
+-| `/statusbar` (alias: `/sb`) | Toggle the context/model status bar on or off. `/statusbar battery [on\|off\|status]` toggles a color-coded battery read-out as the first status-bar element (off by default; no-op without a battery). `/statusbar indicator [kaomoji\|emoji\|unicode\|ascii]` (CLI-only) picks the TUI busy-indicator style. |
+-=======
+-| `/backup export [profile] [-o out.tar.gz]` | **CLI only.** Pack a profile into a shareable `.tar.gz` — skills, memory, persona, crons, plugins, settings, and (from the desktop) themes and layout. Credentials (`auth.json`, `.env`) are stripped. Defaults to the active profile and `<name>.tar.gz` in the current directory. Same archive as `hermes profile export`; for a versioned, updatable share use a [profile distribution](../user-guide/profile-distributions.md) instead. |
+-| `/backup import <archive.tar.gz> [--name <name>]` | **CLI only.** Install a profile archive as a new profile, inferring the name from the archive unless `--name` is given. Refuses to overwrite an existing profile and cannot import as `default`. Creates a shell wrapper when the name is free. See [Export and import a profile file](../user-guide/profile-distributions.md#export-and-import-a-profile-file). |
+@@ -97 +91,0 @@ Type `/` in the CLI to open the autocomplete menu. Built-in commands are case-in
+->>>>>>> theirs
+@@ -313,5 +307 @@ The messaging gateway supports the following built-in commands inside Telegram,
+-<<<<<<< ours
+-- `/skin`, `/backup`, bare `/reload` (`.env`), `/tools`, `/mcp`, `/toolsets`, `/browser`, `/config`, `/cron`, `/paste`, `/image`, `/statusbar`, `/plugins`, `/wake`, `/journey`, `/redraw`, `/clear`, `/history`, `/copy`, `/handoff`, `/prompt`, `/pet`, `/timestamps`, and `/quit` are **CLI-only** commands.
+-=======
+-- `/skin`, `/backup`, bare `/reload` (`.env`), `/tools`, `/toolsets`, `/browser`, `/config`, `/cron`, `/paste`, `/image`, `/statusbar`, `/mouse`, `/plugins`, `/wake`, `/journey`, `/redraw`, `/clear`, `/history`, `/copy`, `/handoff`, `/prompt`, `/pet`, `/timestamps`, and `/quit` are **CLI-only** commands.
+->>>>>>> theirs
++- `/skin`, `/backup`, bare `/reload` (`.env`), `/tools`, `/mcp`, `/toolsets`, `/browser`, `/config`, `/cron`, `/paste`, `/image`, `/statusbar`, `/mouse`, `/plugins`, `/wake`, `/journey`, `/redraw`, `/clear`, `/history`, `/copy`, `/handoff`, `/prompt`, `/pet`, `/timestamps`, and `/quit` are **CLI-only** commands.

@@ -1,0 +1,160 @@
+diff --git a/apps/desktop/src/app/chat/composer/index.tsx b/apps/desktop/src/app/chat/composer/index.tsx
+index e600e5ed4d23086cca9c9e771854c5df3f3cd8c1..bbb946b0fd9b66be287a5f61d48858a5162ab705 100644
+--- a/apps/desktop/src/app/chat/composer/index.tsx
++++ b/apps/desktop/src/app/chat/composer/index.tsx
+@@ -35,0 +36 @@ import { $hudMode } from '@/store/hud'
++import { $showsAdvancedChrome } from '@/store/interface-mode'
+@@ -47 +47,0 @@ import { deriveBusySubmitState } from './busy-submit-state'
+-<<<<<<< ours
+@@ -50,3 +49,0 @@ import { ComposerCodingStatus } from './coding-status'
+-import { useCompactControlsSheet } from './compact-controls-sheet'
+-=======
+-import { ComposerDockGlow, QueuedEditBanner } from './chat-bar-parts'
+@@ -54 +51 @@ import { CodingWorkspaceControls } from './coding-workspace-controls'
+->>>>>>> theirs
++import { useCompactControlsSheet } from './compact-controls-sheet'
+@@ -463 +459,0 @@ export function ChatBar({
+-<<<<<<< ours
+@@ -466,8 +462,3 @@ export function ChatBar({
+-=======
+-  // The guide's conversational steps have no use for the model pill and git
+-  // controls. Solo covers startup before the guide's session ids are known.
+-  // Once the intro has ended the onboarding chat is a normal chat again.
+-  const guidedChat = useSetupChatView()
+-  const chatOnboardingSolo = useStore($chatOnboardingSolo)
+-  // The git row (branch / worktree / PR / review) is the coding instrument the
+-  // guide already hides; Simple mode hides it for the same reason, everywhere.
++  // The main pane's new-chat draft can choose its project and checkout here. A
++  // tile always has a session already, and so does every opened chat. The
++  // pickers stand in the coding row's place, so they follow that row's gates.
+@@ -476,2 +466,0 @@ export function ChatBar({
+-  // The main pane's new-chat draft can choose its project and checkout here. A
+-  // tile always has a session already, and so does every opened chat.
+@@ -482 +470,0 @@ export function ChatBar({
+->>>>>>> theirs
+@@ -1683 +1670,0 @@ export function ChatBar({
+-<<<<<<< ours
+@@ -1685,11 +1671,0 @@ export function ChatBar({
+-                <ComposerCodingStatus
+-                  clearDraft={clearDraft}
+-                  collapsed={statusDrawerCollapsed}
+-                  cwd={cwd}
+-                  draftRef={draftRef}
+-                  guidedChat={guidedChat}
+-                  id={codingDrawerId}
+-                  sessionId={sessionId}
+-                />
+-=======
+-                <div aria-hidden className={composerInputBacking} />
+@@ -1698 +1674 @@ export function ChatBar({
+-                {workspacePickerShown && (
++                {workspacePickerShown ? (
+@@ -1704,0 +1681,10 @@ export function ChatBar({
++                ) : (
++                  <ComposerCodingStatus
++                    clearDraft={clearDraft}
++                    collapsed={statusDrawerCollapsed}
++                    cwd={cwd}
++                    draftRef={draftRef}
++                    guidedChat={guidedChat}
++                    id={codingDrawerId}
++                    sessionId={sessionId}
++                  />
+@@ -1706,20 +1691,0 @@ export function ChatBar({
+-                {codingRowShown && !workspacePickerShown && (
+-                  <StatusDrawerContent collapsed={statusDrawerCollapsed} id={codingDrawerId}>
+-                    <CodingStatusRow
+-                      onBranchOff={handleBranchOff}
+-                      onConvertBranch={handleConvertBranch}
+-                      onListBranches={handleListBranches}
+-                      // A tile's rail reviews ITS worktree: pin the pane's scope to
+-                      // this surface's cwd. Main keeps the classic follow-the-
+-                      // active-session scope (null).
+-                      onOpen={() => toggleReview(scope.target === 'main' ? null : (cwd ?? null), scope.target)}
+-                      onOpenWorktree={openInWorktree}
+-                      onSwitchBranch={handleSwitchBranch}
+-                      // Blank in a bot chat: the row hides itself without a repo,
+-                      // and stops probing git / GitHub for a surface that has no
+-                      // branch to show. Cheaper than a second composer.
+-                      repoPath={botChat ? undefined : cwd}
+-                    />
+-                  </StatusDrawerContent>
+-                )}
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+index 6a1efab50205388af7b565f8526634be30494b16..1c19deae07e2a454a885ceb297b9e2684e0226bb 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+@@ -38,4 +37,0 @@ import { $clarifyRequests, clearClarifyRequest } from '@/store/clarify'
+-<<<<<<< ours
+-import { announceGoneSessionDraft, migrateSessionDraft } from '@/store/composer'
+-import { migrateQueuedPrompts } from '@/store/composer-queue'
+-=======
+@@ -50,4 +46,2 @@ import {
+-import { announceGoneSessionDraft, announceNewSessionDraftKey, migrateSessionDraft } from '@/store/composer'
+-import { clearQueuedPrompts, migrateQueuedPrompts } from '@/store/composer-queue'
+-import { resetSessionBackground } from '@/store/composer-status'
+->>>>>>> theirs
++import { announceGoneSessionDraft, migrateSessionDraft } from '@/store/composer'
++import { migrateQueuedPrompts } from '@/store/composer-queue'
+diff --git a/apps/desktop/src/app/settings/config-settings.tsx b/apps/desktop/src/app/settings/config-settings.tsx
+index 4681c1f0518a586acdacae4b29acbdf9d46cfb8d..741cd1db20264b83870f39dcb4f860f50aa0280e 100644
+--- a/apps/desktop/src/app/settings/config-settings.tsx
++++ b/apps/desktop/src/app/settings/config-settings.tsx
+@@ -45 +44,0 @@ import { PanelEmpty } from '../overlays/panel'
+-<<<<<<< ours
+@@ -48,2 +46,0 @@ import { AgentConfigFields } from './agent-config-fields'
+-import { type ConfigSettingsDraft, ConfigSettingsDraftContext, saveDraftSnapshot } from './config-draft'
+-=======
+@@ -51,2 +48 @@ import { CodingWorkspaceSetting } from './coding-workspace-setting'
+-import { ConfigField } from './config-field'
+->>>>>>> theirs
++import { type ConfigSettingsDraft, ConfigSettingsDraftContext, saveDraftSnapshot } from './config-draft'
+@@ -151,0 +148 @@ function useConfigSectionVisibility({
++    showCodingWorkspace: !hasOwner && activeSectionId === 'workspace' && includesSubpage('projects'),
+@@ -525,2 +522,8 @@ function ConfigSettingsInner({
+-  const { showModelSettings, showDesktopSettings, showAttachments, portalSafety, showSharedMetrics } =
+-    useConfigSectionVisibility({ activeSectionId, agentModel, subpage, hasOwner: Boolean(owner) })
++  const {
++    showModelSettings,
++    showDesktopSettings,
++    showAttachments,
++    showCodingWorkspace,
++    portalSafety,
++    showSharedMetrics
++  } = useConfigSectionVisibility({ activeSectionId, agentModel, subpage, hasOwner: Boolean(owner) })
+@@ -528 +530,0 @@ function ConfigSettingsInner({
+-<<<<<<< ours
+@@ -534,9 +535,0 @@ function ConfigSettingsInner({
+-=======
+-  const showDesktopSettings = activeSectionId === 'advanced' && (subpage === undefined || subpage === 'desktop')
+-  const showAttachments = activeSectionId === 'chat' && (subpage === undefined || subpage === 'attachments')
+-  const showCodingWorkspace = activeSectionId === 'workspace' && (subpage === undefined || subpage === 'projects')
+-  const showSharedMetrics = activeSectionId === 'safety' && subpage === 'privacy'
+-
+-  // Deep-link target from the command palette (?field=<key>): scroll the row
+-  // into view and flash it, then drop the param so it doesn't re-fire.
+->>>>>>> theirs
+@@ -815 +807,0 @@ function ConfigSettingsInner({
+-<<<<<<< ours
+@@ -821,2 +812,0 @@ function ConfigSettingsInner({
+-=======
+-      {showAttachments ? <AttachmentSizeSetting /> : null}
+@@ -824,2 +814,5 @@ function ConfigSettingsInner({
+-      {showCodingWorkspace ? <CodingWorkspaceSetting /> : null}
+->>>>>>> theirs
++      {showCodingWorkspace ? (
++        <SettingsCard>
++          <CodingWorkspaceSetting />
++        </SettingsCard>
++      ) : null}
+diff --git a/locales/_keys.desktop.json b/locales/_keys.desktop.json
+index 7d25dfd6dab2fbb5d73ff5a369b36d0ff43f2c71..2dc56d655fdc58edaa09269b979ee30c0d18b627 100644
+--- a/locales/_keys.desktop.json
++++ b/locales/_keys.desktop.json
+@@ -752 +751,0 @@
+-<<<<<<< ours
+@@ -755 +753,0 @@
+-=======
+@@ -776 +773,0 @@
+->>>>>>> theirs

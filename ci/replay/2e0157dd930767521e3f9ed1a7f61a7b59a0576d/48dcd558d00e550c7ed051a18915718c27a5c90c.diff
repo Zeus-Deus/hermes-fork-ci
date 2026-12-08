@@ -1,0 +1,22 @@
+diff --git a/website/docs/user-guide/multi-connection-desktop.md b/website/docs/user-guide/multi-connection-desktop.md
+index 10142bda1db74afbdbb7196a6e266e80a6c1dd83..12839b89d5d500e97c5b103d769a845f5498af51 100644
+--- a/website/docs/user-guide/multi-connection-desktop.md
++++ b/website/docs/user-guide/multi-connection-desktop.md
+@@ -278 +277,0 @@ others and lives on one machine.
+-<<<<<<< ours
+@@ -280,10 +279,5 @@ others and lives on one machine.
+-  with an amber dot on its glyph — a sleeping box is still yours. Two
+-  registrations of one backend collapse to a single group. Past thirteen
+-=======
+-- A gateway the last enumeration could not reach keeps its squares, marked
+-  with an amber dot on its glyph. When a remote gateway is primary and the
+-  roster skips **This device**, its square has no amber dot: no connection
+-  failed. Listing the fleet does not start a local gateway in this case;
+-  Desktop can still connect to an installed local gateway at startup.
+-  Two registrations of one backend collapse to a single group. Past thirteen
+->>>>>>> theirs
++  with an amber dot on its glyph — a sleeping box is still yours. When a
++  remote gateway is primary and the roster skips **This device**, its square
++  has no amber dot: no connection failed. Listing the fleet does not start a
++  local gateway in this case; Desktop can still connect to an installed local
++  gateway at startup. Two registrations of one backend collapse to a single group. Past thirteen

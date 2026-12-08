@@ -1,0 +1,40 @@
+diff --git a/tests/tui_gateway/test_quota_resume_e2e.py b/tests/tui_gateway/test_quota_resume_e2e.py
+index bd6578ccd510d142bc96e10eff717570143bddc8..2d2d73276cd9cec0476d7e6dd53300fbe87531f7 100644
+--- a/tests/tui_gateway/test_quota_resume_e2e.py
++++ b/tests/tui_gateway/test_quota_resume_e2e.py
+@@ -238,0 +239,15 @@ def test_a_usage_limit_without_a_reported_reset_is_not_armed(server, monkeypatch
++def test_a_used_up_free_allowance_is_never_armed(server, monkeypatch):
++    """Its soonest reset is no promise, whatever the credential pool reports."""
++    from types import SimpleNamespace
++
++    _quiet(server, monkeypatch)
++    pool = SimpleNamespace(next_available_at=lambda: time.time() + 600)
++    result = {"failed": True, "failure_reason": "rate_limit", "messages": [{"role": "user", "content": PROMPT}]}
++    session = _session()
++    assert server._arm_quota_resume_after_turn("sid-1", session, _turn(result, _agent(_credential_pool=pool))) is True
++    result["free_tier"] = {"kind": "rate_limited", "message": ""}
++    session = _session()
++    assert server._arm_quota_resume_after_turn("sid-1", session, _turn(result, _agent(_credential_pool=pool))) is False
++    assert "_quota_resume_at" not in session
++
++
+diff --git a/tui_gateway/session_quota_resume.py b/tui_gateway/session_quota_resume.py
+index 6e04132d4ea43a6a7f4721063f4aa01ed7bb9765..5b9c0c1d76f71dbfe2e3acf5aaa5ce2788420489 100644
+--- a/tui_gateway/session_quota_resume.py
++++ b/tui_gateway/session_quota_resume.py
+@@ -195,0 +196,3 @@ def _arm_quota_resume_after_turn(sid: str, session: dict, st) -> bool:
++        free_tier = result.get("free_tier")
++        if isinstance(free_tier, dict) and free_tier.get("kind") == "rate_limited":
++            return False  # a used-up free allowance is several limits at once: its soonest reset is no promise
+diff --git a/website/docs/user-guide/configuration.md b/website/docs/user-guide/configuration.md
+index c5217c5176947b8add9663b6ff85db2a0a54afda..7b5e0a6d0eb1ec79627cf99f03fb5ba07f411c2e 100644
+--- a/website/docs/user-guide/configuration.md
++++ b/website/docs/user-guide/configuration.md
+@@ -329,3 +328,0 @@ warns about directories over 1 GB elsewhere under `cache/` that no pruner covers
+-<<<<<<< ours
+-`terminal.font_family` controls the embedded terminal in Hermes Desktop. It accepts either one locally installed family name (for example, `MesloLGS NF`) or a CSS font stack. Hermes appends its bundled JetBrains Mono stack as a fallback, and an empty value keeps the default. You can edit the same agent-scoped setting in **Settings → Appearance → Terminal Font**; no Google Fonts download or system-font permission is required.
+-=======
+@@ -343,2 +340 @@ desktop:
+-`terminal.font_family` controls the embedded terminal in Hermes Desktop. It accepts either one locally installed family name (for example, `MesloLGS NF`) or a CSS font stack. Hermes appends its bundled JetBrains Mono stack as a fallback, and an empty value keeps the default. You can edit the same profile-scoped setting in **Settings → Appearance → Terminal Font**; no Google Fonts download or system-font permission is required.
+->>>>>>> theirs
++`terminal.font_family` controls the embedded terminal in Hermes Desktop. It accepts either one locally installed family name (for example, `MesloLGS NF`) or a CSS font stack. Hermes appends its bundled JetBrains Mono stack as a fallback, and an empty value keeps the default. You can edit the same agent-scoped setting in **Settings → Appearance → Terminal Font**; no Google Fonts download or system-font permission is required.

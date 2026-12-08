@@ -1,0 +1,14 @@
+diff --git a/apps/desktop/src/components/ui/confirm-dialog.tsx b/apps/desktop/src/components/ui/confirm-dialog.tsx
+index 1514e411e2fecf14a73c8a71da82d190e6a06ead..b17c360cf1a1b4ed9c8ea2a722e5032f05a326f6 100644
+--- a/apps/desktop/src/components/ui/confirm-dialog.tsx
++++ b/apps/desktop/src/components/ui/confirm-dialog.tsx
+@@ -153,5 +152,0 @@ export function ConfirmDialog({
+-<<<<<<< ours
+-          // Enter/Space confirm regardless of which button holds focus
+-          // (preventDefault stops a focused Cancel from swallowing it).
+-          if ((event.key === 'Enter' || event.key === ' ') && !busy && !safeDefault) {
+-=======
+@@ -168,2 +163 @@ export function ConfirmDialog({
+-          if ((event.key === 'Enter' || event.key === ' ') && !busy) {
+->>>>>>> theirs
++          if ((event.key === 'Enter' || event.key === ' ') && !busy && !safeDefault) {

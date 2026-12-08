@@ -1,0 +1,213 @@
+diff --git a/agent/model_metadata.py b/agent/model_metadata.py
+index d1dd2fe4434aad2704f291d6754f26cb66c2aeb6..018007cd832884200d23c1f9a8ad47d5a3a5c2ff 100644
+--- a/agent/model_metadata.py
++++ b/agent/model_metadata.py
+@@ -1664,2 +1664 @@ def _query_anthropic_context_length(model: str, base_url: str, api_key: Any) ->
+-# slugs). Fallback when the live probe fails; longest-key-first. Sol's 500K default was announced 2026-10-11:
+-# https://x.com/thsottiaux/status/2109430343346581527 (catalogue and >300K request verified 2026-10-12).
++# slugs). Fallback when the live probe fails; longest-key-first. gpt-5.3-codex-spark is listed so "gpt-5.3-codex" doesn't win.
+@@ -1667 +1665,0 @@ _CODEX_OAUTH_CONTEXT_FALLBACK: dict[str, int] = {
+-<<<<<<< ours
+@@ -1669,3 +1666,0 @@ _CODEX_OAUTH_CONTEXT_FALLBACK: dict[str, int] = {
+-=======
+-    "gpt-6.2-astra": 272_000, "gpt-6.2-sol": 500_000, "gpt-6-astra": 272_000, "gpt-6.1-sol": 500_000, "gpt-6-sol": 272_000, "gpt-6-luna": 272_000,
+->>>>>>> theirs
+@@ -1677 +1671,0 @@ _CODEX_OAUTH_CONTEXT_FALLBACK: dict[str, int] = {
+-<<<<<<< ours
+@@ -1686,22 +1679,0 @@ _CODEX_OAUTH_STALE_ADVERTISED_FLOOR = 272_000  # lowest advertisement the offlin
+-=======
+-# Codex OAuth advertises smaller defaults for these families but ACCEPTS ~900K+ (verified live; gpt-5.5 and
+-# gpt-5.4-mini genuinely reject >272K). 900K keeps ≥11K margin. OPT-IN ONLY via explicit ``-900k``
+-# picker variants (a 900K default burned subscription usage); the suffix is stripped before the wire.
+-# The bump fires ONLY for known defaults (legacy 272K or the model's fallback). ``gpt-5.6`` and the gpt-6
+-# tiers are FAMILY PREFIXES so dated snapshots (``gpt-6-sol-2026-09-22``) inherit the bump (``-pro`` slugs
+-# aren't routable on Codex); ``gpt-5.4`` is EXACT because gpt-5.4-mini enforces 272K. The gpt-6 tiers
+-# carry the 5.6 verdict forward: they replace Sol/Terra/Luna on the same Codex route, and the live
+-# catalog's ``max_context_window`` still caps the bump (#105443) if it publishes a lower ceiling.
+-_CODEX_OAUTH_VERIFIED_ABOVE_ADVERTISED_PREFIXES: dict[str, int] = {
+-    "gpt-5.6": 900_000, "gpt-6-sol": 900_000, "gpt-6-luna": 900_000,
+-}
+-_CODEX_OAUTH_VERIFIED_ABOVE_ADVERTISED_EXACT: dict[str, int] = {
+-    "gpt-5.4": 900_000, "gpt-daybreak-blue-latest": 900_000,
+-    "gpt-6-astra": 900_000,  # advertised 272K; 920,043 input OK, 1,000,043 rejected (live 2026-09-04)
+-    # advertised 272K; 918,137 input OK, ~931K rejected (live 2026-09-29), consistent with the 922K left by
+-    # the model page's 1.05M context minus 128K max output (derived, not a published input cap).
+-    # EXACT, not a prefix: the dotted slug is its own line and ``-pro`` is not routable.
+-    "gpt-6.1-sol": 900_000,
+-}
+-_CODEX_OAUTH_STALE_ADVERTISED_CTX = 272_000  # legacy default; current per-model defaults may also be bumped
+->>>>>>> theirs
+@@ -1934 +1905,0 @@ def _resolve_codex_oauth_context_length_with_source(model: str, access_token: st
+-<<<<<<< ours
+@@ -1941,15 +1911,0 @@ def _resolve_codex_oauth_context_length_with_source(model: str, access_token: st
+-=======
+-        """Lift known defaults (including legacy 272K) to the verified cap for opted-in ``-900k`` variants only,
+-        never above the catalog's own ``max_context_window`` when it publishes one (#105443)."""
+-        bumped = _verified_codex_ctx_for_slug(model_bare)
+-        if bumped is not None and ctx in (_CODEX_OAUTH_STALE_ADVERTISED_CTX, _CODEX_OAUTH_CONTEXT_FALLBACK.get(lookup_bare)):
+-            bumped = min(bumped, catalog_max) if catalog_max else bumped
+-            logger.debug("Codex OAuth context for %s: advertised %d raised to live-verified %d", model_bare, ctx, bumped)
+-            return bumped, source
+-        return ctx, source
+-    # ``-900k`` variants are Hermes picker aliases — the Codex catalog only knows the base slug, so resolve
+-    # against the stripped id. Also drop any ``vendor/`` namespace (``openai/gpt-5.6-sol-900k``): the
+-    # main-agent path normalizes it away before reaching here, but display/auxiliary callers pass it through
+-    # (#92797 review).
+-    lookup_bare = _bare_codex_slug(strip_codex_context_variant_suffix(model_bare))
+->>>>>>> theirs
+diff --git a/hermes_cli/codex_models.py b/hermes_cli/codex_models.py
+index 994a23d3da8213c19fdfdc93d5fc8b5511c652f4..51bf981d4bc716515fe582c897bad2a09f3f7348 100644
+--- a/hermes_cli/codex_models.py
++++ b/hermes_cli/codex_models.py
+@@ -59 +58,0 @@ def _add_context_variants(model_ids: list[str], windows: Optional[dict] = None)
+-<<<<<<< ours
+@@ -65,6 +63,0 @@ def _add_context_variants(model_ids: list[str], windows: Optional[dict] = None)
+-=======
+-    Base slugs keep the provider's advertised default (500K for Sol 6.1);
+-    the variant opts into the larger window, capped by the account catalog.
+-    The suffix is Hermes-side only — stripped before the id hits the wire (agent/transports/codex.py,
+-    agent/auxiliary_client.py).
+->>>>>>> theirs
+diff --git a/tests/agent/test_codex_sol_context.py b/tests/agent/test_codex_sol_context.py
+deleted file mode 100644
+index 83f8993aea113abd82e9a2f1941f1502386df12b..0000000000000000000000000000000000000000
+--- a/tests/agent/test_codex_sol_context.py
++++ /dev/null
+@@ -1,81 +0,0 @@
+-"""Codex subscription defaults stay separate from extended context and API limits."""
+-
+-import base64
+-import json
+-from unittest.mock import Mock
+-
+-import pytest
+-
+-from agent import model_metadata as mm
+-
+-
+-@pytest.fixture
+-def codex_catalog(monkeypatch):
+-    monkeypatch.setattr(mm, "_codex_oauth_context_cache", {})
+-    monkeypatch.setattr(mm, "_codex_oauth_max_context_cache", {})
+-    response = Mock(status_code=200)
+-    monkeypatch.setattr(mm.model_metadata_http, "get", Mock(return_value=response))
+-    payload = base64.urlsafe_b64encode(json.dumps({"sub": "sol-context-test"}).encode()).decode().rstrip("=")
+-    return response, f"e30.{payload}.test-signature"
+-
+-
+-@pytest.mark.parametrize("model,provider,expected", [
+-    ("gpt-6.1-sol", "openai-codex", 500_000),
+-    ("openai/gpt-6.1-sol", "openai-codex", 500_000),
+-    ("gpt-6.1-sol-2026-09-29", "openai-codex", 500_000),
+-    ("gpt-6.1-sol-900k", "openai-codex", 900_000),
+-    ("gpt-6-astra", "openai-codex", 272_000),
+-    ("gpt-6-sol", "openai-codex", 272_000),
+-    ("gpt-6-luna", "openai-codex", 272_000),
+-    ("gpt-5.6-sol", "openai-codex", 272_000),
+-    ("gpt-5.5", "openai-codex", 272_000),
+-    ("gpt-6.1-sol", "openai", 1_050_000),
+-])
+-def test_sol_fallback_preserves_route_and_variant_limits(codex_catalog, model, provider, expected):
+-    response, token = codex_catalog
+-    response.status_code = 503
+-    assert mm.get_model_context_length(model, provider=provider, api_key=token if provider == "openai-codex" else "") == expected
+-
+-
+-@pytest.mark.parametrize("model,advertised,catalog_max,expected", [
+-    ("gpt-6.1-sol", 500_000, 872_000, 500_000),
+-    ("gpt-6.1-sol-900k", 500_000, None, 900_000),
+-    ("gpt-6.1-sol-900k", 500_000, 872_000, 872_000),
+-    ("gpt-6.1-sol-900k", 500_000, 1_050_000, 900_000),
+-    ("gpt-6.1-sol-900k", 272_000, 872_000, 872_000),
+-    ("openai/gpt-6.1-sol-900k", 500_000, 872_000, 872_000),
+-    ("gpt-6.1-sol-900k", 200_000, 872_000, 200_000),
+-    ("gpt-6.1-sol-900k", 600_000, 872_000, 600_000),
+-    ("gpt-6.1-sol-900k", 1_050_000, 1_050_000, 1_050_000),
+-    ("gpt-6-sol-900k", 500_000, 872_000, 500_000),
+-])
+-def test_sol_catalogue_preserves_default_and_opt_in_cap(codex_catalog, model, advertised, catalog_max, expected):
+-    response, token = codex_catalog
+-    slug = mm.strip_codex_context_variant_suffix(model).rsplit("/", 1)[-1]
+-    item = {"slug": slug, "context_window": advertised}
+-    if catalog_max is not None:
+-        item["max_context_window"] = catalog_max
+-    response.json.return_value = {"models": [item]}
+-
+-    for _ in range(2):
+-        assert mm.get_model_context_length(model, provider="openai-codex", api_key=token) == expected
+-    assert mm.model_metadata_http.get.call_count == 1
+-
+-
+-@pytest.mark.parametrize("model,window,threshold", [
+-    ("gpt-6.1-sol", 500_000, 327_000),
+-    ("gpt-6.1-sol-900k", 900_000, 418_000),
+-])
+-def test_sol_default_reaches_compressor_and_model_display(codex_catalog, model, window, threshold):
+-    from agent.context_compressor import ContextCompressor
+-    from hermes_cli.model_switch import resolve_display_context_length
+-
+-    response, token = codex_catalog
+-    response.status_code = 503
+-    compressor = ContextCompressor(
+-        model=model, provider="openai-codex", api_key=token,
+-        max_tokens=64_000, threshold_percent=0.50, quiet_mode=True,
+-    )
+-    assert compressor.context_length == window
+-    assert compressor.threshold_tokens == threshold
+-    assert resolve_display_context_length(model, "openai-codex", api_key=token) == window
+diff --git a/tests/hermes_cli/test_gpt6_tiers_registration.py b/tests/hermes_cli/test_gpt6_tiers_registration.py
+index 79693ad13dea592cf9498f3adc0be7adec2aee93..790cb1c7294e1085386e00c66d99815a1923591a 100644
+--- a/tests/hermes_cli/test_gpt6_tiers_registration.py
++++ b/tests/hermes_cli/test_gpt6_tiers_registration.py
+@@ -71,15 +70,0 @@ def test_openrouter_omits_disable_the_openai_ladder_rejects(monkeypatch):
+-<<<<<<< ours
+-=======
+-def test_gpt61_sol_resolves_context_and_pricing_like_its_tier():
+-    from agent.model_metadata import DEFAULT_CONTEXT_LENGTHS, _CODEX_OAUTH_CONTEXT_FALLBACK
+-    from agent.usage_pricing import _OFFICIAL_DOCS_PRICING
+-
+-    assert DEFAULT_CONTEXT_LENGTHS["gpt-6.1-sol"] == DEFAULT_CONTEXT_LENGTHS["gpt-6-sol"]
+-    # Codex OAuth gives Sol 6.1 a 500K default window; 6 Sol keeps 272K.
+-    assert (_CODEX_OAUTH_CONTEXT_FALLBACK["gpt-6.1-sol"], _CODEX_OAUTH_CONTEXT_FALLBACK["gpt-6-sol"]) == (500_000, 272_000)
+-    base = _OFFICIAL_DOCS_PRICING[("openai", "gpt-6.1-sol")]
+-    assert _OFFICIAL_DOCS_PRICING[("openai", "gpt-6.1-sol-pro")] is base
+-    assert base.cache_read_cost_per_million == base.input_cost_per_million / 20  # 5%, not 6 Sol's 10%
+-
+-
+->>>>>>> theirs
+diff --git a/website/docs/developer-guide/context-compression-and-caching.md b/website/docs/developer-guide/context-compression-and-caching.md
+index cec4b2f3e8ed9f710d08eb2f7c85753aca116350..25bcf6bc644a65e3b5cc3ea2c0c97b50edbbf972 100644
+--- a/website/docs/developer-guide/context-compression-and-caching.md
++++ b/website/docs/developer-guide/context-compression-and-caching.md
+@@ -453 +452,0 @@ hermes config set compression.codex_gpt55_autoraise_notice false
+-<<<<<<< ours
+@@ -461,24 +459,0 @@ window is strictly opt-in.
+-=======
+-The ChatGPT Codex backend advertises **500K for `gpt-6.1-sol`** and 272K
+-for most other supported Codex families. Hermes keeps the advertised window
+-for the standard model; extended context is an explicit opt-in because a
+-larger retained conversation can consume subscription usage much faster.
+-
+-For Sol 6.1, both choices are available in `/model`, including offline
+-fallback discovery and cached fallback lists from older Hermes versions:
+-
+-| Selection | Context behavior |
+-| --- | --- |
+-| `gpt-6.1-sol` | Standard: the catalog's default; 500K offline fallback |
+-| `gpt-6.1-sol-900k` | Extended: raises a recognized default toward 900K, capped by the account's published maximum (for example, 872K) |
+-
+-Successful account discovery is not replaced with the offline fallback list.
+-Existing forward-compatibility synthesis may still suggest newer Sol models
+-from a recognized predecessor; such a suggestion is not proof of account
+-entitlement, and the backend remains authoritative about availability.
+-
+-The `-900k` name is an opt-in alias, not a promise that every account accepts
+-exactly 900,000 tokens. The 900K limit applies to the verified extension of a
+-recognized smaller default; an unrecognized live default remains authoritative
+-rather than being silently reduced or increased.
+->>>>>>> theirs
+@@ -499,0 +475,4 @@ fallback and a published maximum above 900K does not raise it.
++`gpt-6.1-sol` and `gpt-6.1-sol-900k` are also offered when the catalog cannot be
++read: by offline fallback discovery, and in place of a fallback list cached by an
++older Hermes version. A list from a successful account discovery is never replaced.
++

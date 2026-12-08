@@ -1,0 +1,40 @@
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.test.tsx b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.test.tsx
+index 4acc40a440b43631a18d5de118450e46c141118c..1d83b832576d0e8f21ea0249212673cbbc8f83c3 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.test.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.test.tsx
+@@ -108 +108 @@ function renderStack(props: Record<string, unknown> = {}) {
+-    <MemoryRouter>
++    <MemoryRouter initialEntries={['/settings']}>
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
+index 627734c6bef53a2a4c37945c9c261bb94aa087db..f25343e7e126e37114f9453dfe20ef1b642ebb18 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
+@@ -73 +73 @@ function visibleStateOf(goal: SessionControlGoal): GoalVisibleState {
+-// Amber is the app's "needs attention" tier — the interrupted goal shares it
++// Warning is the app's "needs attention" tier — the interrupted goal shares it
+@@ -76 +76 @@ const GOAL_ICON_CLASS: Record<GoalVisibleState, string> = {
+-  active: 'text-emerald-500',
++  active: 'text-ds-success',
+@@ -78,3 +78,3 @@ const GOAL_ICON_CLASS: Record<GoalVisibleState, string> = {
+-  interrupted: 'text-amber-500',
+-  paused: 'text-amber-500',
+-  waiting: 'text-amber-500'
++  interrupted: 'text-ds-warning',
++  paused: 'text-ds-warning',
++  waiting: 'text-ds-warning'
+@@ -184,11 +184 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-<<<<<<< ours
+-    visibleState === 'paused' && goal.last_verdict === 'blocked'
+-      ? 'text-ds-danger'
+-      : visibleState === 'done'
+-        ? 'text-muted-foreground/70'
+-        : visibleState === 'active'
+-          ? 'text-ds-success'
+-          : 'text-ds-warning'
+-=======
+-    visibleState === 'paused' && goal.last_verdict === 'blocked' ? 'text-red-500' : GOAL_ICON_CLASS[visibleState]
+->>>>>>> theirs
++    visibleState === 'paused' && goal.last_verdict === 'blocked' ? 'text-ds-danger' : GOAL_ICON_CLASS[visibleState]
+@@ -335 +325 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-                      className="text-[0.7rem] text-amber-500 hover:text-amber-400"
++                      className="text-[0.7rem] text-ds-warning hover:text-ds-warning"

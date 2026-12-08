@@ -1,0 +1,11 @@
+diff --git a/agent/codex_service_tiers.py b/agent/codex_service_tiers.py
+index ea536a063e569925dd550751151c9eb0d8853774..6343d2eb09eddd204959d6d6748cae3964a91f57 100644
+--- a/agent/codex_service_tiers.py
++++ b/agent/codex_service_tiers.py
+@@ -409 +408,0 @@ def apply_daybreak(agent: Any, overrides: dict[str, Any]) -> None:
+-<<<<<<< ours
+@@ -430,2 +428,0 @@ def extended_context_window(model: Any, *, provider: Any = None, base_url: Any =
+-def ultrafast_offered(model: Any, *, provider: Any = None, base_url: Any = None, access_token: Any = None) -> bool:
+-=======
+@@ -434 +430,0 @@ def ultrafast_offered(model: Any, *, provider: Any = None, base_url: Any = None,
+->>>>>>> theirs

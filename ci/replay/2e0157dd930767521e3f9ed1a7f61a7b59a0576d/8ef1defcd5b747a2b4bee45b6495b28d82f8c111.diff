@@ -1,0 +1,195 @@
+diff --git a/apps/desktop/src/app/capabilities/plugins/plugin-uninstall.ts b/apps/desktop/src/app/capabilities/plugins/plugin-uninstall.ts
+index 8a99eb620b7263621ba89b54d84f674cbfa3d97f..c09d3b8d601db2ca563592cfb4f902063dc61835 100644
+--- a/apps/desktop/src/app/capabilities/plugins/plugin-uninstall.ts
++++ b/apps/desktop/src/app/capabilities/plugins/plugin-uninstall.ts
+@@ -18,0 +19 @@ import { notify, notifyError } from '@/store/notifications'
++import { scanPluginFleet } from '@/store/plugin-fleet-updates'
+@@ -46,0 +48,3 @@ export async function rescanAll(requestGateway: GatewayRequest, scope: null | st
++
++  // The fleet-wide update view reads the same installs.
++  void scanPluginFleet({ force: true })
+diff --git a/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx b/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
+index c20dd238a3d2dca5926e925eaa4a7a6a37dd739d..2eb3bdebced182e85102ec8f3dae8a826f3989a3 100644
+--- a/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
++++ b/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
+@@ -73 +72,0 @@ import { CatalogSwitch } from '../catalog/catalog-switch'
+-<<<<<<< ours
+@@ -74,0 +74 @@ import { useDesktopPluginToggle } from './desktop-toggle'
++import { FleetUpdateAllButton, FleetUpdateHost } from './fleet-update-dialog'
+@@ -86,7 +85,0 @@ import { checkPluginUpdates, PluginUpdateAllActions, updateAllPlugins } from './
+-=======
+-import { FleetUpdateAllButton, FleetUpdateHost } from './fleet-update-dialog'
+-import { PluginFolderAccess } from './plugin-folder-access'
+-import { mergePluginPackages, type PackageKind, type PluginPackage } from './plugin-packages'
+-import { PluginPageAccess } from './plugin-page-access'
+-import { runPluginUpdate, updateTargetLabel } from './plugin-update'
+-import { PluginUpdateAllActions } from './plugin-update-all'
+@@ -94 +86,0 @@ import { UpdateButton } from './plugin-update-button'
+->>>>>>> theirs
+@@ -149,12 +140,0 @@ async function revealPluginsDir() {
+-<<<<<<< ours
+-=======
+-/** Copy any changed unified desktop halves into the app root FIRST, then
+- *  rescan the root — a concurrent scan would read the pre-copy state. */
+-async function rescanAll(requestGateway: GatewayRequest, scope: null | string) {
+-  await window.hermesDesktop?.reconcileDesktopPlugins?.().catch(() => undefined)
+-  await discoverRuntimePlugins()
+-  await loadAgentPlugins(requestGateway, scope)
+-  void scanPluginFleet({ force: true })
+-}
+-
+->>>>>>> theirs
+@@ -928,7 +907,0 @@ export const PluginsTab = memo(function PluginsTab({
+-<<<<<<< ours
+-  // An agent's Plugins page splits the app's desktop plugins into their own
+-  // "Runs in the app" section (agent-catalog-sections.ts): they are app-wide,
+-  // user-toggleable, and never agent-owned copies. This is the same inventory
+-  // the classic page lists — a unified package's desktop half joins its agent
+-  // package, and a standalone desktop plugin keeps its own row.
+-=======
+@@ -940 +913,5 @@ export const PluginsTab = memo(function PluginsTab({
+->>>>>>> theirs
++  // An agent's Plugins page splits the app's desktop plugins into their own
++  // "Runs in the app" section (agent-catalog-sections.ts): they are app-wide,
++  // user-toggleable, and never agent-owned copies. This is the same inventory
++  // the classic page lists — a unified package's desktop half joins its agent
++  // package, and a standalone desktop plugin keeps its own row.
+@@ -1326,5 +1303,8 @@ export const PluginsTab = memo(function PluginsTab({
+-      <PluginActions
+-        checkForUpdates={installedOnly}
+-        install={!installedOnly || settingsOwnerElsewhere(owner)}
+-        profile={profile}
+-      />
++      <>
++        <FleetUpdateAllButton />
++        <PluginActions
++          checkForUpdates={installedOnly}
++          install={!installedOnly || settingsOwnerElsewhere(owner)}
++          profile={profile}
++        />
++      </>
+@@ -1384,28 +1363,0 @@ export const PluginsTab = memo(function PluginsTab({
+-<<<<<<< ours
+-    <CatalogBrowser
+-      agentLayout={agentLayout}
+-      drilldownActive={drilldownActive}
+-      // Installing is the Capabilities page's, which reaches only the open machine's agents: an agent
+-      // on another machine keeps its one way in here.
+-      headerActions={headerActions}
+-      installedEntries={installedEntries}
+-      installedFailed={status === 'error'}
+-      // An agent's own Plugins page is its installed plugins and nothing else, like a phone's list
+-      // of installed apps: switch one, or uninstall it. Installing is the Capabilities page's.
+-      installedOnly={installedOnly}
+-      installedPending={status !== 'ready' || !ownsList}
+-      isInstalled={isInstalled}
+-      kind="plugins"
+-      matchInstalled={matchInstalled}
+-      notice={notice}
+-      onDrilldownChange={onDrilldownChange}
+-      // A plugin row's `source` IS its catalog tier (catalog-data.ts::catalogEntry);
+-      // CatalogEntry has no `tier` field, so don't "fix" this to entry.tier.
+-      onInstall={handleInstall}
+-      onQueryChange={onQueryChange}
+-      query={query}
+-      renderInstalledAction={renderInstalledAction}
+-      renderInstalledDetail={renderInstalledDetail}
+-      selectedEntryId={selectedEntryId}
+-    />
+-=======
+@@ -1414,6 +1366,5 @@ export const PluginsTab = memo(function PluginsTab({
+-        headerActions={
+-          <>
+-            <FleetUpdateAllButton />
+-            <PluginActions profile={profile} />
+-          </>
+-        }
++        agentLayout={agentLayout}
++        drilldownActive={drilldownActive}
++        // Installing is the Capabilities page's, which reaches only the open machine's agents: an agent
++        // on another machine keeps its one way in here.
++        headerActions={headerActions}
+@@ -1421 +1372,5 @@ export const PluginsTab = memo(function PluginsTab({
+-        installedPending={status !== 'ready'}
++        installedFailed={status === 'error'}
++        // An agent's own Plugins page is its installed plugins and nothing else, like a phone's list
++        // of installed apps: switch one, or uninstall it. Installing is the Capabilities page's.
++        installedOnly={installedOnly}
++        installedPending={status !== 'ready' || !ownsList}
+@@ -1425,0 +1381 @@ export const PluginsTab = memo(function PluginsTab({
++        onDrilldownChange={onDrilldownChange}
+@@ -1428 +1384 @@ export const PluginsTab = memo(function PluginsTab({
+-        onInstall={entry => openCatalogPluginInstall(entry, scope, { tier: entry.source })}
++        onInstall={handleInstall}
+@@ -1431,51 +1387,2 @@ export const PluginsTab = memo(function PluginsTab({
+-        renderInstalledAction={entry => {
+-          const pkg = packageById.get(entry.id)
+-
+-          return pkg ? packageSwitch(pkg) : null
+-        }}
+-        renderInstalledDetail={entry => {
+-          const pkg = packageById.get(entry.id)
+-
+-          if (!pkg) {
+-            return null
+-          }
+-
+-          return (
+-            <PackageRow
+-              busy={pkg.agent ? agentBusy(pkg.agent) : false}
+-              key={pkg.key}
+-              onAgentRemove={handleAgentRemove}
+-              onAgentToggle={(row, enable) => {
+-                if (!row.key) {
+-                  return
+-                }
+-
+-                void toggleAgentPlugin(requestGateway, row.key, enable, p.toggleFailed(row.name), scope).then(ok => {
+-                  // Turning a unified package on turns its desktop half on too
+-                  // (unless the user switched that half off on purpose). Off
+-                  // stays per half: the desktop half is app-wide, and another
+-                  // profile may still run the agent half.
+-                  const half = pkg.desktop?.packageName
+-
+-                  if (ok && enable && half) {
+-                    void enablePackageDesktopHalf(half, { keepUserChoice: true })
+-                  }
+-                })
+-              }}
+-              onAgentUpdate={row => {
+-                void runPluginUpdate(requestGateway, row, scope, p).then(outcome => {
+-                  if (outcome.kind === 'applied') {
+-                    void rescanAll(requestGateway, scope)
+-                  }
+-                })
+-              }}
+-              onDesktopRemove={handleDesktopRemove}
+-              pkg={pkg}
+-              profile={profile}
+-              request={requestGateway}
+-              scope={scope}
+-              scopeLabel={label}
+-              scopeSelector={scopeSelector}
+-            />
+-          )
+-        }}
++        renderInstalledAction={renderInstalledAction}
++        renderInstalledDetail={renderInstalledDetail}
+@@ -1492 +1398,0 @@ export const PluginsTab = memo(function PluginsTab({
+->>>>>>> theirs
+diff --git a/apps/desktop/src/store/agent-plugins.ts b/apps/desktop/src/store/agent-plugins.ts
+index ffcbcac86a883450c5f08bdc9e599894bac74b25..52c61c2220fb3ec662a4f378a45c2fdfc7889b18 100644
+--- a/apps/desktop/src/store/agent-plugins.ts
++++ b/apps/desktop/src/store/agent-plugins.ts
+@@ -772,5 +771,0 @@ export async function updateAgentPlugin(
+-<<<<<<< ours
+-    if (generation === loadGeneration && $agentPluginsOwnerKey.get() === request.ownerKey) {
+-      await loadAgentPlugins(request, profile)
+-    }
+-=======
+@@ -781,2 +776,3 @@ export async function updateAgentPlugin(
+-    await loadAgentPlugins(request, profile)
+->>>>>>> theirs
++    if (generation === loadGeneration && $agentPluginsOwnerKey.get() === request.ownerKey) {
++      await loadAgentPlugins(request, profile)
++    }

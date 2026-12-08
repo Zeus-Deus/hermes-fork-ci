@@ -1,0 +1,76 @@
+diff --git a/apps/desktop/src/app/chat/sidebar/session-activity.tsx b/apps/desktop/src/app/chat/sidebar/session-activity.tsx
+index 55b5c24dfebacd1d8beb1d2ca91033bf2ccc66d2..612d7b187bc571fcff8c12166a0138ce19804fe7 100644
+--- a/apps/desktop/src/app/chat/sidebar/session-activity.tsx
++++ b/apps/desktop/src/app/chat/sidebar/session-activity.tsx
+@@ -37,2 +37,2 @@ function SessionActivityIcon({ sessionId }: { sessionId: string }) {
+-  // The arc already reports that the session is live. This steady glyph says
+-  // why: it is waiting, not working. Never a second spinner.
++  // The row's status already reports that the session is live. This steady
++  // glyph says why: it is waiting, not working. Never a second spinner.
+diff --git a/apps/desktop/src/app/chat/sidebar/session-monitoring.test.tsx b/apps/desktop/src/app/chat/sidebar/session-monitoring.test.tsx
+index 014ea934fef1c86878e3067595862cb6441b1601..7fab019662068547fcb8d87cc419c8c3f48d9b2e 100644
+--- a/apps/desktop/src/app/chat/sidebar/session-monitoring.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/session-monitoring.test.tsx
+@@ -43 +43 @@ afterEach(() => {
+-it('reserves monitoring for background-only work and returns to working for delegated or parent follow-up', () => {
++it('reserves monitoring for background-only work and yields to delegated work or a parent follow-up', () => {
+@@ -71 +71 @@ it('reserves monitoring for background-only work and returns to working for dele
+-  expect(status()).toBe('working')
++  expect(status()).toBe('delegating')
+diff --git a/apps/desktop/src/app/chat/sidebar/session-row.test.tsx b/apps/desktop/src/app/chat/sidebar/session-row.test.tsx
+index 79aadc355492ae6d23102e28483df51ebc8a4198..5a9968369a2144c72f92e6d5cf568cab26d73baa 100644
+--- a/apps/desktop/src/app/chat/sidebar/session-row.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/session-row.test.tsx
+@@ -180,4 +179,0 @@ const renderRow = (session: SessionInfo, extra?: { card?: boolean }) =>
+-<<<<<<< ours
+-// HADESK-284 removes the `.arc-border.arc-row` border sweep from sidebar rows everywhere.
+-describe('SidebarSessionRow running indicator', () => {
+-=======
+@@ -260,6 +256,2 @@ describe('session row activity integration', () => {
+-// The row no longer takes its running state as a prop, so this drives the real
+-// store the way the app does. $workingSessionIds is the actual computed here
+-// (the mock above only overrides its siblings), which is what makes this cover
+-// the wiring rather than the predicate — the arc has gone missing before.
+-describe('SidebarSessionRow running arc', () => {
+->>>>>>> theirs
++// HADESK-284 removes the `.arc-border.arc-row` border sweep from sidebar rows everywhere.
++describe('SidebarSessionRow running indicator', () => {
+diff --git a/apps/desktop/src/store/composer-status.ts b/apps/desktop/src/store/composer-status.ts
+index aa61c2a12a48ad7375bf0ce994a41acc16543626..6ad8c51a6106d22d3c0cb958c2841779c9ce1acf 100644
+--- a/apps/desktop/src/store/composer-status.ts
++++ b/apps/desktop/src/store/composer-status.ts
+@@ -88 +87,0 @@ const backgroundWrittenAt = new WeakMap<readonly ComposerStatusItem[], number>()
+-<<<<<<< ours
+@@ -195 +194 @@ $sessionStates.listen((states, previous) => {
+-=======
++
+@@ -200 +198,0 @@ export const isAwaitedBackgroundWork = (item: ComposerStatusItem): boolean =>
+->>>>>>> theirs
+@@ -359 +356,0 @@ const goalToItem = (goal: { detail?: string; status: GoalStatus; title: string }
+-<<<<<<< ours
+@@ -361,2 +357,0 @@ export const sameStatusItem = (a: ComposerStatusItem, b: ComposerStatusItem) =>
+-=======
+-const sameStatusItem = (a: ComposerStatusItem, b: ComposerStatusItem) =>
+@@ -364 +358,0 @@ const sameStatusItem = (a: ComposerStatusItem, b: ComposerStatusItem) =>
+->>>>>>> theirs
+diff --git a/apps/desktop/src/store/session-dot-state.ts b/apps/desktop/src/store/session-dot-state.ts
+index 4d3d2b1cb9f975c906a76c7a609c7ba9cba17421..0aba95e4bf048358865773b8072ddef63c4ebf24 100644
+--- a/apps/desktop/src/store/session-dot-state.ts
++++ b/apps/desktop/src/store/session-dot-state.ts
+@@ -232 +231,0 @@ export const $sessionDotStateById = computed(
+-<<<<<<< ours
+@@ -237,8 +235,0 @@ export const $sessionDotStateById = computed(
+-=======
+-    // Async delegation: the parent turn has ended but its subagents are still
+-    // running, so the session's work continues in child sessions. Delegated
+-    // agents are real work, not a process the session merely waits on, so they
+-    // keep the working treatment and `background` stays for processes alone.
+-    claim(delegating, 'working')
+-    // A queue paused behind a turn lost in a restart waits on the user's Discard, and a turn that
+->>>>>>> theirs
+diff --git a/apps/desktop/src/store/sidebar-activity.test.ts b/apps/desktop/src/store/sidebar-activity.test.ts
+index 453906c336b7a411d52d9b4d05246f91300eaefa..53b1b87e068172e42f6a0704bfb439da95dcabd9 100644
+--- a/apps/desktop/src/store/sidebar-activity.test.ts
++++ b/apps/desktop/src/store/sidebar-activity.test.ts
+@@ -0,0 +1 @@
++// @vitest-environment jsdom

@@ -1,0 +1,36 @@
+diff --git a/hermes_cli/doctor.py b/hermes_cli/doctor.py
+index 264f9ba9951c506649fab2bb035411a8384bd19c..b78facb3c1c5204f48cd61aac1e849ba96eb1cf8 100644
+--- a/hermes_cli/doctor.py
++++ b/hermes_cli/doctor.py
+@@ -32 +31,0 @@ from hermes_cli.doctor_config import (
+-<<<<<<< ours
+@@ -34 +32,0 @@ from hermes_cli.doctor_config import (
+-=======
+@@ -36 +33,0 @@ from hermes_cli.doctor_config import (
+->>>>>>> theirs
+@@ -126,3 +122,0 @@ DOCTOR_CHECKS = (
+-<<<<<<< ours
+-    ('Auth Providers', _check_auth_providers), ('Dashboard Sign-in', _check_dashboard_sign_in),
+-=======
+@@ -130 +124 @@ DOCTOR_CHECKS = (
+->>>>>>> theirs
++    ('Dashboard Sign-in', _check_dashboard_sign_in),
+diff --git a/hermes_cli/inventory.py b/hermes_cli/inventory.py
+index ec3afa01e9b8f2ee57a69772715dc86512b267d5..73c73ccdecb7c3dbc3a8aa2799fdc748c1395ac9 100644
+--- a/hermes_cli/inventory.py
++++ b/hermes_cli/inventory.py
+@@ -530 +529,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-<<<<<<< ours
+@@ -532,2 +531,4 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-    model's explicit declaration (config ``reasoning_efforts`` or the managed catalog), present only then."""
+-    from agent.codex_service_tiers import daybreak_offered, extended_context_window, ultrafast_offered
++    model's explicit declaration (config ``reasoning_efforts`` or the managed catalog), present only then.
++    ``relay_daybreak`` marks Daybreak on an opted-in relay's rows: only the chat model menu sets it, so
++    settings editors never offer it there."""
++    from agent.codex_service_tiers import daybreak_models, extended_context_window, ultrafast_offered
+@@ -535,5 +535,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-=======
+-    is deliberately NOT forwarded — it under-reports levels that work. ``relay_daybreak`` marks Daybreak on
+-    an opted-in relay's rows: only the chat model menu sets it, so settings editors never offer it there."""
+-    from agent.codex_service_tiers import daybreak_models, ultrafast_offered
+->>>>>>> theirs

@@ -1,0 +1,146 @@
+diff --git a/apps/desktop/src/app/settings/appearance-settings.tsx b/apps/desktop/src/app/settings/appearance-settings.tsx
+index 9ad10fd2d0c62e6a87238b549c543f8ca8c0a7ce..5575b42ec1d96457c0cd26e95925ae1368a6dbc8 100644
+--- a/apps/desktop/src/app/settings/appearance-settings.tsx
++++ b/apps/desktop/src/app/settings/appearance-settings.tsx
+@@ -497,5 +496,0 @@ function AppearanceThemeSettings({
+-  const themeScopeOptions = [
+-    { id: 'per-profile', icon: Users, label: a.themeScopePerProfile },
+-    { id: 'shared', icon: Globe, label: a.themeScopeShared }
+-  ] as const satisfies readonly { id: ThemeScope; icon: typeof Users; label: string }[]
+-
+@@ -577 +571,0 @@ function AppearanceThemeSettings({
+-<<<<<<< ours
+@@ -615 +609 @@ function AppearanceThemeSettings({
+-              {a.themeProfileNote(activeProfileName)}
++              {sharedTheme ? a.themeSharedNote : a.themeProfileNote(activeProfileName)}
+@@ -617,20 +610,0 @@ function AppearanceThemeSettings({
+-=======
+-                          )
+-                        })}
+-                      </div>
+-                    )}
+-                    <MarketplaceThemeResults installs={installs} onInstalled={name => setTheme(name)} query={query} />
+-                  </div>
+-                  {showProfileNote && (
+-                    <p className="mt-3 text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
+-                      {sharedTheme ? a.themeSharedNote : a.themeProfileNote(activeProfileName)}
+-                    </p>
+-                  )}
+-                </>
+-              }
+-              description={a.themeDesc}
+-              id={settingElementId(ids.theme)}
+-              title={a.themeTitle}
+-              wide
+-            />
+->>>>>>> theirs
+@@ -648 +622,35 @@ function AppearanceThemeSettings({
+-<<<<<<< ours
++/** Per-profile or shared theme. Offered only when there is more than one profile to tell apart. */
++function ThemeScopeRow() {
++  const { t } = useI18n()
++  const a = t.settings.appearance
++  const themeScope = useStore($themeScope)
++  const profiles = useStore($profiles)
++
++  const options = [
++    { id: 'per-profile', icon: Users, label: a.themeScopePerProfile },
++    { id: 'shared', icon: Globe, label: a.themeScopeShared }
++  ] as const satisfies readonly { id: ThemeScope; icon: typeof Users; label: string }[]
++
++  if (profiles.length <= 1) {
++    return null
++  }
++
++  return (
++    <ListRow
++      action={
++        <SegmentedControl
++          onChange={id => {
++            triggerHaptic('selection')
++            setThemeScope(id)
++          }}
++          options={options}
++          value={themeScope}
++        />
++      }
++      description={themeScope === 'shared' ? a.themeScopeSharedDesc : a.themeScopePerProfileDesc}
++      id={settingElementId(ids.themeScope)}
++      title={a.themeScopeTitle}
++    />
++  )
++}
++
+@@ -651,37 +658,0 @@ type RowCopy = AppearanceAdvancedCopy[keyof Omit<AppearanceAdvancedCopy, 'groups
+-=======
+-          {show('theme') && showProfileNote && (
+-            <ListRow
+-              action={
+-                <SegmentedControl
+-                  onChange={id => {
+-                    triggerHaptic('selection')
+-                    setThemeScope(id)
+-                  }}
+-                  options={themeScopeOptions}
+-                  value={themeScope}
+-                />
+-              }
+-              description={sharedTheme ? a.themeScopeSharedDesc : a.themeScopePerProfileDesc}
+-              id={settingElementId(ids.themeScope)}
+-              title={a.themeScopeTitle}
+-            />
+-          )}
+-
+-          {show('typography') && (
+-            <>
+-              <ListRow
+-                action={
+-                  <SegmentedControl
+-                    onChange={id => {
+-                      triggerHaptic('selection')
+-                      setZoomPercent(Number(id))
+-                    }}
+-                    options={uiScaleOptions}
+-                    value={matchedScalePreset ?? ('' as UiScalePreset)}
+-                  />
+-                }
+-                description={a.uiScaleDesc(zoomPercent)}
+-                id={settingElementId(ids.uiScale)}
+-                title={a.uiScaleTitle}
+-              />
+->>>>>>> theirs
+@@ -1534,0 +1506 @@ function AppearanceSettingsDetail({ search, subpage }: AppearanceSettingsDetailP
++      {show('theme') && <ThemeScopeRow />}
+diff --git a/apps/desktop/src/app/settings/settings-manifest.ts b/apps/desktop/src/app/settings/settings-manifest.ts
+index beb92b02c5c3366463d23d9ed8c25e25bd191363..ebbab230d722df721cbfeed84b8dc105bc971afb 100644
+--- a/apps/desktop/src/app/settings/settings-manifest.ts
++++ b/apps/desktop/src/app/settings/settings-manifest.ts
+@@ -149 +149,11 @@ export const SETTINGS_MANIFEST = {
+-<<<<<<< ours
++    // The scope row only mounts with more than one profile; a hit that scrolls
++    // to nothing is worse than no hit.
++    themeScope: {
++      subpage: 'theme',
++      keywords: ['theme', 'scope', 'profile', 'shared', 'sync', 'gateway'],
++      available: () => $profiles.get().length > 1,
++      copy: t => ({
++        label: t.settings.appearance.themeScopeTitle,
++        description: t.settings.appearance.themeScopePerProfileDesc
++      })
++    },
+@@ -174,15 +183,0 @@ export const SETTINGS_MANIFEST = {
+-=======
+-    // The scope row only mounts with more than one profile; a hit that scrolls
+-    // to nothing is worse than no hit.
+-    themeScope: {
+-      subpage: 'theme',
+-      keywords: ['theme', 'scope', 'profile', 'shared', 'sync', 'gateway'],
+-      available: () => $profiles.get().length > 1,
+-      copy: t => ({
+-        label: t.settings.appearance.themeScopeTitle,
+-        description: t.settings.appearance.themeScopePerProfileDesc
+-      })
+-    },
+-    uiScale: appearanceSetting('typography', ['zoom', 'size'], 'uiScale'),
+-    chatTextScale: appearanceSetting('typography', ['chat', 'text', 'font', 'size', 'scale', 'zoom'], 'chatTextScale'),
+->>>>>>> theirs

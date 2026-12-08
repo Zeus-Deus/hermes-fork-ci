@@ -1,0 +1,678 @@
+diff --git a/apps/desktop/src/api/sessions-owner-source.test.ts b/apps/desktop/src/api/sessions-owner-source.test.ts
+deleted file mode 100644
+index e35a02c2f29e68f123ab15978919a7ecdfcc50d0..0000000000000000000000000000000000000000
+--- a/apps/desktop/src/api/sessions-owner-source.test.ts
++++ /dev/null
+@@ -1,147 +0,0 @@
+-import { beforeEach, describe, expect, it, vi } from 'vitest'
+-
+-// A session page belongs to the source that SERVED it. The stamping helper used
+-// to read the ambient request connection when the response landed, so a source
+-// switch that finished while a page was in flight re-tagged the outgoing
+-// source's rows with the incoming one: the sidebar rendered this machine's
+-// chats under the other gateway's profile group, and a later resume followed
+-// that wrong owner. These tests pin the stamp to the request-time scope.
+-
+-vi.mock('./client', () => ({
+-  ambientOwnerConnectionId: vi.fn(() => null),
+-  capabilityScoped: vi.fn(() => ({})),
+-  connectionScoped: vi.fn(() => ({})),
+-  getApiRequestConnection: vi.fn(() => null),
+-  getApiRequestProfile: vi.fn(() => null),
+-  hermesApi: vi.fn(),
+-  profileScoped: vi.fn(() => ({})),
+-  sessionReadOwnerPin: vi.fn(() => ({}))
+-}))
+-
+-vi.mock('@/lib/gateway-rpc', () => ({ isMissingRestEndpoint: () => false }))
+-vi.mock('@/lib/legacy-session-owner-backfill', () => ({ maybeBackfillLegacySessionOwners: vi.fn() }))
+-vi.mock('@/store/transcript-tail', () => ({ pageHonorsLatestOrder: () => true, recordTranscriptTail: vi.fn() }))
+-
+-const client = await import('./client')
+-const backfill = await import('@/lib/legacy-session-owner-backfill')
+-
+-const { listAllProfileSessions, listSidebarSessions, listSessions } = await import('./sessions')
+-
+-const hermesApi = vi.mocked(client.hermesApi)
+-const requestConnection = vi.mocked(client.getApiRequestConnection)
+-
+-function deferred<T>() {
+-  let resolve!: (value: T) => void
+-
+-  const promise = new Promise<T>(settle => {
+-    resolve = settle
+-  })
+-
+-  return { promise, resolve }
+-}
+-
+-function row(id: string): Record<string, unknown> {
+-  return { id, title: id, profile: 'default', last_active: 1, message_count: 1, source: 'desktop' }
+-}
+-
+-beforeEach(() => {
+-  vi.clearAllMocks()
+-  requestConnection.mockReturnValue(null)
+-})
+-
+-describe('session pages keep the source that served them', () => {
+-  it('leaves a local page unowned when the window moves to another source mid-flight', async () => {
+-    const page = deferred<Record<string, unknown>>()
+-
+-    hermesApi.mockReturnValue(page.promise as never)
+-
+-    const inflight = listSessions(10)
+-
+-    // The pick lands while the page is still on the wire.
+-    requestConnection.mockReturnValue('nailde')
+-    page.resolve({ sessions: [row('local-1')], total: 1 })
+-
+-    const result = await inflight
+-
+-    expect(result.sessions[0]?.connection_id).toBeUndefined()
+-    // The durable owner backfill aims at the store that served the page too.
+-    expect(backfill.maybeBackfillLegacySessionOwners).toHaveBeenCalledWith(null)
+-  })
+-
+-  it('keeps a remote page owned by that source after the window returns to the local pool', async () => {
+-    const page = deferred<Record<string, unknown>>()
+-
+-    hermesApi.mockReturnValue(page.promise as never)
+-    requestConnection.mockReturnValue('nailde')
+-
+-    const inflight = listSessions(10)
+-
+-    requestConnection.mockReturnValue(null)
+-    page.resolve({ sessions: [row('remote-1')], total: 1 })
+-
+-    const result = await inflight
+-
+-    expect(result.sessions[0]?.connection_id).toBe('nailde')
+-    expect(backfill.maybeBackfillLegacySessionOwners).toHaveBeenCalledWith('nailde')
+-  })
+-
+-  it('never overrides an owner the serving backend already stamped', async () => {
+-    const page = deferred<Record<string, unknown>>()
+-
+-    hermesApi.mockReturnValue(page.promise as never)
+-
+-    const inflight = listSessions(10)
+-
+-    requestConnection.mockReturnValue('nailde')
+-    page.resolve({ sessions: [{ ...row('tagged'), connection_id: 'homelab' }], total: 1 })
+-
+-    const result = await inflight
+-
+-    expect(result.sessions[0]?.connection_id).toBe('homelab')
+-  })
+-
+-  it('keeps the serving source on the unified all-profiles page', async () => {
+-    const page = deferred<Record<string, unknown>>()
+-
+-    hermesApi.mockReturnValue(page.promise as never)
+-    requestConnection.mockReturnValue('nailde')
+-
+-    const inflight = listAllProfileSessions(10)
+-
+-    requestConnection.mockReturnValue(null)
+-    page.resolve({ sessions: [row('remote-2')], total: 1 })
+-
+-    const result = await inflight
+-
+-    expect(result.sessions[0]?.connection_id).toBe('nailde')
+-  })
+-
+-  it('stamps every batched sidebar slice with the source that served the batch', async () => {
+-    const page = deferred<Record<string, unknown>>()
+-
+-    hermesApi.mockReturnValue(page.promise as never)
+-    requestConnection.mockReturnValue('nailde')
+-
+-    const inflight = listSidebarSessions({
+-      cronLimit: 5,
+-      messagingExclude: [],
+-      messagingLimit: 5,
+-      recentsExclude: [],
+-      recentsLimit: 10,
+-      recentsProfile: 'default'
+-    })
+-
+-    requestConnection.mockReturnValue(null)
+-    page.resolve({
+-      cron: { sessions: [row('cron-1')] },
+-      messaging: { sessions: [row('msg-1')] },
+-      recents: { sessions: [row('remote-3')] }
+-    })
+-
+-    const result = await inflight
+-
+-    expect(result.recents.sessions[0]?.connection_id).toBe('nailde')
+-    expect(result.cron.sessions[0]?.connection_id).toBe('nailde')
+-    expect(result.messaging.sessions[0]?.connection_id).toBe('nailde')
+-  })
+-})
+diff --git a/apps/desktop/src/api/sessions.ts b/apps/desktop/src/api/sessions.ts
+index 4c9a5cf45a982fe4f1a7263cc9fa491d9765746c..fe62dd2fbbe72dd89db27027295e6a1d232fa716 100644
+--- a/apps/desktop/src/api/sessions.ts
++++ b/apps/desktop/src/api/sessions.ts
+@@ -89 +88,0 @@ function sessionScopeQuery(scope?: ProfileScope): string {
+-<<<<<<< ours
+@@ -98,15 +96,0 @@ function captureListOwner(): null | string {
+-=======
+- * The active registered gateway owns every row it returns, but its HTTP APIs
+- * correctly know nothing about this Desktop-local registry id. Preserve an
+- * explicit owner from a multi-source response; otherwise stamp the connection
+- * that SERVED the page so a later resume cannot fall back to a same-named local
+- * profile. Delegates to the canonical row-stamp helper so this stays the ONE
+- * write shape for connection_id on backend-returned rows.
+- *
+- * `servingConnection` is the scope captured BEFORE the request, never read
+- * here: a source switch that lands while the page is in flight otherwise
+- * stamps the outgoing source's rows with the incoming one, and those rows then
+- * render — and resume — under a source that has never seen them.
+- */
+-function stampActiveConnectionOwner(sessions: SessionInfo[], servingConnection: null | string): SessionInfo[] {
+->>>>>>> theirs
+@@ -117 +101 @@ function stampActiveConnectionOwner(sessions: SessionInfo[], servingConnection:
+-  maybeBackfillLegacySessionOwners(servingConnection)
++  maybeBackfillLegacySessionOwners()
+@@ -119 +102,0 @@ function stampActiveConnectionOwner(sessions: SessionInfo[], servingConnection:
+-<<<<<<< ours
+@@ -121,3 +103,0 @@ function stampActiveConnectionOwner(sessions: SessionInfo[], servingConnection:
+-=======
+-  return stampRowsWithOwningConnection(sessions, servingConnection)
+->>>>>>> theirs
+@@ -170 +149,0 @@ export async function listSessions(
+-<<<<<<< ours
+@@ -172,5 +150,0 @@ export async function listSessions(
+-=======
+-  // The scope this page is requested in; the response belongs to it even if the
+-  // window moves on before it lands.
+-  const servingConnection = getApiRequestConnection()
+->>>>>>> theirs
+@@ -188 +161,0 @@ export async function listSessions(
+-<<<<<<< ours
+@@ -190,3 +162,0 @@ export async function listSessions(
+-=======
+-    sessions: pageWindow(stampActiveConnectionOwner(result.sessions, servingConnection), limit),
+->>>>>>> theirs
+@@ -226,4 +195,0 @@ export async function listAllProfileSessions(
+-  // Captured with the request, like every other page: the rows belong to the
+-  // source that served them, not to whichever source is in front when they land.
+-  const servingConnection = getApiRequestConnection()
+-
+@@ -240 +205,0 @@ export async function listAllProfileSessions(
+-<<<<<<< ours
+@@ -242,3 +206,0 @@ export async function listAllProfileSessions(
+-=======
+-    sessions: pageWindow(stampActiveConnectionOwner(result.sessions, servingConnection), limit),
+->>>>>>> theirs
+@@ -425,3 +386,0 @@ export async function listSidebarSessions(req: SidebarSessionsRequest): Promise<
+-  // One request, three slices: all of them belong to the source that served it.
+-  const servingConnection = getApiRequestConnection()
+-
+@@ -456 +414,0 @@ export async function listSidebarSessions(req: SidebarSessionsRequest): Promise<
+-<<<<<<< ours
+@@ -469,14 +426,0 @@ export async function listSidebarSessions(req: SidebarSessionsRequest): Promise<
+-=======
+-      sessions: stampActiveConnectionOwner(result.recents?.sessions ?? [], servingConnection),
+-      ...(result.errors?.length ? { errors: result.errors } : {})
+-    },
+-    cron: {
+-      ...result.cron,
+-      sessions: stampActiveConnectionOwner(result.cron?.sessions ?? [], servingConnection),
+-      ...(result.errors?.length ? { errors: result.errors } : {})
+-    },
+-    messaging: {
+-      ...result.messaging,
+-      sessions: stampActiveConnectionOwner(result.messaging?.sessions ?? [], servingConnection),
+-      ...(result.errors?.length ? { errors: result.errors } : {})
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash-profile-ownership.test.tsx b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash-profile-ownership.test.tsx
+index cd2a65410c2444043e144adf101f642bc1cbf939..f4d35674dc82dc72c378fae697beb38b3052b2b7 100644
+--- a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash-profile-ownership.test.tsx
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash-profile-ownership.test.tsx
+@@ -7 +7,5 @@ import { $defaultProfileRoute } from '@/store/default-profile'
+-import { $newChatProfile, captureNewChatSource, pinNewChatProfile } from '@/store/profile'
++import {
++  $newChatProfile,
++  captureNewChatSource,
++  pinNewChatProfile
++} from '@/store/profile'
+@@ -48,9 +52 @@ it('keeps the newer profile failure retryable when an older slash activation fin
+-  await actRender(
+-    <Harness
+-      onReady={value => {
+-        handle = value
+-      }}
+-      refreshSessions={async () => undefined}
+-      requestGateway={vi.fn(async () => ({}) as never)}
+-    />
+-  )
++  await actRender(<Harness onReady={value => { handle = value }} refreshSessions={async () => undefined} requestGateway={vi.fn(async () => ({} as never))} />)
+@@ -79,9 +75 @@ it('does not rehome a newer generic draft when an older profile lookup resolves'
+-  await actRender(
+-    <Harness
+-      onReady={value => {
+-        handle = value
+-      }}
+-      refreshSessions={async () => undefined}
+-      requestGateway={vi.fn(async () => ({}) as never)}
+-    />
+-  )
++  await actRender(<Harness onReady={value => { handle = value }} refreshSessions={async () => undefined} requestGateway={vi.fn(async () => ({} as never))} />)
+@@ -101,9 +89 @@ it.each([true, false])('keeps the latest slash selection when lookups overlap (o
+-  await actRender(
+-    <Harness
+-      onReady={value => {
+-        handle = value
+-      }}
+-      refreshSessions={async () => undefined}
+-      requestGateway={vi.fn(async () => ({}) as never)}
+-    />
+-  )
++  await actRender(<Harness onReady={value => { handle = value }} refreshSessions={async () => undefined} requestGateway={vi.fn(async () => ({} as never))} />)
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
+index 528c46bd2400bd9bcefe4b55e0a519765524f239..89183e9b68271654017d2823430b976f66888fa1 100644
+--- a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
+@@ -1096 +1096,3 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+-              result.status === 'deferred' ? translateNow('shell.modelMenu.pickDeferred', value) : `reasoning: ${value}`
++              result.status === 'deferred'
++                ? translateNow('shell.modelMenu.pickDeferred', value)
++                : `reasoning: ${value}`
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+index a9b3ac39e9a0d19971054c65a0f696613c56b9a1..a45fb7d1ed614f75c3917de0cb8769a83434f11a 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+@@ -192 +191,0 @@ import {
+-<<<<<<< ours
+@@ -197,3 +195,0 @@ import {
+-=======
+-  resolveResumeRoute
+->>>>>>> theirs
+@@ -1271,2 +1267 @@ export function useSessionActions({
+-      const { resolvedConnectionId, restConnectionId, sessionOwner } = resolveResumeRoute(
+-        storedSessionId,
++      const { resolvedConnectionId, sessionOwner } = resolveResumeOwner(
+@@ -1278 +1273,3 @@ export function useSessionActions({
+-      const sessionRestScope = transcriptRestScope(ownerRoute, storedForProfile, restConnectionId)
++      rememberResolvedResumeOwner(storedSessionId, ownerRoute, storedForProfile, sessionOwner)
++
++      const sessionRestScope = transcriptRestScope(ownerRoute, storedForProfile, ambientConnectionId)
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/resume-owner.test.ts b/apps/desktop/src/app/session/hooks/use-session-actions/resume-owner.test.ts
+deleted file mode 100644
+index ef92b5b7f1835d296e7ff047d6ca8af612d53339..0000000000000000000000000000000000000000
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/resume-owner.test.ts
++++ /dev/null
+@@ -1,136 +0,0 @@
+-import { beforeEach, describe, expect, it, vi } from 'vitest'
+-
+-// An ownerless resume (no captured route, no `connection_id` on the row, no
+-// remembered hint) used to fall through to the BARE profile door. That door
+-// resolves the name against the primary route, and `default` is the primary
+-// profile of every source, so a resume that ran while a registry connection was
+-// in front re-homed the window onto this machine's local gateway: the pick that
+-// put it there was undone and the sidebar followed it back to the local
+-// profile's sessions. These tests pin the rule the other resume paths already
+-// follow — an ownerless row stays on the source the window is looking at.
+-
+-const deps = vi.hoisted(() => ({
+-  activeConnectionId: null as null | string,
+-  bareNameStaysLocal: true,
+-  ensureGatewayAgent: vi.fn(async () => undefined),
+-  ensureGatewayProfile: vi.fn(async () => undefined),
+-  openGatewayForAgent: vi.fn(async () => undefined),
+-  openGatewayForProfile: vi.fn(async () => undefined),
+-  showAllProfiles: false
+-}))
+-
+-vi.mock('@/store/gateway', () => ({
+-  activeGatewayConnectionId: () => deps.activeConnectionId,
+-  bareProfileNameStaysLocal: () => deps.bareNameStaysLocal,
+-  isActivePrimary: vi.fn(() => true),
+-  openGatewayForAgent: deps.openGatewayForAgent,
+-  openGatewayForProfile: deps.openGatewayForProfile
+-}))
+-
+-vi.mock('@/store/profile', () => ({
+-  $showAllProfiles: { get: () => deps.showAllProfiles },
+-  ensureGatewayAgent: deps.ensureGatewayAgent,
+-  ensureGatewayProfile: deps.ensureGatewayProfile,
+-  normalizeProfileKey: (value: null | string | undefined) => String(value ?? '').trim() || 'default'
+-}))
+-
+-vi.mock('@/store/session', () => ({ setSessionOwnerHint: vi.fn() }))
+-
+-const { openResumeGateway, resolveResumeRoute } = await import('./resume-owner')
+-const { setSessionOwnerHint } = await import('@/store/session')
+-
+-beforeEach(() => {
+-  deps.activeConnectionId = null
+-  deps.bareNameStaysLocal = true
+-  deps.showAllProfiles = false
+-  vi.clearAllMocks()
+-})
+-
+-describe('openResumeGateway keeps an ownerless resume on the visible source', () => {
+-  it('stays on the registry connection in front instead of the bare profile door', async () => {
+-    deps.activeConnectionId = 'nailde'
+-
+-    await openResumeGateway('', undefined, 'default')
+-
+-    expect(deps.ensureGatewayAgent).toHaveBeenCalledWith('nailde', 'default')
+-    expect(deps.ensureGatewayProfile).not.toHaveBeenCalled()
+-  })
+-
+-  it('keeps the row profile when the ownerless resume names another one', async () => {
+-    deps.activeConnectionId = 'nailde'
+-
+-    await openResumeGateway('', { connectionId: '', profile: 'orchestrator' }, undefined)
+-
+-    expect(deps.ensureGatewayAgent).toHaveBeenCalledWith('nailde', 'orchestrator')
+-    expect(deps.ensureGatewayProfile).not.toHaveBeenCalled()
+-  })
+-
+-  it('keeps the local profile door for This device under a local primary', async () => {
+-    deps.activeConnectionId = 'local'
+-
+-    await openResumeGateway('', undefined, 'default')
+-
+-    expect(deps.ensureGatewayProfile).toHaveBeenCalledWith('default')
+-    expect(deps.ensureGatewayAgent).not.toHaveBeenCalled()
+-  })
+-
+-  // Under a remote primary the bare door resolves a This-device profile
+-  // against that remote, which 404s it or, worse, serves a same-named profile
+-  // of its own.
+-  it('stays on This device under a remote primary', async () => {
+-    deps.activeConnectionId = 'local'
+-    deps.bareNameStaysLocal = false
+-
+-    await openResumeGateway('', undefined, 'private')
+-
+-    expect(deps.ensureGatewayAgent).toHaveBeenCalledWith('local', 'private')
+-    expect(deps.ensureGatewayProfile).not.toHaveBeenCalled()
+-  })
+-
+-  it('keeps the local profile door while no source is published', async () => {
+-    await openResumeGateway('', undefined, 'research')
+-
+-    expect(deps.ensureGatewayProfile).toHaveBeenCalledWith('research')
+-    expect(deps.ensureGatewayAgent).not.toHaveBeenCalled()
+-  })
+-
+-  it('still honours a resolved owner over the visible source', async () => {
+-    deps.activeConnectionId = 'nailde'
+-
+-    await openResumeGateway('homelab', undefined, 'default')
+-
+-    expect(deps.ensureGatewayAgent).toHaveBeenCalledWith('homelab', 'default')
+-    expect(deps.ensureGatewayProfile).not.toHaveBeenCalled()
+-  })
+-})
+-
+-// The dial, the transcript scope and every session RPC share one owner.
+-describe('resolveResumeRoute', () => {
+-  const row = { id: 'stored-1', profile: 'private' } as never
+-
+-  it('owns an ownerless row by the source in front and never persists that guess', () => {
+-    deps.activeConnectionId = 'local'
+-    deps.bareNameStaysLocal = false
+-
+-    expect(resolveResumeRoute('stored-1', undefined, row, '')).toEqual({
+-      resolvedConnectionId: 'local',
+-      restConnectionId: 'local',
+-      sessionOwner: { connectionId: 'local', profile: 'private' }
+-    })
+-    expect(setSessionOwnerHint).not.toHaveBeenCalled()
+-  })
+-
+-  it('still remembers an owner the ambient list source proved', () => {
+-    expect(resolveResumeRoute('stored-1', undefined, row, 'box').sessionOwner).toEqual({
+-      connectionId: 'box',
+-      profile: 'private'
+-    })
+-    expect(setSessionOwnerHint).toHaveBeenCalledWith('stored-1', { connectionId: 'box', profile: 'private' })
+-  })
+-
+-  it('keeps the bare profile owner under a local primary', () => {
+-    deps.activeConnectionId = 'local'
+-
+-    expect(resolveResumeRoute('stored-1', undefined, row, '').sessionOwner).toBe('private')
+-  })
+-})
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/resume-owner.ts b/apps/desktop/src/app/session/hooks/use-session-actions/resume-owner.ts
+index 08259143c23b95dda4147f78f89d01b830abb31d..085d56a552708fa5888c724f1607bc7ec996da22 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/resume-owner.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/resume-owner.ts
+@@ -1 +0,0 @@
+-<<<<<<< ours
+@@ -6,12 +4,0 @@ import { isActivePrimary, openGatewayForAgent, openGatewayForProfile } from '@/s
+-=======
+-import { LOCAL_CONNECTION_ID } from '@hermes/shared'
+-
+-import type { SessionInfo } from '@/hermes'
+-import {
+-  activeGatewayConnectionId,
+-  bareProfileNameStaysLocal,
+-  isActivePrimary,
+-  openGatewayForAgent,
+-  openGatewayForProfile
+-} from '@/store/gateway'
+->>>>>>> theirs
+@@ -51,30 +37,0 @@ export function ambientResumeConnectionId(): string {
+-/**
+- * The source an OWNERLESS row resumes on — no captured route, no
+- * `connection_id`, nothing remembered, and no ambient source captured before
+- * the metadata lookup. Read at dial time: the capture can predate a source
+- * switch that has since landed.
+- *
+- * Such a row cannot prove it belongs to this machine. The bare profile door
+- * resolves the name against the PRIMARY route, and every source exposes
+- * `default`, so reaching it while a registry connection is in front re-homes
+- * the window onto the primary: the pick that put it there is undone and the
+- * sidebar follows it back to that machine's sessions. The row resumes on the
+- * source the window is looking at instead — This device included once the
+- * app's primary is remote, where the bare door would hand a This-device
+- * profile to the remote. '' keeps the bare door: the local pool under a local
+- * primary, an unpublished source, and the All-profiles browse view, whose
+- * aggregate rows do not belong to whichever source is in front.
+- *
+- * The resume resolves this ONCE and uses the pair for the dial, the
+- * transcript scope and every session RPC, so they cannot disagree.
+- */
+-export function ownerlessResumeConnectionId(): string {
+-  if ($showAllProfiles.get()) {
+-    return ''
+-  }
+-
+-  const active = (activeGatewayConnectionId() ?? '').trim()
+-
+-  return active && (active !== LOCAL_CONNECTION_ID || !bareProfileNameStaysLocal()) ? active : ''
+-}
+-
+@@ -134,23 +90,0 @@ export function rememberResolvedResumeOwner(
+-/**
+- * The one owner a resume uses for the dial, the transcript scope and every
+- * session RPC: an ownerless row resumes on the source in front, never the
+- * bare profile door (ownerlessResumeConnectionId). That fallback is a routing
+- * choice for this resume, not evidence of the row's owner, so it is never
+- * persisted as a hint.
+- */
+-export function resolveResumeRoute(
+-  storedSessionId: string,
+-  ownerRoute: SessionProfileRoute | undefined,
+-  storedForProfile: SessionInfo | undefined,
+-  ambientConnectionId: string
+-): { resolvedConnectionId: string; restConnectionId: string; sessionOwner: SessionOwnerScope } {
+-  const restConnectionId = ambientConnectionId || ownerlessResumeConnectionId()
+-  const { resolvedConnectionId, sessionOwner } = resolveResumeOwner(ownerRoute, storedForProfile, restConnectionId)
+-
+-  if (restConnectionId === ambientConnectionId) {
+-    rememberResolvedResumeOwner(storedSessionId, ownerRoute, storedForProfile, sessionOwner)
+-  }
+-
+-  return { resolvedConnectionId, restConnectionId, sessionOwner }
+-}
+-
+@@ -179,9 +113 @@ export async function openResumeGateway(
+-    // Ownerless and no source in front that could own it (see
+-    // ownerlessResumeConnectionId, which the caller already consulted).
+-    const fallbackConnectionId = ownerlessResumeConnectionId()
+-
+-    if (fallbackConnectionId) {
+-      await ensureGatewayAgent(fallbackConnectionId, ownerRoute?.profile || sessionProfile || 'default')
+-    } else {
+-      await ensureGatewayProfile(sessionProfile)
+-    }
++    await ensureGatewayProfile(sessionProfile)
+diff --git a/apps/desktop/src/lib/legacy-session-owner-backfill.test.ts b/apps/desktop/src/lib/legacy-session-owner-backfill.test.ts
+index 5ba58330c7fb99f08bf85b646538d882e312ce4e..18db511e04d67cda55dff93bac23ae85d2958309 100644
+--- a/apps/desktop/src/lib/legacy-session-owner-backfill.test.ts
++++ b/apps/desktop/src/lib/legacy-session-owner-backfill.test.ts
+@@ -50,27 +49,0 @@ describe('maybeBackfillLegacySessionOwners (one-shot per scope)', () => {
+-describe('maybeBackfillLegacySessionOwners (serving scope)', () => {
+-  beforeEach(async () => {
+-    api.mockReset()
+-    api.mockResolvedValue({ ok: true, profile: 'default', stamped: 0 })
+-    const { resetLegacyOwnerBackfillAttempts } = await import('./legacy-session-owner-backfill')
+-    resetLegacyOwnerBackfillAttempts()
+-  })
+-
+-  // The ambient route is gw-b (mock above): a page the local pool served
+-  // before the switch must not post its backfill on gw-b's ambient route.
+-  it('skips a primary-pool page whose ambient route has moved since the request', async () => {
+-    const { maybeBackfillLegacySessionOwners } = await import('./legacy-session-owner-backfill')
+-    maybeBackfillLegacySessionOwners(null)
+-    await Promise.resolve()
+-
+-    expect(api).not.toHaveBeenCalled()
+-  })
+-
+-  it('aims a registered-source page at the source that served it', async () => {
+-    const { maybeBackfillLegacySessionOwners } = await import('./legacy-session-owner-backfill')
+-    maybeBackfillLegacySessionOwners('gw-b')
+-    await Promise.resolve()
+-
+-    expect(api).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 'gw-b' }))
+-  })
+-})
+-
+diff --git a/apps/desktop/src/lib/legacy-session-owner-backfill.ts b/apps/desktop/src/lib/legacy-session-owner-backfill.ts
+index a1fa685ad87c769cc66f678c7e65a421d241176f..c15bc31bd6c250b6aed697a066d375f96ca379dd 100644
+--- a/apps/desktop/src/lib/legacy-session-owner-backfill.ts
++++ b/apps/desktop/src/lib/legacy-session-owner-backfill.ts
+@@ -50,6 +50 @@ function scopeKey(connectionId: null | string, profile: null | string): string {
+-export function maybeBackfillLegacySessionOwners(
+-  servingConnectionId: null | string | undefined = getApiRequestConnection()
+-): void {
+-  // `servingConnectionId` is the scope the page was REQUESTED on, captured
+-  // before its await: a source switch that lands mid-flight must not aim the
+-  // durable write at the incoming source.
++export function maybeBackfillLegacySessionOwners(): void {
+@@ -61 +56 @@ export function maybeBackfillLegacySessionOwners(
+-    servingConnectionId
++    servingConnectionId: getApiRequestConnection()
+@@ -68,9 +62,0 @@ export function maybeBackfillLegacySessionOwners(
+-  // A primary-pool scope posts on the ambient route (no connection id). If
+-  // the ambient route moved since the page was requested, that is no longer
+-  // the store that served it: skip; the next page on that store retries.
+-  const sameAmbient = (servingConnectionId ?? '').trim() === (getApiRequestConnection() ?? '').trim()
+-
+-  if (!scope.connectionId && !sameAmbient) {
+-    return
+-  }
+-
+diff --git a/apps/desktop/src/store/connections.ts b/apps/desktop/src/store/connections.ts
+index 2ddac2d8a040f70801c229de86ad53f2ed3c96ab..5e1ecad69bcc7ce88f014eb6e8c7659719e26ae4 100644
+--- a/apps/desktop/src/store/connections.ts
++++ b/apps/desktop/src/store/connections.ts
+@@ -650 +649,0 @@ function restoreYields(options: SelectConnectionOptions, openedSession: string):
+-/** The pick in flight loses ownership: its late steps see a newer revision. */
+@@ -664,0 +664 @@ function restoreYieldsToPicks(restoreOnBoot: boolean, revision: number): () => v
++/** The pick in flight loses ownership: its late steps see a newer revision. */
+@@ -800,3 +799,0 @@ export async function selectConnection(connectionId: string, options: SelectConn
+-<<<<<<< ours
+-    await settleLivePair(connectionId, targetProfile, restoreOnBoot, options.preserveRoute)
+-=======
+@@ -805,2 +802 @@ export async function selectConnection(connectionId: string, options: SelectConn
+-    await settleLivePair(connectionId, targetProfile, restoreOnBoot)
+->>>>>>> theirs
++    await settleLivePair(connectionId, targetProfile, restoreOnBoot, options.preserveRoute)
+diff --git a/apps/desktop/src/store/gateway-bare-name-route.test.ts b/apps/desktop/src/store/gateway-bare-name-route.test.ts
+index 291c42daba267ed90831f8cf84e7456c7b2b3331..0b5d4266e6b8ea6af2820bfd7eafb385b3cdea66 100644
+--- a/apps/desktop/src/store/gateway-bare-name-route.test.ts
++++ b/apps/desktop/src/store/gateway-bare-name-route.test.ts
+@@ -0,0 +1 @@
++// @vitest-environment jsdom
+diff --git a/apps/desktop/src/store/gateway.ts b/apps/desktop/src/store/gateway.ts
+index 9bbec5cd0bd1b5d49ec5916a80c08ad7c4ddc41e..1c9ccd0761a9c5244c910482b1949461de52733a 100644
+--- a/apps/desktop/src/store/gateway.ts
++++ b/apps/desktop/src/store/gateway.ts
+@@ -27 +26,0 @@ import { $gatewayActivationEpoch } from '@/store/gateway-activation-epoch'
+-<<<<<<< ours
+@@ -40,3 +38,0 @@ import { isKeptRoute } from '@/store/gateway-kept-routes'
+-=======
+-import { isMissingConnectionError, isMissingProfileError, isStalledDialError } from '@/store/gateway-dial-failures'
+-import { isKeptRoute, keptRouteOpened } from '@/store/gateway-kept-routes'
+@@ -44 +39,0 @@ import { ridesPrimaryBackend as ridesPrimaryBackendFor } from '@/store/gateway-p
+->>>>>>> theirs
+@@ -1597,3 +1591,0 @@ export async function ensureGatewayForAgent(
+-<<<<<<< ours
+-  { signal, wake = true }: { signal?: AbortSignal; wake?: boolean } = {}
+-=======
+@@ -1602 +1594,2 @@ export async function ensureGatewayForAgent(
+-    signal
++    signal,
++    wake = true
+@@ -1607,0 +1601 @@ export async function ensureGatewayForAgent(
++    wake?: boolean
+@@ -1609 +1602,0 @@ export async function ensureGatewayForAgent(
+->>>>>>> theirs
+@@ -1656 +1648,0 @@ export async function ensureGatewayForAgent(
+-<<<<<<< ours
+@@ -1658,3 +1649,0 @@ export async function ensureGatewayForAgent(
+-    } catch {
+-=======
+-      await openSecondary(entry)
+@@ -1662 +1650,0 @@ export async function ensureGatewayForAgent(
+->>>>>>> theirs
+diff --git a/apps/desktop/src/store/profile-select-webapp.test.ts b/apps/desktop/src/store/profile-select-webapp.test.ts
+index 813c909784e6b7a73d2c9602047f8bcb3df110d1..73d1520542b31326094d84ec2ff4da2fa2511476 100644
+--- a/apps/desktop/src/store/profile-select-webapp.test.ts
++++ b/apps/desktop/src/store/profile-select-webapp.test.ts
+@@ -37 +37 @@ const { installBrowserDesktopBridge } = await import('@/lib/browser-desktop-brid
+-const bootstrap = window as Window & { __HERMES_BASE_PATH__?: string }
++const bootstrap = window as Window & { __HERMES_BASE_PATH__?: string; }
+diff --git a/apps/desktop/src/store/profile-switch-ownership.test.tsx b/apps/desktop/src/store/profile-switch-ownership.test.tsx
+index 13bfd744736a44eff03f806c073bd18df8e5e530..ddb22ca99ee6d684f772532eee3893ba9ae02d80 100644
+--- a/apps/desktop/src/store/profile-switch-ownership.test.tsx
++++ b/apps/desktop/src/store/profile-switch-ownership.test.tsx
+@@ -312 +312 @@ describe('retry belongs to its fresh-draft intent', () => {
+-    await vi.waitFor(() => expect(fixture.ensureProfile).toHaveBeenCalledWith('ops'))
++    await vi.waitFor(() => expect(fixture.ensureProfile).toHaveBeenCalledWith('ops', expect.anything()))
+diff --git a/apps/desktop/src/store/profile.ts b/apps/desktop/src/store/profile.ts
+index 1d671a21c06223faa1aad8a7e8f020b825842d1b..8dce4aa91f03653b2bf7a5ec485973dcf9c2ab7d 100644
+--- a/apps/desktop/src/store/profile.ts
++++ b/apps/desktop/src/store/profile.ts
+@@ -22 +21,0 @@ import { registryConnectionKind } from '@/store/connection-registry-state'
+-<<<<<<< ours
+@@ -24 +22,0 @@ import { beginProfilePick } from '@/store/default-profile'
+-=======
+@@ -26 +23,0 @@ import { claimForegroundPick, settleForegroundPick } from '@/store/foreground-pi
+->>>>>>> theirs
+@@ -1353,7 +1349,0 @@ export function newSessionInAgent(route: AgentProfileRoute): void {
+-<<<<<<< ours
+-  void ensureGatewayAgent(captured.connectionId, captured.profile, { rejectIfNotActivated: true })
+-    .then(commitPick)
+-    .catch((error: unknown) => {
+-      notifyError(error, `Failed to open profile "${captured.profile}"`)
+-    })
+-=======
+@@ -1363 +1353,2 @@ export function newSessionInAgent(route: AgentProfileRoute): void {
+-  void ensureGatewayAgent(captured.connectionId, captured.profile, { signal })
++  void ensureGatewayAgent(captured.connectionId, captured.profile, { rejectIfNotActivated: true, signal })
++    .then(() => (signal.aborted ? undefined : commitPick()))
+@@ -1370 +1360,0 @@ export function newSessionInAgent(route: AgentProfileRoute): void {
+->>>>>>> theirs

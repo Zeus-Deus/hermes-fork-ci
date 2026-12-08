@@ -1,0 +1,17 @@
+diff --git a/website/docs/developer-guide/tools-runtime.md b/website/docs/developer-guide/tools-runtime.md
+index 059bf9ba6e2b129362c6fb8e151b694ca573201b..a62623a614dd2528a503e0ab029845160bd7f211 100644
+--- a/website/docs/developer-guide/tools-runtime.md
++++ b/website/docs/developer-guide/tools-runtime.md
+@@ -227,7 +226,0 @@ It also supports:
+-<<<<<<< ours
+-PID-safe adoption. Completed output is separate: `terminal_backends/process_registry_results.py`
+-writes one atomic, redacted receipt per process under the agent's
+-`logs/process-results/`. Producers cannot overwrite another parent's results by
+-rewriting the shared PID checkpoint. The registry persists the receipt before
+-releasing its completion event; one-shot linger waits on that event. The existing
+-=======
+@@ -243 +236 @@ dropped unadopted. Completed output is separate:
+-under the profile's `logs/process-results/`. Producers cannot overwrite another
++under the agent's `logs/process-results/`. Producers cannot overwrite another
+@@ -247 +239,0 @@ the receipt before releasing its completion event; one-shot linger waits on that
+->>>>>>> theirs

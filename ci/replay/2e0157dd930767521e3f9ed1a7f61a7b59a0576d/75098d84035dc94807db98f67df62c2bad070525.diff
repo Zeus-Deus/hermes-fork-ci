@@ -1,0 +1,13 @@
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
+index 6343b11be25312608b0be4adc4a3386579c950ca..53c389bb236722c644654809af690ad44a7e5dba 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
+@@ -158,4 +157,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-<<<<<<< ours
+-    goal.last_verdict === 'blocked'
+-      ? 'text-ds-danger'
+-=======
+@@ -163,2 +159 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-      ? 'text-red-500'
+->>>>>>> theirs
++      ? 'text-ds-danger'

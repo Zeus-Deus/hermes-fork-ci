@@ -1,0 +1,27 @@
+diff --git a/apps/desktop/src/app/session/hooks/default-new-session.test.tsx b/apps/desktop/src/app/session/hooks/default-new-session.test.tsx
+index eca4ffafc1455af39ef9bb3c2ce895998c3ea0a3..b2c93cd588c3dbb18fccfc966b770c6590a9b129 100644
+--- a/apps/desktop/src/app/session/hooks/default-new-session.test.tsx
++++ b/apps/desktop/src/app/session/hooks/default-new-session.test.tsx
+@@ -98 +97,0 @@ function mountSlashCommand(startFreshSessionDraft: () => void, routedStoredSessi
+-<<<<<<< ours
+@@ -100,2 +98,0 @@ function mountSlashCommand(startFreshSessionDraft: () => void, routedStoredSessi
+-=======
+-      getRoutedStoredSessionId: () => null,
+@@ -103 +99,0 @@ function mountSlashCommand(startFreshSessionDraft: () => void, routedStoredSessi
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
+index a625ddc0c0ed23139430ff88bb118d538d45487d..5e73f4a83ef5d8b842bcad88c8d7f0f0f2be103c 100644
+--- a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
+@@ -682 +681,0 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+-<<<<<<< ours
+@@ -684,0 +684 @@ export function useSlashCommand(deps: SlashCommandDeps) {
++          const routeBefore = getRouteToken()
+@@ -700,5 +699,0 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+-=======
+-        new: async () => {
+-          const routeBefore = getRouteToken()
+-          prepareDefaultNewSession()
+-          startFreshSessionDraft()
+@@ -713 +707,0 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+->>>>>>> theirs
