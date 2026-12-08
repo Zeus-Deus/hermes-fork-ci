@@ -89,14 +89,15 @@ def _rows(pin, path, key):
 
 def _jobs(pin):
     jobs = _rows(pin, f"attempts/{pin['attempt']}/jobs", 'jobs')
-    _require(Counter(j['name'] for j in jobs) == Counter(REQUIRED | {'incident'}),
-             'missing, duplicate or unexpected job')
+    # A green gate skips its failure jobs. The alert job exists since the automatic flow; the pinned run predates it.
+    idle = {'incident', 'alert'} if pin['automatic'] else {'incident'}
+    _require(Counter(j['name'] for j in jobs) == Counter(REQUIRED | idle), 'missing, duplicate or unexpected job')
     for job in jobs:
         name = job['name']
         _require(job['run_id'] == pin['run_id'] and job['run_attempt'] == pin['attempt']
                  and job['head_sha'] == pin['sha'] and job['head_branch'] == 'tools', 'stale job: ' + name)
         _require(job['status'] == 'completed' and job['conclusion'] == (
-            'skipped' if name == 'incident' else 'success'), 'unexpected job result: ' + name)
+            'skipped' if name in idle else 'success'), 'unexpected job result: ' + name)
         if name == 'verdict':
             for step in ('Run python3 -m hqlib.hosted union "$TIP"', 'Require each named job and matrix leg'):
                 _require([(s['status'], s['conclusion']) for s in job['steps'] if s['name'] == step]

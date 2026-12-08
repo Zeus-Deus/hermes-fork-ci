@@ -73,22 +73,32 @@ def why(facts, checks, hints):
     return text + (f' ({hints[0].rsplit("/", 1)[-1]})' if len(hints) == 1 else '')
 
 
-def alert(endpoint, run, mode, facts, checks, hints, link):
-    """Ask the notification job for one phone alert: a new official release whose gate just turned
-    red. A build already on that release, a re-run and a repeated failure stay silent."""
-    base, build, seed = (str(facts.get(k, '')) for k in ('base_tag', 'build', 'seed_object'))
-    if (os.environ.get('ALERT') != '1' or mode != 'latest' or run['conclusion'] not in RED
-            or not STABLE_TAG.fullmatch(base) or BUILD_TAG.fullmatch(base) or not BUILD_TAG.fullmatch(build)
-            or not SHA.fullmatch(seed)):
-        return
-    if version_key(base) <= version_key(build_base(load_config().dist, build, seed)) or not first_red(endpoint, run):
-        return
-    values = dict(alert='true', base_tag=base, build=build, reason=why(facts, checks, hints)[:160], link=link)
+def emit(**values):
     with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
         for name, value in values.items():
             if not re.fullmatch(r'[A-Za-z0-9 ()_.,:/+-]{1,200}', value):
                 raise ValueError('invalid output')
             print(f'{name}={value}', file=out)
+
+
+def alert(endpoint, run, mode, facts, checks, hints, link):
+    """Ask the notification job for one phone alert: a new official release whose gate just turned
+    red. A build already on that release, a re-run and a repeated failure stay silent. The owner's
+    negative control is red by construction and publishes nothing: it asks for the notification
+    test instead, which proves this path without a release."""
+    if os.environ.get('ALERT') != '1' or run['conclusion'] not in RED:
+        return
+    if mode == 'broken' and run['actor']['id'] == TRUSTED[0]:
+        return emit(alert='test')
+    base, build, seed = (str(facts.get(k, '')) for k in ('base_tag', 'build', 'seed_object'))
+    if (mode != 'latest' or not STABLE_TAG.fullmatch(base) or BUILD_TAG.fullmatch(base)
+            or not BUILD_TAG.fullmatch(build) or not SHA.fullmatch(seed)):
+        return
+    if version_key(base) <= version_key(build_base(load_config().dist, build, seed)):
+        return print('No alert:', build, 'is already built on', base)
+    if not first_red(endpoint, run):
+        return print('No alert: not the first red gate of this incident')
+    emit(alert='red', base_tag=base, build=build, reason=why(facts, checks, hints)[:160], link=link)
 
 
 def report():
@@ -103,6 +113,8 @@ def report():
         or run['event'] not in ('schedule','workflow_dispatch') or run['actor']['id'] not in TRUSTED
         or run['triggering_actor']['id'] not in TRUSTED or (run['status'] != 'completed' and not local_verdict)):
         raise ValueError('not a trusted controller run')
+    if local_verdict and not run['conclusion']:   # the gate reporting on itself has no conclusion yet
+        run['conclusion'] = os.environ['VERDICT']
     if run['conclusion'] == 'success': return
     facts = {}
     file_hints = set()
@@ -131,7 +143,7 @@ def report():
     key = f'{mode}/{facts.get("base_tag","unresolved")}/{facts.get("build","unresolved")}'
     marker = '<!-- shadow-incident:'+key+' -->'
     fields = dict(schema=1, shadow=True, actionable=False, incident=key, repo_id=run['repository']['id'],
-                  run_id=rid, attempt=attempt, controller=run['head_sha'], conclusion=run['conclusion'] or os.environ.get('VERDICT'),
+                  run_id=rid, attempt=attempt, controller=run['head_sha'], conclusion=run['conclusion'],
                   base=facts.get('base'), candidate=facts.get('tip'), last_successful_pick=facts.get('last_pick'),
                   patch=facts.get('patch'), patch_sha=facts.get('patch_sha'), source_sha=facts.get('source'),
                   failed_checks=checks or ['verdict'], file=facts.get('file') or next(iter(sorted(file_hints)),None),

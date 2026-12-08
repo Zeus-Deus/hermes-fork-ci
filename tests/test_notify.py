@@ -180,7 +180,7 @@ class PollTest(unittest.TestCase):
 
 
 class AlertTest(unittest.TestCase):
-    RUN = {'run_attempt': 1, 'run_number': 50, 'display_title': 'Shadow latest pin', 'conclusion': 'failure'}
+    RUN = {'run_attempt': 1, 'run_number': 50, 'display_title': 'Shadow latest pin', 'conclusion': 'failure', 'actor': BOT}
     FACTS = {'base_tag': 'v0.23.7', 'build': 'v0.0.3', 'seed_object': 'c' * 40}
 
     def earlier(self, *conclusions, **fields):
@@ -216,8 +216,53 @@ class AlertTest(unittest.TestCase):
 
     def test_alert_facts_pass_the_notifier(self):
         values = dict(line.split('=', 1) for line in self.alert().splitlines())
-        self.assertEqual(values.pop('alert'), 'true')
-        self.assertEqual(notify.compose('red', values)[0], 'Fork for v0.23.7 failed checks: tests 7')
+        event = values.pop('alert')
+        self.assertEqual(event, 'red')
+        self.assertEqual(notify.compose(event, values)[0], 'Fork for v0.23.7 failed checks: tests 7')
+
+    def test_the_owners_negative_control_asks_for_the_test_message_only(self):
+        owner = {**self.RUN, 'actor': OWNER}
+        self.assertEqual(self.alert(run=owner, mode='broken'), 'alert=test\n')
+        self.assertEqual(notify.compose('test', {'run': '48146267624-1'})[0], 'Hermes fork notifications are on.')
+        for case in [dict(mode='broken'), dict(run=owner, mode='broken', env=''),
+                     dict(run={**owner, 'conclusion': 'cancelled'}, mode='broken')]:
+            with self.subTest(case=case):
+                self.assertEqual(self.alert(**case), '')
+
+    def test_a_gate_reporting_on_itself_alerts_with_its_verdict(self):
+        """A gate the poll dispatched raises no workflow_run event: its own incident job is the
+        only one that can ask for the alert, while the run still has no conclusion."""
+        repo = {'id': 7}
+        run = dict(id=50, run_attempt=1, run_number=50, head_branch='tools', head_repository=repo, repository=repo,
+                   path='.github/workflows/shadow.yml', event='workflow_dispatch', actor=BOT, triggering_actor=BOT,
+                   status='in_progress', conclusion=None, head_sha='d' * 40, display_title='Shadow latest pin',
+                   html_url='https://github.com/Zeus-Deus/hermes-fork-ci/actions/runs/50')
+        issue = {'number': 9, 'html_url': 'https://github.com/Zeus-Deus/hermes-fork-ci/issues/9'}
+        written = {}
+
+        def api(path):
+            return {**issue, **written} if '/issues/' in path else dict(run)
+
+        def post(args, input=None, **_):
+            written.update(body=json.loads(input)['body'])
+            return json.dumps(issue).encode()
+
+        env = {'GITHUB_REPOSITORY': 'Zeus-Deus/hermes-fork-ci', 'GITHUB_REPOSITORY_ID': '7', 'SOURCE_RUN': '50',
+               'SOURCE_ATTEMPT': '1', 'GITHUB_RUN_ID': '50', 'VERDICT': 'failure', 'ALERT': '1'}
+        for verdict, expected in [('failure', 'failure'), ('cancelled', 'cancelled')]:
+            with self.subTest(verdict=verdict), patch.dict(os.environ, {**env, 'VERDICT': verdict}), \
+                 patch.object(shadow_report, 'api', side_effect=api), \
+                 patch.object(shadow_report, 'pages', return_value=iter(())), \
+                 patch.object(shadow_report, 'incident_matches', return_value=iter(())), \
+                 patch.object(shadow_report.sp, 'check_output', side_effect=post), \
+                 patch.object(shadow_report, 'alert') as alert, contextlib.redirect_stdout(io.StringIO()):
+                shadow_report.report()
+                self.assertEqual(alert.call_args.args[1]['conclusion'], expected)
+                self.assertEqual(alert.call_args.args[6], issue['html_url'])
+        # Another run's unfinished state is never reported, whatever verdict the environment claims.
+        with patch.dict(os.environ, {**env, 'GITHUB_RUN_ID': '51'}), patch.object(shadow_report, 'api', side_effect=api), \
+             self.assertRaises(ValueError):
+            shadow_report.report()
 
     def test_silent_cases(self):
         for case in [dict(env=''), dict(mode='fixture'), dict(mode='poll'), dict(base='v0.23.7'), dict(first=False),

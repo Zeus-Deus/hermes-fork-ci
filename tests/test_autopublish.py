@@ -37,9 +37,9 @@ class Gate:
                         html_url=f'https://github.com/{v.REPO}/actions/runs/{RUN}', conclusion='success',
                         repository=repo, head_repository=dict(repo), display_title=TITLE,
                         actor={'id': 41898282}, triggering_actor={'id': 41898282})
-        names = [*v.REQUIRED, 'incident']
+        names = [*v.REQUIRED, 'incident', 'alert']
         self.jobs = [dict(name=n, run_id=RUN, run_attempt=1, head_sha=CONTROLLER, head_branch='tools', status='completed',
-                          conclusion='skipped' if n == 'incident' else 'success') for n in names]
+                          conclusion='skipped' if n in ('incident', 'alert') else 'success') for n in names]
         next(j for j in self.jobs if j['name'] == 'verdict')['steps'] = [
             dict(name=n, status='completed', conclusion='success')
             for n in ('Run python3 -m hqlib.hosted union "$TIP"', 'Require each named job and matrix leg')]
@@ -121,6 +121,10 @@ class AutomaticVerdictTest(unittest.TestCase):
 
     def test_missing_job_or_shard_refuses(self):
         self.gate.jobs.pop()
+        with self.assertRaises(Stop):
+            v.candidate(RUN, CONTROLLER)
+        self.gate = Gate()
+        next(j for j in self.gate.jobs if j['name'] == 'alert')['conclusion'] = 'success'   # a gate that alerted was red
         with self.assertRaises(Stop):
             v.candidate(RUN, CONTROLLER)
         self.gate = Gate()

@@ -59,3 +59,9 @@ gh api repos/Zeus-Deus/hermes-fork-ci/contents/ci/publisher/dist-tags-creation.j
 Jobs in the `notify` environment post one message per outcome of an incident (official release +
 the build it replays): first gate dispatched, first red gate, published, publication failed.
 `gh workflow run notify.yml -R Zeus-Deus/hermes-fork-ci` sends a test.
+
+The red-gate message comes from the gate run itself (`shadow.yml`, jobs `incident` then `alert`),
+not from a workflow that waits for the gate: a gate dispatched by the poll's token completes
+without a `workflow_run` event. To prove that path without a release, dispatch the negative
+control: `gh workflow run shadow.yml -R Zeus-Deus/hermes-fork-ci -f mode=broken`. It fails by
+design, can publish nothing, and its `alert` job sends the same test message.

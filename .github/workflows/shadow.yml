@@ -204,12 +204,43 @@ jobs:
     timeout-minutes: 5
     concurrency: shadow-issue-writer
     permissions: {contents: read, actions: read, issues: write}
+    outputs:
+      alert: ${{ steps.report.outputs.alert }}
+      base_tag: ${{ steps.report.outputs.base_tag }}
+      build: ${{ steps.report.outputs.build }}
+      reason: ${{ steps.report.outputs.reason }}
+      link: ${{ steps.report.outputs.link }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with: {persist-credentials: false}
-      - env:
+      - id: report
+        env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN: ${{ github.run_id }}
           SOURCE_ATTEMPT: ${{ github.run_attempt }}
           VERDICT: ${{ needs.verdict.result }}
+          ALERT: '1'
         run: python3 -m hqlib.shadow_report
+  # The first red gate of an incident tells the owner, however the gate was started: a gate the poll
+  # dispatched completes without a workflow_run event, so no other workflow can do this for it.
+  # The only job of the gate that can read the webhook. It gets validated facts, no token, and
+  # runs this controller, never candidate code.
+  alert:
+    needs: incident
+    if: always() && needs.incident.outputs.alert != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: notify
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - env:
+          HARK_WEBHOOK_URL: ${{ secrets.HARK_WEBHOOK_URL }}
+          EVENT: ${{ needs.incident.outputs.alert }}
+          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+          BASE_TAG: ${{ needs.incident.outputs.base_tag }}
+          BUILD: ${{ needs.incident.outputs.build }}
+          REASON: ${{ needs.incident.outputs.reason }}
+          LINK: ${{ needs.incident.outputs.link }}
+        run: python3 -m hqlib.notify
