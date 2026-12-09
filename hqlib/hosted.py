@@ -200,7 +200,14 @@ def prepare(mode):
                                            ['local ' + parent], 'none', 'intentional negative control'))
         outputs(patch='shadow-storage-regression', patch_sha=git('rev-parse', 'HEAD'), source=parent, file=path)
     tip = git('rev-parse', 'HEAD'); outputs(tip=tip)
-    notes = lab.local_checks(git, cfg, base_tag, tip, queue.patches(git, base_tag, tip))
+    try:
+        notes = lab.local_checks(git, cfg, base_tag, tip, queue.patches(git, base_tag, tip))
+    except Stop:
+        # The queue checks refused the replayed candidate. Keep it for the receipt job: when the
+        # failure names its patch (the owner's negative control does), it is the repair base.
+        git('branch', '-f', 'repair-base', tip)
+        git('bundle', 'create', str(Path('repair.bundle').resolve()), 'refs/heads/repair-base', '^' + base)
+        raise
     for note in notes:
         print('REVIEW:', note)
     git('branch', 'candidate', tip)

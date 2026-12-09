@@ -184,14 +184,17 @@ def main() -> None:
     issue = api(f'{endpoint}/issues/{number}')
     if issue['user']['id'] != ACTIONS_BOT or not (issue['body'] or '').startswith(marker_of(mode, facts) + '\n'):
         raise ValueError('not this run\'s incident issue')
-    if 'prepare' in checks:
-        failure = 'replay_conflict'
-        if not all(SHA.fullmatch(str(facts.get(k, ''))) for k in ('patch_sha', 'last_pick', 'base')) or not facts.get('patch'):
-            return print('No receipt: the queue was refused before any patch was named')
+    named = all(SHA.fullmatch(str(facts.get(k, ''))) for k in ('patch_sha', 'base')) and facts.get('patch')
+    if 'prepare' in checks and named and SHA.fullmatch(str(facts.get('last_pick', ''))):
+        failure, source = 'replay_conflict', 'repair'           # the replay stopped at this patch
+    elif 'prepare' in checks and named and SHA.fullmatch(str(facts.get('tip', ''))):
+        failure, source = 'gate_failure', 'repair'              # the queue checks refused the named patch
+    elif 'prepare' in checks:
+        return print('No receipt: the queue was refused before any patch was named')
+    elif SHA.fullmatch(str(facts.get('tip', ''))):
+        failure, source = 'gate_failure', 'candidate'
     else:
-        failure = 'gate_failure'
-        if not SHA.fullmatch(str(facts.get('tip', ''))):
-            return print('No receipt: no candidate was prepared')
+        return print('No receipt: no candidate was prepared')
     if not (signing and deploy):
         raise SystemExit('Environment reporter has no LUIGI_RECEIPT_KEY or REPAIRS_DEPLOY_KEY.')
 
@@ -222,13 +225,14 @@ def main() -> None:
             raise ValueError('the conflicting patch is not part of the published build')
         patches = []
     else:
-        data = artifact(endpoint, rid, f'candidate-{attempt}', 'candidate.bundle', 200_000_000)
+        ref = 'candidate' if source == 'candidate' else 'repair-base'
+        data = artifact(endpoint, rid, f'{source}-{attempt}', f'{source}.bundle', 200_000_000)
         if data is None:
-            raise ValueError('the candidate bundle is missing')
-        (tmp / 'candidate.bundle').write_bytes(data)
-        git('fetch', '-q', str(tmp / 'candidate.bundle'), 'refs/heads/candidate:refs/heads/candidate')
-        if git('rev-parse', 'refs/heads/candidate') != facts['tip']:
-            raise ValueError('the candidate bundle does not hold the tested tip')
+            raise ValueError(f'the {source} bundle is missing')
+        (tmp / f'{source}.bundle').write_bytes(data)
+        git('fetch', '-q', str(tmp / f'{source}.bundle'), f'refs/heads/{ref}:refs/heads/{ref}')
+        if git('rev-parse', f'refs/heads/{ref}') != facts['tip']:
+            raise ValueError('the bundle does not hold the prepared tip')
         patches = queue.patches(git, facts['base'], facts['tip'])
     picked = choose(git, failure, facts, hints, patches)
     if not picked:
