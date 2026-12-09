@@ -214,7 +214,7 @@ jobs:
     if: needs.verdict.result == 'success' && github.ref == 'refs/heads/tools' && github.repository == 'Zeus-Deus/hermes-fork-ci'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {actions: write}
+    permissions: {contents: read, actions: write}   # what the poll's own dispatch has
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}

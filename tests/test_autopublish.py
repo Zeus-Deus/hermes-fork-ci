@@ -462,7 +462,7 @@ class WorkflowTest(unittest.TestCase):
         gate = self.read('shadow.yml')
         handoff = gate.split('\n  handoff:\n')[1].split('\n  handoff-alert:\n')[0]
         self.assertIn("if: needs.verdict.result == 'success' && github.ref == 'refs/heads/tools'", handoff)
-        self.assertIn('permissions: {actions: write}', handoff)
+        self.assertIn('permissions: {contents: read, actions: write}', handoff)
         self.assertIn('gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref tools -f run="$GITHUB_RUN_ID"', handoff)
         self.assertNotIn('secrets.', handoff)
         alert = gate.split('\n  handoff-alert:\n')[1].split('\n  incident:\n')[0]
