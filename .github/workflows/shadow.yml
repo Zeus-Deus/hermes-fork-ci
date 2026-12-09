@@ -204,6 +204,41 @@ jobs:
         run: |
           python3 -m hqlib.hosted jobs "$GITHUB_RUN_ID"
           test "$RESULTS" = success,success,success
+  # A green gate hands its own run ID to the publisher, which publishes it when it tested a new
+  # official release and otherwise says on the phone why it did not. A gate the poll
+  # dispatched (repository token) completes without a workflow_run event, so publish.yml cannot
+  # learn of it any other way. The repository token may dispatch a workflow; that is all this job
+  # can do. The publisher takes nothing else from here and verifies the run itself once it ends.
+  handoff:
+    needs: [prepare, verdict]
+    if: needs.verdict.result == 'success' && github.ref == 'refs/heads/tools' && github.repository == 'Zeus-Deus/hermes-fork-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {actions: write}
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref tools -f run="$GITHUB_RUN_ID"
+  # A green gate whose handoff did not happen would otherwise end in silence.
+  handoff-alert:
+    needs: [prepare, verdict, handoff]
+    if: always() && needs.verdict.result == 'success' && needs.handoff.result != 'success' && github.ref == 'refs/heads/tools' && github.repository == 'Zeus-Deus/hermes-fork-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: notify
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - env:
+          HARK_WEBHOOK_URL: ${{ secrets.HARK_WEBHOOK_URL }}
+          EVENT: not-published
+          GATE: ${{ github.run_id }}
+          BASE_TAG: ${{ needs.prepare.outputs.base_tag }}
+          BUILD: ${{ needs.prepare.outputs.build }}
+          REASON: the gate could not start the publisher
+          LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 -m hqlib.notify
   incident:
     if: always() && needs.verdict.result != 'success' && github.ref == 'refs/heads/tools' && github.repository == 'Zeus-Deus/hermes-fork-ci'
     needs: verdict

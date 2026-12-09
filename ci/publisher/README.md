@@ -1,14 +1,20 @@
 # Automatic publication
 
-When the gate for a new official release ends green, `.github/workflows/publish.yml` publishes the
-next `v0.0.N` on `Zeus-Deus/hermes-fork` with `hqlib/publish.py`, the code behind `hq release`:
-same checks, tag message, title, notes, prerelease, candidate drill, promotion and update drill.
-The receipt is the gate run itself (`hqlib/hosted_verdict.py`), accepted only as the first attempt
-at the controller revision the publisher runs from. One publication runs at a time.
+Every green gate ends by dispatching `.github/workflows/publish.yml` with its own run ID (job
+`handoff`). When the gate tested a new official release, that publishes the next `v0.0.N` on
+`Zeus-Deus/hermes-fork` with `hqlib/publish.py`, the code behind `hq release`: same checks, tag
+message, title, notes, prerelease, candidate drill, promotion and update drill. The gate starts the
+publisher itself because a gate the poll dispatched (repository token) raises no `workflow_run`
+event; `publish.yml` no longer listens for one. The run ID is all it takes from the caller: it waits
+until that gate run has finished and verifies it itself (`hqlib/hosted_verdict.py`): first attempt,
+the controller revision the publisher runs from, every required job, the handoff done, the failure
+jobs skipped, the exact shard union. One publication runs at a time (lock `publish-distribution`).
+A gate an earlier publish run already handled green is a no-op, without a message.
 
 It publishes only when all of this still holds at that moment: the gate's official tag is the latest
 official release and the same tag object; the build it replayed is still the latest published build,
-on an older official release; `tools` has not moved. Otherwise it ends green and publishes nothing.
+on an older official release; `tools` has not moved. Otherwise it ends green, publishes nothing and
+says why on the phone ("Fork tests for Hermes ... passed, but nothing was published: ...").
 An interrupted run is continued from what the distribution shows; a commit never gets a second
 number. If the update drill fails after promotion, the previous build is made latest again and the
 build is left to the owner.
@@ -36,7 +42,7 @@ installation, or any other repository. Settings as a manifest: `app-manifest.jso
 5. Check it without publishing: `gh workflow run publish.yml -R Zeus-Deus/hermes-fork-ci`
    (no input). The run's notice reads "Publisher App: ready".
 
-To repeat an interrupted publication: `gh workflow run publish.yml -R Zeus-Deus/hermes-fork-ci -f run=<gate run ID>`.
+To repeat an interrupted (failed or cancelled) publication: `gh workflow run publish.yml -R Zeus-Deus/hermes-fork-ci -f run=<gate run ID>`.
 
 ## Rules on the two repositories
 
@@ -57,7 +63,9 @@ gh api repos/Zeus-Deus/hermes-fork-ci/contents/ci/publisher/dist-tags-creation.j
 ## Notifications
 
 Jobs in the `notify` environment post one message per outcome of an incident (official release +
-the build it replays): first gate dispatched, first red gate, published, publication failed.
+the build it replays): first gate dispatched, first red gate, published, publication failed, and
+green but not published (one per gate run: from the gate when it could not start the publisher,
+job `handoff-alert`; otherwise from the publisher, also when its job was displaced or died).
 `gh workflow run notify.yml -R Zeus-Deus/hermes-fork-ci` sends a test.
 
 The red-gate message comes from the gate run itself (`shadow.yml`, jobs `incident` then `alert`),

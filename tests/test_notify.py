@@ -49,6 +49,21 @@ class ComposeTest(unittest.TestCase):
                 for event in ('seen', 'red', 'publish-failed', 'ready') for text in ('a', 'b')}
         self.assertEqual(len(keys), 4)
 
+    def test_a_green_gate_that_published_nothing_says_so_once_per_gate(self):
+        link = 'https://github.com/Zeus-Deus/hermes-fork-ci/actions/runs/7'
+        facts = dict(gate='48183346222', link=link, reason='v0.0.4 is already built on v1.0.0')
+        self.assertEqual(notify.compose('not-published', {**facts, 'base_tag': 'v1.0.0', 'build': 'v0.0.4'}),
+                         ('Fork tests for Hermes v1.0.0 passed, but nothing was published: v0.0.4 is already built on v1.0.0',
+                          'gate/48183346222/not-published', link))
+        # A publish job displaced before it read the gate has no release names.
+        self.assertEqual(notify.compose('not-published', {**facts, 'reason': 'the publish job did not finish'})[:2],
+                         ('Fork tests passed, but nothing was published: the publish job did not finish',
+                          'gate/48183346222/not-published'))
+        self.assertEqual(notify.compose('not-published', {**facts, 'reason': 'other'})[1], 'gate/48183346222/not-published')
+        for change in [dict(gate=''), dict(gate='0'), dict(gate='12x'), dict(link='https://example.org/actions/runs/7')]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                notify.compose('not-published', {**facts, **change})
+
     def test_malformed_facts_are_refused(self):
         link = 'https://github.com/Zeus-Deus/hermes-fork-ci/issues/9'
         for event, facts in [('seen', {**BASE, 'base_tag': 'v0.0.9'}), ('seen', {**BASE, 'base_tag': 'v1.2.3\nx'}),

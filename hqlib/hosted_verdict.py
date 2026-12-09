@@ -90,9 +90,11 @@ def _rows(pin, path, key):
 def _jobs(pin):
     jobs = _rows(pin, f"attempts/{pin['attempt']}/jobs", 'jobs')
     # A green gate skips its failure jobs. The alert job exists since the automatic flow, the receipt job
-    # (repair request for Luigi) since the CI lane; the pinned run predates both.
-    idle = {'incident', 'alert', 'receipt'} if pin['automatic'] else {'incident'}
-    _require(Counter(j['name'] for j in jobs) == Counter(REQUIRED | idle), 'missing, duplicate or unexpected job')
+    # (repair request for Luigi) since the CI lane; the pinned run predates both. An automatic gate also
+    # handed its run to the publisher (`handoff`) and so had nothing to report (`handoff-alert`).
+    idle = {'incident', 'alert', 'receipt', 'handoff-alert'} if pin['automatic'] else {'incident'}
+    done = REQUIRED | ({'handoff'} if pin['automatic'] else set())
+    _require(Counter(j['name'] for j in jobs) == Counter(done | idle), 'missing, duplicate or unexpected job')
     for job in jobs:
         name = job['name']
         _require(job['run_id'] == pin['run_id'] and job['run_attempt'] == pin['attempt']

@@ -37,9 +37,10 @@ class Gate:
                         html_url=f'https://github.com/{v.REPO}/actions/runs/{RUN}', conclusion='success',
                         repository=repo, head_repository=dict(repo), display_title=TITLE,
                         actor={'id': 41898282}, triggering_actor={'id': 41898282})
-        names = [*v.REQUIRED, 'incident', 'alert', 'receipt']
+        idle = ('incident', 'alert', 'receipt', 'handoff-alert')
+        names = [*v.REQUIRED, 'handoff', *idle]
         self.jobs = [dict(name=n, run_id=RUN, run_attempt=1, head_sha=CONTROLLER, head_branch='tools', status='completed',
-                          conclusion='skipped' if n in ('incident', 'alert', 'receipt') else 'success') for n in names]
+                          conclusion='skipped' if n in idle else 'success') for n in names]
         next(j for j in self.jobs if j['name'] == 'verdict')['steps'] = [
             dict(name=n, status='completed', conclusion='success')
             for n in ('Run python3 -m hqlib.hosted union "$TIP"', 'Require each named job and matrix leg')]
@@ -129,6 +130,17 @@ class AutomaticVerdictTest(unittest.TestCase):
             v.candidate(RUN, CONTROLLER)
         self.gate = Gate()
         del self.gate.rows['shard-1-4']
+        with self.assertRaises(Stop):
+            v.candidate(RUN, CONTROLLER)
+
+    def test_the_gate_must_have_handed_itself_over_and_had_nothing_to_report(self):
+        for name, result in [('handoff', 'skipped'), ('handoff', 'failure'), ('handoff-alert', 'success')]:
+            self.gate = Gate()
+            next(j for j in self.gate.jobs if j['name'] == name)['conclusion'] = result
+            with self.subTest(name=name, result=result), self.assertRaises(Stop):
+                v.candidate(RUN, CONTROLLER)
+        self.gate = Gate()
+        self.gate.jobs = [j for j in self.gate.jobs if j['name'] != 'handoff']   # a gate from before the handoff
         with self.assertRaises(Stop):
             v.candidate(RUN, CONTROLLER)
 
@@ -298,20 +310,31 @@ class AutomaticReleaseTest(Lab):
 
 
 class DecideTest(unittest.TestCase):
+    def setUp(self):
+        autopublish.named.clear()
+        self.addCleanup(autopublish.named.clear)
+
     def decide(self, *, run=None, configured=True, tools=CONTROLLER, official='v0.23.7', latest='v0.0.3', fork_base='v0.23.6',
-               latest_commit=TIP, official_object=OBJ):
+               latest_commit=TIP, official_object=OBJ, publishes=(), states=('completed',)):
         row = {'path': '.github/workflows/shadow.yml', 'conclusion': 'success', 'display_title': TITLE, 'head_sha': CONTROLLER,
                **(run or {})}
+        states = list(states)
+        self.polls = 0
 
         def api(path):
+            if '/workflows/publish.yml/runs?' in path:
+                self.assertIn('status=success', path)
+                return {'workflow_runs': list(publishes)}
             if '/actions/runs/' in path:
-                return row
+                self.polls += 1
+                return {**row, 'status': states.pop(0) if len(states) > 1 else states[0]}
             if path.endswith('/git/ref/heads/tools'):
                 return {'object': {'sha': tools}}
             return {'sha': latest_commit}
         verdict = dict(base_tag='v0.23.7', build='v0.0.3', base_object=OBJ, seed_object=SEED, tip=TIP, base_sha=BASE)
         cfg = Mock(dist=autopublish.DIST, upstream=autopublish.UPSTREAM)
-        with tempfile.NamedTemporaryFile('r') as out, patch.dict(os.environ, {'GITHUB_OUTPUT': out.name}), \
+        with tempfile.NamedTemporaryFile('r') as out, patch.dict(os.environ, {'GITHUB_OUTPUT': out.name, 'GITHUB_RUN_ID': '900'}), \
+             patch.object(autopublish.time, 'sleep'), \
              patch.object(autopublish, 'api', side_effect=api), \
              patch.object(autopublish, 'stable', side_effect=lambda repo, *_: official if repo == autopublish.UPSTREAM else latest), \
              patch.object(autopublish, 'tag_pin', side_effect=lambda repo, tag: official_object if repo == autopublish.UPSTREAM else SEED), \
@@ -332,7 +355,7 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(verdict['build'], 'v0.0.3')
 
     def test_reasons_to_stay_out_are_not_failures(self):
-        for case, text in [(dict(configured=False), 'not configured'), (dict(run={'display_title': 'Shadow fixture cold'}), 'not a green gate'),
+        for case, text in [(dict(configured=False), 'not configured'), (dict(run={'display_title': 'Shadow fixture cold'}), 'tested a fixture'),
                            (dict(run={'conclusion': 'failure'}), 'not a green gate'), (dict(run={'head_sha': 'f' * 40}), 'controller changed'),
                            (dict(tools='f' * 40), 'controller changed'), (dict(official='v0.23.8'), 'now v0.23.8'),
                            (dict(fork_base='v0.23.7'), 'already built on v0.23.7'), (dict(fork_base='v0.24.0'), 'already built'),
@@ -340,11 +363,124 @@ class DecideTest(unittest.TestCase):
             with self.subTest(case=case), self.assertRaisesRegex(autopublish.Skip, text):
                 self.decide(**case)
 
+    def test_reasons_to_stay_out_reach_the_owner_except_a_repeat_or_a_red_gate(self):
+        for case in [dict(configured=False), dict(official='v0.23.8'), dict(fork_base='v0.23.7'), dict(tools='f' * 40),
+                     dict(run={'display_title': 'Shadow fixture warm'})]:
+            with self.subTest(case=case), self.assertRaises(autopublish.Skip) as skip:
+                self.decide(**case)
+            self.assertFalse(skip.exception.quiet)
+        for run in [{'conclusion': 'failure'}, {'conclusion': 'failure', 'display_title': 'Shadow broken '}]:
+            with self.subTest(run=run), self.assertRaisesRegex(autopublish.Skip, 'not a green gate') as skip:
+                self.decide(run=run)
+            self.assertTrue(skip.exception.quiet)
+
+    def test_a_repeated_trigger_for_a_handled_gate_is_a_no_op(self):
+        earlier = [{'id': 801, 'conclusion': 'success', 'display_title': f'Publish after gate {RUN}'}]
+        with patch.object(autopublish.hosted_verdict, 'candidate', side_effect=AssertionError), \
+             self.assertRaisesRegex(autopublish.Skip, 'publish run 801 already handled gate 555') as skip:
+            self.decide(publishes=earlier)
+        self.assertTrue(skip.exception.quiet)
+        self.assertIn('base_tag=v0.23.7', self.facts)
+        for row in [{'id': 802, 'conclusion': 'success', 'display_title': f'Publish after gate {RUN} (repeat)'}]:
+            with self.subTest(row=row), self.assertRaises(autopublish.Skip):
+                self.decide(publishes=[row])
+        # Not this gate, this very run, or an earlier attempt that did not finish: publish.
+        for row in [{'id': 803, 'conclusion': 'success', 'display_title': f'Publish after gate {RUN}5'},
+                    {'id': 804, 'conclusion': 'success', 'display_title': f'Publish after gate 1{RUN}'},
+                    {'id': 900, 'conclusion': 'success', 'display_title': f'Publish after gate {RUN}'},
+                    {'id': 805, 'conclusion': 'failure', 'display_title': f'Publish after gate {RUN}'}]:
+            with self.subTest(row=row):
+                (verdict, _), _, _ = self.decide(publishes=[row])
+                self.assertEqual(verdict['tip'], TIP)
+
+    def test_waits_for_the_gate_that_handed_itself_over_to_finish(self):
+        (verdict, _), _, _ = self.decide(states=('in_progress', 'in_progress', 'completed'))
+        self.assertEqual((verdict['tip'], self.polls), (TIP, 3))
+        autopublish.named.clear()
+        with patch.object(autopublish, 'GATE_WAIT', -1), self.assertRaisesRegex(Stop, 'did not finish'):
+            self.decide(states=('in_progress',))
+        self.assertEqual(autopublish.named, {})
+
     def test_without_an_app_no_evidence_is_fetched_and_a_moved_official_tag_is_a_failure(self):
         with patch.object(autopublish.hosted_verdict, 'candidate', side_effect=AssertionError), self.assertRaises(autopublish.Skip):
             self.decide(configured=False)
         with self.assertRaisesRegex(Stop, 'not the object the gate tested'):
             self.decide(official_object='0' * 40)
+
+
+class MainTest(unittest.TestCase):
+    """What the notify job is told: every outcome of a handed-over gate, except a repeat."""
+
+    def main(self, outcome):
+        env = {'GITHUB_REPOSITORY': v.REPO, 'GITHUB_REF': 'refs/heads/tools', 'SOURCE_RUN': str(RUN), 'GITHUB_SHA': CONTROLLER,
+               'GITHUB_SERVER_URL': 'https://github.com', 'GITHUB_RUN_ID': '900', 'PUBLISHER_APP_ID': '1',
+               'PUBLISHER_APP_PRIVATE_KEY': 'k'}
+        cfg = Mock(dist=autopublish.DIST, upstream=autopublish.UPSTREAM, work=Path('/nonexistent'))
+        autopublish.named.clear()
+        self.addCleanup(autopublish.named.clear)
+        with tempfile.NamedTemporaryFile('r') as out, patch.dict(os.environ, {**env, 'GITHUB_OUTPUT': out.name}), \
+             patch.object(autopublish, 'load_config', return_value=cfg), patch.object(autopublish, 'decide', side_effect=outcome), \
+             patch.object(autopublish, 'why', side_effect=lambda cfg, stop: 'publisher ' + str(stop)), \
+             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                autopublish.main()
+            except SystemExit:
+                pass
+            return dict(line.split('=', 1) for line in out.read().splitlines())
+
+    def test_a_skip_is_reported_once_with_a_plain_reason(self):
+        def skip(*_):
+            autopublish.named.update(base_tag='v1.0.0', build='v0.0.4')
+            raise autopublish.Skip('the controller changed since this gate ran; the poll tests again')
+        self.assertEqual(self.main(skip), dict(
+            outcome='skipped', notify='not-published', reason='the controller changed since this gate ran the poll tests again',
+            link=f'https://github.com/{v.REPO}/actions/runs/900'))
+
+    def test_a_repeat_stays_quiet(self):
+        def repeat(*_):
+            raise autopublish.Skip('publish run 801 already handled gate 555', quiet=True)
+        self.assertEqual(self.main(repeat), dict(outcome='skipped'))
+
+    def test_a_failure_before_the_gate_was_read_still_reports(self):
+        def stuck(*_):
+            raise Stop('gate run 555 did not finish within 30 minutes', 2)
+        self.assertEqual(self.main(stuck)['notify'], 'not-published')
+
+        def late(*_):
+            autopublish.named.update(base_tag='v1.0.0', build='v0.0.4')
+            raise Stop('hosted verdict: wrong run run_attempt', 2)
+        self.assertEqual(self.main(late)['notify'], 'publish-failed')
+
+
+class WorkflowTest(unittest.TestCase):
+    """The handoff as wired in the workflows (plain text: the runner's Python has no YAML module)."""
+
+    def read(self, name):
+        return (Path(__file__).resolve().parents[1] / '.github' / 'workflows' / name).read_text()
+
+    def test_the_gate_hands_over_its_own_run_and_alerts_when_it_cannot(self):
+        gate = self.read('shadow.yml')
+        handoff = gate.split('\n  handoff:\n')[1].split('\n  handoff-alert:\n')[0]
+        self.assertIn("if: needs.verdict.result == 'success' && github.ref == 'refs/heads/tools'", handoff)
+        self.assertIn('permissions: {actions: write}', handoff)
+        self.assertIn('gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref tools -f run="$GITHUB_RUN_ID"', handoff)
+        self.assertNotIn('secrets.', handoff)
+        alert = gate.split('\n  handoff-alert:\n')[1].split('\n  incident:\n')[0]
+        self.assertIn("needs.handoff.result != 'success'", alert)
+        self.assertIn('EVENT: not-published', alert)
+        self.assertIn('environment: notify', alert)
+
+    def test_the_publisher_is_started_by_the_gate_and_holds_the_lock(self):
+        flow = self.read('publish.yml')
+        self.assertIn('\non:\n  workflow_dispatch:\n', flow)
+        self.assertNotIn('workflow_run:', flow)
+        self.assertIn("github.actor_id == '41898282' && inputs.run != ''", flow)
+        self.assertIn("group: ${{ inputs.run && 'publish-distribution' ||", flow)
+        self.assertIn('cancel-in-progress: false', flow)
+        self.assertIn("inputs.run != '' && (needs.publish.result == 'failure' || needs.publish.result == 'cancelled')", flow)
+        self.assertIn('GATE: ${{ inputs.run }}', flow)
+        # Titles the duplicate check reads.
+        self.assertIn("format('Publish after gate {0}{1}', inputs.run, github.actor_id != '41898282' && ' (repeat)' || '')", flow)
 
 
 class PublisherTest(unittest.TestCase):

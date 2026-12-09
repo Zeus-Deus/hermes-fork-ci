@@ -36,6 +36,8 @@ def compose(event: str, facts: dict) -> tuple[str, str, str | None]:
         return 'Hermes fork notifications are on.', 'test/' + facts['run'], None
     if event in ('luigi-pr', 'luigi-stop'):
         return luigi(event, facts)
+    if event == 'not-published':
+        return held(facts)
     base, build = facts.get('base_tag', ''), facts.get('build', '')
     if not STABLE_TAG.fullmatch(base) or BUILD_TAG.fullmatch(base) or not BUILD_TAG.fullmatch(build):
         raise ValueError('invalid release names')
@@ -60,6 +62,19 @@ def compose(event: str, facts: dict) -> tuple[str, str, str | None]:
         fixes = 'fix' if count == '1' else 'fixes'
         return f'Fork {tag} ready (Hermes {base} + {count} {fixes}). Press Update all instances.', key, RELEASES + tag
     raise ValueError('unknown event')
+
+
+def held(facts: dict) -> tuple[str, str, str]:
+    """A green gate that did not end in a release: one push per gate run, whoever noticed first (the
+    gate when it could not start the publisher, else the publisher). The release names are optional:
+    a publish job that never started has not read them."""
+    gate, link = facts.get('gate', ''), facts.get('link', '')
+    if not re.fullmatch(r'[1-9]\d{0,19}', gate) or not LINK.fullmatch(link):
+        raise ValueError('invalid gate run')
+    base, build = facts.get('base_tag', ''), facts.get('build', '')
+    named = STABLE_TAG.fullmatch(base) and not BUILD_TAG.fullmatch(base) and BUILD_TAG.fullmatch(build)
+    what = f'Fork tests for Hermes {base} passed' if named else 'Fork tests passed'
+    return f'{what}, but nothing was published: {short(facts.get("reason", ""))}', f'gate/{gate}/not-published', link
 
 
 def luigi(event: str, facts: dict) -> tuple[str, str, str]:
@@ -118,7 +133,7 @@ def send(body: str, key: str, url: str | None = None, *, opener=None, sleep=time
 
 def main() -> None:
     event = os.environ['EVENT']
-    names = ('run', 'base_tag', 'build', 'tag', 'patches', 'reason', 'link', 'repairs')
+    names = ('run', 'gate', 'base_tag', 'build', 'tag', 'patches', 'reason', 'link', 'repairs')
     body, key, url = compose(event, {name: os.environ.get(name.upper(), '') for name in names})
     result = send(body, key, url)
     print(f'{event}: {body}')

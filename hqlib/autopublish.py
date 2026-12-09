@@ -1,13 +1,17 @@
 """The automatic publisher: turn one green gate run into the next distribution release, or do nothing.
 
-It runs only in the `publish` environment of the CI controller, after a gate run completed. It
-publishes with `publish.release` itself, the code behind `hq release`, and adds only what a
-machine without a maintainer needs: the gate run as receipt, short-lived tokens of a GitHub App
-that is installed on the distribution repository alone, and a fresh work clone.
+It runs only in the `publish` environment of the CI controller, when a green gate hands it its own
+run ID (gate job `handoff`): a gate the scheduled poll dispatched raises no workflow_run event, so
+the gate itself must start the publication. Nothing but that number is taken from the caller; the
+gate's evidence is verified here, after the gate run has finished. It publishes with
+`publish.release` itself, the code behind `hq release`, and adds only what a machine without a
+maintainer needs: the gate run as receipt, short-lived tokens of a GitHub App that is installed on
+the distribution repository alone, and a fresh work clone.
 
 Every reason not to publish that is nobody's fault (no App yet, a newer controller revision, a
-newer official release, the build already out) ends the job green with a notice. Anything else
-stops it red and asks for one phone notification.
+newer official release, the build already out) ends the job green with a notice and one phone
+notification: a green gate never ends in silence. Only a repeated trigger for a gate an earlier run
+already handled stays quiet. Anything else stops it red and asks for one phone notification.
 """
 from __future__ import annotations
 
@@ -34,12 +38,24 @@ DIST, DIST_ID, UPSTREAM = 'Zeus-Deus/hermes-fork', 1477949127, 'NousResearch/her
 PERMISSIONS = {'contents': 'write', 'workflows': 'write', 'metadata': 'read'}
 
 
+GATE_WAIT, GATE_PAUSE = 30 * 60, 20
+named: dict = {}   # the releases the gate names, once read: a failure before that has no names to report
+
+
 class Skip(Exception):
-    """Nothing to publish, and nothing is wrong."""
+    """Nothing to publish, and nothing is wrong. `quiet`: the owner has already been told."""
+
+    def __init__(self, reason: str, quiet: bool = False):
+        super().__init__(reason)
+        self.quiet = quiet
 
 
 def mask(value: str) -> None:
     print(f'::add-mask::{value}', flush=True)
+
+
+def plain(text) -> str:
+    return ' '.join(re.sub(r'[^A-Za-z0-9 ()_.,/+-]', ' ', str(text)).split())[:160]
 
 
 def emit(**values) -> None:
@@ -168,14 +184,50 @@ def actions_off(cfg) -> bool:
             and page_status(CI, '/actions') == 200)
 
 
+def settled(run_id: int) -> dict:
+    """The gate run once it has finished. Its handoff job starts this run while the gate is still
+    closing, and only a finished run has a conclusion and final jobs to verify."""
+    deadline = time.monotonic() + GATE_WAIT
+    while True:
+        run = api(f'repos/{CI}/actions/runs/{run_id}')
+        if run.get('status') == 'completed':
+            return run
+        if time.monotonic() > deadline:
+            raise Stop(f'gate run {run_id} did not finish within {GATE_WAIT // 60} minutes', EXIT_GATE)
+        time.sleep(GATE_PAUSE)
+
+
+def handled(run_id: int) -> int | None:
+    """An earlier publish run for this gate that ended green, whatever it decided. Its decision
+    stands and the owner was told then, so a repeated trigger is a no-op. A run that failed or was
+    cancelled does not count: triggering it again continues the publication."""
+    mine, page = int(os.environ.get('GITHUB_RUN_ID') or 0), 1
+    title = re.compile(rf'Publish after gate {run_id}(?: \(repeat\))?')
+    while True:
+        runs = api(f'repos/{CI}/actions/workflows/publish.yml/runs?branch=tools&status=success'
+                   f'&per_page=100&page={page}')['workflow_runs']
+        for run in runs:
+            if run['id'] != mine and run.get('conclusion') == 'success' and title.fullmatch(run.get('display_title') or ''):
+                return run['id']
+        if len(runs) < 100:
+            return None
+        page += 1
+
+
 def decide(cfg, run_id: int, sha: str, configured: bool):
     """Is this gate run still the release to make? Returns its verified evidence and candidate bundle."""
-    run = api(f'repos/{CI}/actions/runs/{run_id}')
+    run = settled(run_id)
     title = hosted_verdict.TITLE.fullmatch(run.get('display_title') or '')
-    if run.get('path') != '.github/workflows/shadow.yml' or run.get('conclusion') != 'success' or not title:
-        raise Skip('this is not a green gate for a new official release')
+    if run.get('path') != '.github/workflows/shadow.yml' or run.get('conclusion') != 'success':
+        # Not green: a red gate reports itself (gate jobs incident, alert); there was nothing to hand over.
+        raise Skip('this is not a green gate', quiet=True)
+    if not title:
+        raise Skip('this green gate tested a fixture, not a new official release')
     base_tag, _, build, _ = title.groups()
     emit(base_tag=base_tag, build=build)
+    named.update(base_tag=base_tag, build=build)
+    if earlier := handled(run_id):
+        raise Skip(f'publish run {earlier} already handled gate {run_id}', quiet=True)
     if not configured:
         raise Skip('the publisher App is not configured (environment publish has no App ID and key); '
                    f'the gate for {base_tag} is green and nothing was published')
@@ -265,7 +317,9 @@ def main() -> None:
             verdict, bundle = decide(cfg, run_id, sha, bool(app_id and key))
         except Skip as skip:
             print(f'::notice title=Nothing published::{skip}')
-            return emit(outcome='skipped')
+            if skip.quiet:
+                return emit(outcome='skipped')
+            return emit(outcome='skipped', notify='not-published', reason=plain(skip), link=link)
         publisher = Publisher(app_id, key)
         publisher.check()
         publisher.fresh()   # before the first git command that talks to the distribution
@@ -273,12 +327,12 @@ def main() -> None:
         git, count = materialize(cfg, verdict, bundle)
         state = publish.release(cfg, git, ci_run=str(run_id), controller=sha)
     except Stop as stop:
-        emit(outcome='failed', notify='publish-failed', reason=' '.join(re.sub(r'[^A-Za-z0-9 ()_.,/+-]', ' ', why(cfg, stop)).split())[:160],
-             link=link)
+        emit(outcome='failed', notify='publish-failed' if named else 'not-published', reason=plain(why(cfg, stop)), link=link)
         print(f'\n✗ {stop}', file=sys.stderr, flush=True)
         sys.exit(stop.code)
     except Exception:
-        emit(outcome='failed', notify='publish-failed', reason='the publisher stopped unexpectedly', link=link)
+        emit(outcome='failed', notify='publish-failed' if named else 'not-published',
+             reason='the publisher stopped unexpectedly', link=link)
         raise
     write_json(ROOT / 'release-evidence.json', state)
     emit(outcome='published', notify='ready', tag=state['tag'], patches=count)

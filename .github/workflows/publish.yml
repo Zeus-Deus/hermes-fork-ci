@@ -1,28 +1,29 @@
 name: Publish distribution
-run-name: ${{ github.event_name == 'workflow_run' && format('Publish after gate {0}', github.event.workflow_run.id) || inputs.run && format('Publish after gate {0} (repeat)', inputs.run) || 'Check the publisher App' }}
+run-name: ${{ inputs.run && format('Publish after gate {0}{1}', inputs.run, github.actor_id != '41898282' && ' (repeat)' || '') || 'Check the publisher App' }}
+# Started by the green gate itself (shadow.yml job `handoff`, the repository token, which may
+# dispatch workflows), not by a workflow_run event: a gate the poll dispatched raises none.
+# The owner dispatches it to repeat an interrupted publication, or with no input to check the App.
 on:
-  workflow_run:
-    workflows: ['Shadow gate']
-    types: [completed]
-    branches: [tools]
   workflow_dispatch:
     inputs:
       run:
-        description: Green gate run to publish again after an interruption. Empty = only check the publisher App.
+        description: Green gate run to publish (again, after an interruption). Empty = only check the publisher App.
         type: string
 permissions: {}
-# One publication at a time; a started one is never cancelled.
-concurrency:
-  group: publish-distribution
-  cancel-in-progress: false
 jobs:
   # The only job that can hold the publisher App key. It runs this revision of the controller, never
-  # candidate code, and stops green when there is no App or nothing to publish.
+  # candidate code, takes nothing from its caller but the gate run ID, and verifies that run itself.
   publish:
     if: >-
       github.repository == 'Zeus-Deus/hermes-fork-ci' && github.ref == 'refs/heads/tools' &&
-      ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
-       (github.event_name == 'workflow_dispatch' && github.actor_id == '100132710'))
+      github.event_name == 'workflow_dispatch' &&
+      (github.actor_id == '100132710' || (github.actor_id == '41898282' && inputs.run != ''))
+    # One publication at a time; a started one is never cancelled. A check without a gate run
+    # writes nothing and stays out of the queue, so it can never displace a waiting publication.
+    # A waiting one that a newer trigger displaces ends cancelled, and job notify reports it.
+    concurrency:
+      group: ${{ inputs.run && 'publish-distribution' || format('publisher-check-{0}', github.run_id) }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     environment: publish
@@ -42,7 +43,7 @@ jobs:
       - id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN: ${{ github.event.workflow_run.id || inputs.run }}
+          SOURCE_RUN: ${{ inputs.run }}
           PUBLISHER_APP_ID: ${{ secrets.PUBLISHER_APP_ID }}
           PUBLISHER_APP_PRIVATE_KEY: ${{ secrets.PUBLISHER_APP_PRIVATE_KEY }}
         run: |
@@ -59,10 +60,11 @@ jobs:
           if-no-files-found: error
   notify:
     needs: publish
-    # Also when the job died without saying why (timeout, runner loss) after it named the release.
+    # Also when the job died without saying why (timeout, runner loss, displaced while waiting for the
+    # lock): a green gate handed over never ends in silence.
     if: >-
       always() && (needs.publish.outputs.notify != '' ||
-      (needs.publish.outputs.base_tag != '' && (needs.publish.result == 'failure' || needs.publish.result == 'cancelled')))
+      (inputs.run != '' && (needs.publish.result == 'failure' || needs.publish.result == 'cancelled')))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: notify
@@ -72,7 +74,8 @@ jobs:
         with: {ref: '${{ github.sha }}', persist-credentials: false}
       - env:
           HARK_WEBHOOK_URL: ${{ secrets.HARK_WEBHOOK_URL }}
-          EVENT: ${{ needs.publish.outputs.notify || 'publish-failed' }}
+          EVENT: ${{ needs.publish.outputs.notify || (needs.publish.outputs.base_tag && 'publish-failed' || 'not-published') }}
+          GATE: ${{ inputs.run }}
           BASE_TAG: ${{ needs.publish.outputs.base_tag }}
           BUILD: ${{ needs.publish.outputs.build }}
           TAG: ${{ needs.publish.outputs.tag }}
