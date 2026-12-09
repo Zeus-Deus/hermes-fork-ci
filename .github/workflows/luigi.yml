@@ -1,0 +1,95 @@
+name: Luigi relay
+# Luigi (the repair agent) cannot reach the owner's phone. His comments on an incident issue end in a
+# fixed marker; this relays "opened a repair" and "gave up" as one push each, and starts the gate again
+# once the owner merged a repair (hqlib/luigi_relay.py). Only comments by luigi-fixer[bot] (numeric id)
+# start it; the schedule is the backstop. Nothing here reads comment text beyond the marker.
+on:
+  issue_comment:
+    types: [created]
+  schedule:
+    - cron: '23 */2 * * *'
+  workflow_dispatch:
+permissions: {}
+# Runs started by anyone else's comment skip every job; their own group keeps them from cancelling a pending relay.
+concurrency: luigi-relay-${{ (github.event_name != 'issue_comment' || github.event.comment.user.id == 364977143) && 'main' || github.run_id }}
+jobs:
+  scan:
+    if: >-
+      github.repository == 'Zeus-Deus/hermes-fork-ci' && github.ref == 'refs/heads/tools' && (github.event_name == 'schedule'
+      || (github.event_name == 'workflow_dispatch' && github.actor_id == '100132710')
+      || (github.event_name == 'issue_comment' && github.event.comment.user.id == 364977143))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {contents: read, issues: read, pull-requests: read}
+    outputs:
+      events: ${{ steps.scan.outputs.events }}
+      regate: ${{ steps.scan.outputs.regate }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m hqlib.luigi_relay scan
+  # The only job that can read the webhook. It gets validated facts, no token.
+  ping:
+    needs: scan
+    if: needs.scan.outputs.events != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: notify
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - env:
+          HARK_WEBHOOK_URL: ${{ secrets.HARK_WEBHOOK_URL }}
+          EVENTS: ${{ needs.scan.outputs.events }}
+        run: python3 -m hqlib.luigi_relay ping
+  mark:
+    needs: [scan, ping]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {contents: read, issues: write}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          EVENTS: ${{ needs.scan.outputs.events }}
+        run: python3 -m hqlib.luigi_relay mark
+  # The poll's own idempotent dispatcher: a gate starts only for an owner-merged repair newer than the last gate.
+  regate:
+    needs: scan
+    if: needs.scan.outputs.regate == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: shadow-stable-poll
+    permissions: {contents: read, actions: write}
+    outputs:
+      seen: ${{ steps.poll.outputs.seen }}
+      build: ${{ steps.poll.outputs.build }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - id: poll
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m hqlib.shadow_poll
+  seen:
+    needs: regate
+    if: needs.regate.outputs.seen != ''
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: notify
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - env:
+          HARK_WEBHOOK_URL: ${{ secrets.HARK_WEBHOOK_URL }}
+          EVENT: seen
+          BASE_TAG: ${{ needs.regate.outputs.seen }}
+          BUILD: ${{ needs.regate.outputs.build }}
+        run: python3 -m hqlib.notify

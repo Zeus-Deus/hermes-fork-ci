@@ -17,6 +17,8 @@ from .core import BUILD_TAG, STABLE_TAG
 
 RELEASES = 'https://github.com/Zeus-Deus/hermes-fork/releases/tag/'
 LINK = re.compile(r'https://github\.com/Zeus-Deus/hermes-fork-ci/(?:issues|actions/runs)/[1-9]\d{0,19}')
+REPAIR_PR = re.compile(r'https://github\.com/Zeus-Deus/hermes-fork-repairs/pull/[1-9]\d{0,9}')
+REPAIRS = re.compile(r'[1-9]\d{0,9}(?:\.[1-9]\d{0,9}){0,9}')
 UNSAFE = re.compile(r'[^A-Za-z0-9 ()_.,/+-]')
 RETRY_AFTER = (5, 20, 60)
 
@@ -32,6 +34,8 @@ def compose(event: str, facts: dict) -> tuple[str, str, str | None]:
         if not re.fullmatch(r'[1-9]\d{0,19}-[1-9]\d{0,3}', facts.get('run', '')):
             raise ValueError('invalid run')
         return 'Hermes fork notifications are on.', 'test/' + facts['run'], None
+    if event in ('luigi-pr', 'luigi-stop'):
+        return luigi(event, facts)
     base, build = facts.get('base_tag', ''), facts.get('build', '')
     if not STABLE_TAG.fullmatch(base) or BUILD_TAG.fullmatch(base) or not BUILD_TAG.fullmatch(build):
         raise ValueError('invalid release names')
@@ -42,6 +46,12 @@ def compose(event: str, facts: dict) -> tuple[str, str, str | None]:
         link = facts.get('link', '')
         if not LINK.fullmatch(link):
             raise ValueError('invalid link')
+        repairs = facts.get('repairs', '')
+        if repairs and event == 'red':
+            if not REPAIRS.fullmatch(repairs):
+                raise ValueError('invalid repairs')
+            return (f'Fork for {base} still fails after the approved repair: {short(facts.get("reason", ""))}',
+                    f'{key}/repair-{repairs}', link)
         return f'Fork for {base} failed checks: {short(facts.get("reason", ""))}', key, link
     if event == 'ready':
         tag, count = facts.get('tag', ''), facts.get('patches', '')
@@ -50,6 +60,22 @@ def compose(event: str, facts: dict) -> tuple[str, str, str | None]:
         fixes = 'fix' if count == '1' else 'fixes'
         return f'Fork {tag} ready (Hermes {base} + {count} {fixes}). Press Update all instances.', key, RELEASES + tag
     raise ValueError('unknown event')
+
+
+def luigi(event: str, facts: dict) -> tuple[str, str, str]:
+    """Luigi (the repair agent) opened a repair for an incident, or gave up on one. One push per
+    Luigi comment: the key is that comment's id."""
+    comment, base, link = facts.get('comment', ''), facts.get('base_tag', ''), facts.get('link', '')
+    if not re.fullmatch(r'[1-9]\d{0,19}', comment) or not STABLE_TAG.fullmatch(base) or BUILD_TAG.fullmatch(base):
+        raise ValueError('invalid Luigi event')
+    if event == 'luigi-pr':
+        if not REPAIR_PR.fullmatch(link):
+            raise ValueError('invalid link')
+        return (f'Luigi proposes a fix for your fork on Hermes {base} ({short(facts.get("patch", ""))}). '
+                'Review it; merging it tests and releases the fork.', f'luigi/{comment}', link)
+    if not LINK.fullmatch(link):
+        raise ValueError('invalid link')
+    return f'Luigi gave up on the fork for Hermes {base}: {short(facts.get("reason", ""))}', f'luigi/{comment}', link
 
 
 def send(body: str, key: str, url: str | None = None, *, opener=None, sleep=time.sleep) -> dict:
@@ -92,7 +118,7 @@ def send(body: str, key: str, url: str | None = None, *, opener=None, sleep=time
 
 def main() -> None:
     event = os.environ['EVENT']
-    names = ('run', 'base_tag', 'build', 'tag', 'patches', 'reason', 'link')
+    names = ('run', 'base_tag', 'build', 'tag', 'patches', 'reason', 'link', 'repairs')
     body, key, url = compose(event, {name: os.environ.get(name.upper(), '') for name in names})
     result = send(body, key, url)
     print(f'{event}: {body}')

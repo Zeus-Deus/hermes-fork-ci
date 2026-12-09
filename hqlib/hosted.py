@@ -10,7 +10,7 @@ import subprocess as sp
 import sys
 import tempfile
 
-from . import evidence, lab, ops, queue
+from . import evidence, lab, ops, queue, repairs
 from .core import BUILD_TAG, STABLE_TAG, Git, Stop, load_config
 
 SLICES = 12
@@ -163,15 +163,29 @@ def prepare(mode):
     rebuild = old != base_tag or repair_fixture
     git('checkout', '-q', '--detach', base if rebuild else build)
     if rebuild:
+        # Repairs the owner approved by merging Luigi's pull request replace the patch they repair,
+        # where they fit the replay exactly (hqlib/repairs.py). Only for a real new official release.
+        table = repairs.load(git, repairs.approved(), Path(tempfile.mkdtemp())) if mode == 'latest' else {}
+        applied = []
         for patch in patches:
+            if fix := repairs.find(table, git, patch):
+                repairs.apply(git, patch, fix); applied.append(str(fix.number)); continue
             try:
                 if replay_pick(git, cfg, base, patch) != 'ok':
                     raise Stop('patch is empty on the new base')
             except Stop:
                 source = patch.sources[0].split()[-1]
-                outputs(patch=patch.slug, patch_sha=patch.sha, last_pick=git('rev-parse', 'HEAD'),
+                last = git('rev-parse', 'HEAD')
+                outputs(patch=patch.slug, patch_sha=patch.sha, last_pick=last,
                         source=source if SHA.fullmatch(source) else patch.sha,
-                        file=(ops.unmerged(git) or ['queue'])[0]); raise
+                        file=(ops.unmerged(git) or ['queue'])[0], **({'repairs': '.'.join(applied)} if applied else {}))
+                # The repair base for Luigi: the replay up to the patch that stopped it (receipt job).
+                if last != base:
+                    git('branch', '-f', 'repair-base', last)
+                    git('bundle', 'create', str(Path('repair.bundle').resolve()), 'refs/heads/repair-base', '^' + base)
+                raise
+        if applied:
+            outputs(repairs='.'.join(applied))
     if repair_fixture and git('rev-parse', 'HEAD^{tree}') != 'e08a6c23af9ac5237938d269107aa41b882f3ec9':
         raise Stop('repaired fixture tree changed')
     if any(p.sha == 'f12cef1ec9335289955a966ce7efb4784b106843' for p in patches):

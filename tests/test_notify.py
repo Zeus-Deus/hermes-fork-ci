@@ -141,7 +141,7 @@ def tag(message):
 
 
 class PollTest(unittest.TestCase):
-    def run_poll(self, official, runs, base_line='Base: v0.23.6 ' + 'a' * 40):
+    def run_poll(self, official, runs, base_line='Base: v0.23.6 ' + 'a' * 40, approved=None):
         releases = {'repos/NousResearch/hermes-agent/releases/latest': official, 'repos/Zeus-Deus/hermes-fork/releases/latest': 'v0.0.3'}
 
         def api(path):
@@ -155,6 +155,7 @@ class PollTest(unittest.TestCase):
         with tempfile.NamedTemporaryFile('r') as out, \
              patch.dict(os.environ, {'GITHUB_REPOSITORY': 'Zeus-Deus/hermes-fork-ci', 'GITHUB_SHA': 'd' * 40, 'GITHUB_OUTPUT': out.name}), \
              patch.object(shadow_poll, 'api', side_effect=api), patch('hqlib.hosted.api', side_effect=api), \
+             patch.object(shadow_poll, 'approved_since', return_value=approved), \
              patch.object(shadow_poll.sp, 'run') as dispatch, contextlib.redirect_stdout(io.StringIO()):
             shadow_poll.main()
             return dispatch.call_count, out.read()
@@ -171,6 +172,8 @@ class PollTest(unittest.TestCase):
         # A new controller revision tests again, silently; the same revision does nothing.
         self.assertEqual(self.run_poll('v0.23.7', [self.title('v0.23.7', 'e' * 40)]), (1, ''))
         self.assertEqual(self.run_poll('v0.23.7', [self.title('v0.23.7')]), (0, ''))
+        # ...unless the owner merged a Luigi repair for this incident after the last gate.
+        self.assertEqual(self.run_poll('v0.23.7', [self.title('v0.23.7')], approved=4), (1, ''))
 
     def test_a_build_tag_without_one_valid_base_stops_the_poll(self):
         for line in ('', 'Base: v0.23.6', 'Base: v0.0.2 ' + 'a' * 40, 'Base: v0.23.6 short',

@@ -96,16 +96,23 @@ def alert(endpoint, run, mode, facts, checks, hints, link):
         return
     if version_key(base) <= version_key(build_base(load_config().dist, build, seed)):
         return print('No alert:', build, 'is already built on', base)
+    repaired = str(facts.get('repairs', ''))
+    if repaired:
+        # The gate tested a repair the owner approved (merged) and is still red: that is news, once
+        # per set of repairs, even when the incident had alerted before.
+        return emit(alert='red', base_tag=base, build=build, reason=why(facts, checks, hints)[:160], link=link,
+                    repairs=repaired)
     if not first_red(endpoint, run):
         return print('No alert: not the first red gate of this incident')
     emit(alert='red', base_tag=base, build=build, reason=why(facts, checks, hints)[:160], link=link)
 
 
-def report():
-    repo = os.environ['GITHUB_REPOSITORY']; endpoint = 'repos/'+repo
+def trusted_run(endpoint):
+    """The completed (or self-reporting) controller run named by SOURCE_RUN/SOURCE_ATTEMPT, or None
+    when a rerun superseded it. Raises for anything that is not a trusted controller run."""
     run = api(endpoint+'/actions/runs/'+str(int(os.environ['SOURCE_RUN'])))
     attempt = int(os.environ['SOURCE_ATTEMPT']); rid = run['id']
-    if run['run_attempt'] != attempt: return  # superseded by a rerun
+    if run['run_attempt'] != attempt: return None  # superseded by a rerun
     local_verdict = (str(rid) == os.environ.get('GITHUB_RUN_ID') and run['path'] == '.github/workflows/shadow.yml'
                      and os.environ.get('VERDICT') in ('failure','cancelled','skipped'))
     if (run['head_branch'] != 'tools' or run['head_repository']['id'] != int(os.environ['GITHUB_REPOSITORY_ID'])
@@ -115,7 +122,20 @@ def report():
         raise ValueError('not a trusted controller run')
     if local_verdict and not run['conclusion']:   # the gate reporting on itself has no conclusion yet
         run['conclusion'] = os.environ['VERDICT']
-    if run['conclusion'] == 'success': return
+    return run
+
+
+def mode_of(run):
+    return next((s for s in ('broken','fixture','latest') if run['display_title'].startswith('Shadow '+s)), 'poll')
+
+
+def marker_of(mode, facts):
+    return '<!-- shadow-incident:'+f'{mode}/{facts.get("base_tag","unresolved")}/{facts.get("build","unresolved")}'+' -->'
+
+
+def gather(endpoint, rid, attempt):
+    """(facts, failed test file hints, failed check names) of one run: bounded JSON from its own
+    artifacts and job list, read as data."""
     facts = {}
     file_hints = set()
     artifacts = pages(endpoint+f'/actions/runs/{rid}/artifacts','artifacts')
@@ -136,30 +156,47 @@ def report():
             if SHA.fullmatch(str(data.get(k,''))): facts[k] = data[k]
         for k in ('patch','file','base_tag','build'):
             if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,255}',str(data.get(k,''))): facts[k] = data[k]
+        if re.fullmatch(r'[1-9][0-9]{0,9}(\.[1-9][0-9]{0,9}){0,9}', str(data.get('repairs',''))): facts['repairs'] = data['repairs']
     jobs = list(pages(endpoint+f'/actions/runs/{rid}/attempts/{attempt}/jobs','jobs'))
-    failed = [j for j in jobs if j['conclusion'] in ('failure','timed_out','cancelled','action_required') and j['name'] != 'verdict']
+    failed = [j for j in jobs if j['conclusion'] in ('failure','timed_out','cancelled','action_required')
+              and j['name'] not in ('verdict', 'receipt')]
     checks = [j['name'] for j in failed if re.fullmatch(r'[A-Za-z0-9 ()_.,/-]{1,120}', j['name'])]
-    mode = next((s for s in ('broken','fixture','latest') if run['display_title'].startswith('Shadow '+s)), 'poll')
-    key = f'{mode}/{facts.get("base_tag","unresolved")}/{facts.get("build","unresolved")}'
-    marker = '<!-- shadow-incident:'+key+' -->'
+    return facts, sorted(file_hints), checks
+
+
+def report():
+    repo = os.environ['GITHUB_REPOSITORY']; endpoint = 'repos/'+repo
+    run = trusted_run(endpoint)
+    if not run or run['conclusion'] == 'success': return
+    rid, attempt = run['id'], run['run_attempt']
+    facts, hints, checks = gather(endpoint, rid, attempt)
+    file_hints = set(hints)
+    mode = mode_of(run)
+    marker = marker_of(mode, facts)
+    key = marker.removeprefix('<!-- shadow-incident:').removesuffix(' -->')
     fields = dict(schema=1, shadow=True, actionable=False, incident=key, repo_id=run['repository']['id'],
                   run_id=rid, attempt=attempt, controller=run['head_sha'], conclusion=run['conclusion'],
                   base=facts.get('base'), candidate=facts.get('tip'), last_successful_pick=facts.get('last_pick'),
                   patch=facts.get('patch'), patch_sha=facts.get('patch_sha'), source_sha=facts.get('source'),
                   failed_checks=checks or ['verdict'], file=facts.get('file') or next(iter(sorted(file_hints)),None),
                   failed_test_files=sorted(file_hints)[:32], run_url=run['html_url'])
-    body=marker+'\nShadow only. No release or repair requested.\n\n```json\n'+json.dumps(fields,indent=2)+'\n```\n'
+    body=(marker+'\nWritten by the gate; nothing was released. When the failure names one patch, a repair request '
+          'signed for Luigi follows below.\n\n```json\n'+json.dumps(fields,indent=2)+'\n```\n')
     issues = list(incident_matches(repo, marker))
     if len(issues)>1: raise ValueError('duplicate incident')
     payload = {'title':'Shadow gate: '+key, 'body':body}
     target=endpoint+'/issues'
     if issues:
         prior=json.loads(issues[0]['body'].split('```json\n')[1].split('\n```')[0]); payload['state']='open'
-        if (prior['run_id'],prior['attempt']) > (rid,attempt): return
+        # Already reported (the gate reports on itself before this workflow_run report): keep the
+        # body, which may carry the gate's signed receipt by now.
+        if (prior['run_id'],prior['attempt']) >= (rid,attempt): return
         target += '/'+str(issues[0]['number'])
     result=json.loads(sp.check_output(['gh','api','-X','PATCH' if issues else 'POST',target,'--input','-'],input=json.dumps(payload).encode()))
     if api(endpoint+'/issues/'+str(result['number']))['body']!=body: raise ValueError('issue read-back failed')
     print(result['html_url'])
+    if os.environ.get('GITHUB_OUTPUT'):
+        emit(issue=str(int(result['number'])))
     alert(endpoint, run, mode, facts, checks, sorted(file_hints), result['html_url'])
 
 

@@ -50,6 +50,13 @@ jobs:
           name: incident-${{ github.run_attempt }}
           path: incident.json
           if-no-files-found: error
+      # A patch that no longer applies: the replay up to it, the base of Luigi's repair (job receipt).
+      - if: failure() && hashFiles('repair.bundle') != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: repair-${{ github.run_attempt }}
+          path: repair.bundle
+          if-no-files-found: error
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: candidate-${{ github.run_attempt }}
@@ -210,6 +217,8 @@ jobs:
       build: ${{ steps.report.outputs.build }}
       reason: ${{ steps.report.outputs.reason }}
       link: ${{ steps.report.outputs.link }}
+      repairs: ${{ steps.report.outputs.repairs }}
+      issue: ${{ steps.report.outputs.issue }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with: {persist-credentials: false}
@@ -243,4 +252,27 @@ jobs:
           BUILD: ${{ needs.incident.outputs.build }}
           REASON: ${{ needs.incident.outputs.reason }}
           LINK: ${{ needs.incident.outputs.link }}
+          REPAIRS: ${{ needs.incident.outputs.repairs }}
         run: python3 -m hqlib.notify
+  # A failure that names one patch becomes a repair request for Luigi: a receipt signed with the
+  # reporter key, and the repair base published to the repairs repository (hqlib/luigi_receipt.py).
+  # The only job that can read those two keys. It runs this controller, never candidate code.
+  receipt:
+    needs: [verdict, incident]
+    if: always() && needs.incident.outputs.issue != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: reporter
+    permissions: {contents: read, actions: read, issues: write}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.run_id }}
+          SOURCE_ATTEMPT: ${{ github.run_attempt }}
+          VERDICT: ${{ needs.verdict.result }}
+          ISSUE: ${{ needs.incident.outputs.issue }}
+          LUIGI_RECEIPT_KEY: ${{ secrets.LUIGI_RECEIPT_KEY }}
+          REPAIRS_DEPLOY_KEY: ${{ secrets.REPAIRS_DEPLOY_KEY }}
+        run: python3 -m hqlib.luigi_receipt

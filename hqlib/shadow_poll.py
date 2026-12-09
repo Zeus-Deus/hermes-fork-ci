@@ -18,6 +18,15 @@ def build_base(dist, build, seed):
     return base
 
 
+def approved_since(last, base, build):
+    """Number of a repair the owner merged after the last gate for this release pair, for its incident."""
+    from . import repairs
+    for fix in repairs.approved():
+        if fix.merged_at > last and fix.issue and repairs.incident_issue(fix.issue, base, build):
+            return fix.number
+    return None
+
+
 def main():
     cfg = load_config(); repo = os.environ['GITHUB_REPOSITORY']
     base, build = stable(cfg.upstream, 'latest', STABLE_TAG), stable(cfg.dist, 'latest', BUILD_TAG)
@@ -36,8 +45,8 @@ def main():
         if not {'Shadow fixture cold', 'Shadow fixture warm'} <= {r['display_title'] for r in fixtures if r['head_sha'] == os.environ['GITHUB_SHA'] and r['conclusion'] == 'success'}:
             print('Waiting for successful cold and warm fixture verdicts on this revision.')
             return
-    # Consult only this workflow's previous bot dispatches, not issue or PR text.
-    page = 1; seen = False; known = False
+    # Consult this workflow's previous bot dispatches; for approved repairs, ids and Luigi's fixed marker only.
+    page = 1; seen = False; known = False; last = ''
     while True:
         runs = api(f'repos/{repo}/actions/workflows/shadow.yml/runs?branch=tools&actor=github-actions%5Bbot%5D&event=workflow_dispatch&per_page=100&page={page}')['workflow_runs']
         for run in runs:
@@ -46,8 +55,13 @@ def main():
                 raise ValueError('previously polled upstream tag moved')
             known |= title.startswith('Shadow latest ' + base + '/')
             seen |= title == 'Shadow latest ' + pin and run['head_sha'] == os.environ['GITHUB_SHA']
+            if title == 'Shadow latest ' + pin:
+                last = max(last, run.get('created_at') or '')
         if len(runs) < 100: break
         page += 1
+    if seen and (fresh := approved_since(last, base, build)):
+        print(f'The owner approved Luigi repair #{fresh} after the last gate for these releases: testing again.')
+        seen = False
     if not seen:
         sp.run(['gh','workflow','run','shadow.yml','--repo',repo,'--ref','tools','-f','mode=latest','-f','pin='+pin],check=True)
         if not known:   # the first gate ever dispatched for this official release: tell the owner once
