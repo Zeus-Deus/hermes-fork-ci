@@ -1,0 +1,54 @@
+diff --git a/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx b/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
+index c63867c29dbc63384c90f5352a3ad211ae91f287..436e7db563badc10a9b072b369dbe866878d916a 100644
+--- a/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
++++ b/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
+@@ -1345,8 +1344,0 @@ export const PluginsTab = memo(function PluginsTab({
+-<<<<<<< ours
+-      <PluginActions
+-        checkForUpdates={installedOnly}
+-        install={!installedOnly || settingsOwnerElsewhere(owner)}
+-        pendingUpdates={pendingUpdateCount}
+-        profile={profile}
+-      />
+-=======
+@@ -1357,0 +1350 @@ export const PluginsTab = memo(function PluginsTab({
++          pendingUpdates={pendingUpdateCount}
+@@ -1361 +1353,0 @@ export const PluginsTab = memo(function PluginsTab({
+->>>>>>> theirs
+@@ -1415,30 +1406,0 @@ export const PluginsTab = memo(function PluginsTab({
+-<<<<<<< ours
+-    <CatalogBrowser
+-      agentLayout={agentLayout}
+-      drilldownActive={drilldownActive}
+-      // Installing is the Capabilities page's, which reaches only the open machine's agents: an agent
+-      // on another machine keeps its one way in here.
+-      headerActions={headerActions}
+-      installedEntries={installedEntries}
+-      installedFailed={status === 'error'}
+-      // An agent's own Plugins page is its installed plugins and nothing else, like a phone's list
+-      // of installed apps: switch one, or uninstall it. Installing is the Capabilities page's.
+-      installedOnly={installedOnly}
+-      installedPending={status !== 'ready' || !ownsList}
+-      isInstalled={isInstalled}
+-      kind="plugins"
+-      matchInstalled={matchInstalled}
+-      notice={notice}
+-      onDrilldownChange={onDrilldownChange}
+-      // A plugin row's `source` IS its catalog tier (catalog-data.ts::catalogEntry);
+-      // CatalogEntry has no `tier` field, so don't "fix" this to entry.tier.
+-      onInstall={handleInstall}
+-      onQueryChange={onQueryChange}
+-      onUpdateAll={onUpdateAll}
+-      query={query}
+-      renderInstalledAction={renderInstalledAction}
+-      renderInstalledDetail={renderInstalledDetail}
+-      selectedEntryId={selectedEntryId}
+-      updateAllRunning={updateAllRunning}
+-    />
+-=======
+@@ -1466,0 +1429 @@ export const PluginsTab = memo(function PluginsTab({
++        onUpdateAll={onUpdateAll}
+@@ -1470,0 +1434 @@ export const PluginsTab = memo(function PluginsTab({
++        updateAllRunning={updateAllRunning}
+@@ -1480 +1443,0 @@ export const PluginsTab = memo(function PluginsTab({
+->>>>>>> theirs

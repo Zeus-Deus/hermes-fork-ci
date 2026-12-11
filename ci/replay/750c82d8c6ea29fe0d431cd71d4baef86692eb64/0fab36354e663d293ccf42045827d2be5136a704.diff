@@ -1,0 +1,22 @@
+diff --git a/apps/desktop/src/app/chat/composer/context-menu.tsx b/apps/desktop/src/app/chat/composer/context-menu.tsx
+index 63068d3415faab850ca9be649cd962a7823937e4..c703e81e2634b89292ddd7d6fc9b434cd70d5827 100644
+--- a/apps/desktop/src/app/chat/composer/context-menu.tsx
++++ b/apps/desktop/src/app/chat/composer/context-menu.tsx
+@@ -206,3 +205,0 @@ interface ContextMenuProps {
+-<<<<<<< ours
+-  sessionKey?: null | string
+-=======
+@@ -211 +208 @@ interface ContextMenuProps {
+->>>>>>> theirs
++  sessionKey?: null | string
+diff --git a/apps/desktop/src/app/chat/composer/index.tsx b/apps/desktop/src/app/chat/composer/index.tsx
+index fa6e0d6f4417108d6741f05ed19d9e99cfa8d257..87be72a81ade093c2b0ed3c5aa5936df3afa159d 100644
+--- a/apps/desktop/src/app/chat/composer/index.tsx
++++ b/apps/desktop/src/app/chat/composer/index.tsx
+@@ -1476,3 +1475,0 @@ export function ChatBar({
+-<<<<<<< ours
+-      sessionKey={activeQueueSessionKey}
+-=======
+@@ -1480 +1477 @@ export function ChatBar({
+->>>>>>> theirs
++      sessionKey={activeQueueSessionKey}

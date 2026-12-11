@@ -1,0 +1,92 @@
+diff --git a/hermes_cli/cli_chat_turn_mixin.py b/hermes_cli/cli_chat_turn_mixin.py
+index bc9836287e0a8e2522df0f42cf9444ad32e62770..7240b0ec8101d7a007bd83e998bf746ccb33004c 100644
+--- a/hermes_cli/cli_chat_turn_mixin.py
++++ b/hermes_cli/cli_chat_turn_mixin.py
+@@ -991,3 +991,3 @@ def print_reply_box(cli, response, *, mode=None):
+-<<<<<<< ours
+-        from hermes_cli.cli_modern_layout import answer_label, closing_separator
+-        _cprint(answer_label())
++        from hermes_cli.cli_modern_layout import TEXT_HANG, closing_separator, open_text_block, text_lead
++        _cprint(open_text_block())
++        _prefixes = (text_lead(), TEXT_HANG)
+@@ -997 +997,2 @@ def print_reply_box(cli, response, *, mode=None):
+-        # and split URLs too), and rendered markdown by rich itself.
++        # and split URLs too), and rendered markdown by rich itself. The block's 2-cell
++        # glyph lead/hang narrows the width either way.
+@@ -1001,0 +1003 @@ def print_reply_box(cli, response, *, mode=None):
++            _width = _terminal_width_for_streaming() - len(TEXT_HANG)
+@@ -1003 +1005 @@ def print_reply_box(cli, response, *, mode=None):
+-            _text = "\n".join(wrap_answer_rows(response, _terminal_width_for_streaming(), strip=_strip))
++            _text = "\n".join(wrap_answer_rows(response, _width, strip=_strip))
+@@ -1005 +1007 @@ def print_reply_box(cli, response, *, mode=None):
+-                _text = realign_markdown_tables(_text, _terminal_width_for_streaming())
++                _text = realign_markdown_tables(_text, _width)
+@@ -1007 +1009 @@ def print_reply_box(cli, response, *, mode=None):
+-                                style=_resp_text, soft_wrap=True)
++                                style=_resp_text, soft_wrap=True, line_prefixes=_prefixes)
+@@ -1010,8 +1012,2 @@ def print_reply_box(cli, response, *, mode=None):
+-                                style=_resp_text, soft_wrap=not _word)
+-=======
+-        from hermes_cli.cli_modern_layout import TEXT_HANG, closing_separator, open_text_block, text_lead
+-        _cprint(open_text_block())
+-        ChatConsole().print(_render_final_assistant_content(response, mode=mode),
+-                            style=_resp_text, soft_wrap=True,  # terminal wraps; resize re-flows
+-                            line_prefixes=(text_lead(), TEXT_HANG))
+->>>>>>> theirs
++                                style=_resp_text, soft_wrap=not _word,  # "terminal": resize re-flows
++                                line_prefixes=_prefixes)
+diff --git a/hermes_cli/cli_stream_mixin.py b/hermes_cli/cli_stream_mixin.py
+index 929c906d003b6e1ae31450b1de423d0b0ee5c61a..2592a6bb9a76090bc34b1f7758cb2a420e2796b5 100644
+--- a/hermes_cli/cli_stream_mixin.py
++++ b/hermes_cli/cli_stream_mixin.py
+@@ -484,3 +484,3 @@ class CLIStreamMixin:
+-<<<<<<< ours
+-    def _emit_stream_line(self, printed_line: str, *, source_row: str | None = None) -> None:
+-        """Print one response line with the skin's true-color text escape (if any).
++    def _emit_stream_line(self, printed_line: str, plain: bool = False, *, source_row: str | None = None) -> None:
++        """Print one response line with the skin's true-color text escape (if any); ``plain``
++        lines carry their own colours (highlighted code, table rules).
+@@ -492 +492,2 @@ class CLIStreamMixin:
+-        _tc = getattr(self, "_stream_text_ansi", "")
++        _tc = "" if plain else getattr(self, "_stream_text_ansi", "")
++        modern = getattr(self, "_modern_layout", False)
+@@ -496,2 +497,3 @@ class CLIStreamMixin:
+-        # and table rows are left whole, and a resize no longer re-flows these rows.
+-        if getattr(self, "_answer_wrap_word", False):
++        # and table rows are left whole, and a resize no longer re-flows these rows. The glyph
++        # layout's 2-cell lead/hang narrows the width; its ``plain`` rows (code, tables) stay whole.
++        if getattr(self, "_answer_wrap_word", False) and not plain:
+@@ -499 +501,2 @@ class CLIStreamMixin:
+-            from hermes_cli.cli_modern_layout import wrap_stream_row
++            from hermes_cli.cli_modern_layout import TEXT_HANG, wrap_stream_row
++            width = _terminal_width_for_streaming() - (len(TEXT_HANG) if modern else 0)
+@@ -501 +504 @@ class CLIStreamMixin:
+-                printed_line, _terminal_width_for_streaming(), source_row=source_row,
++                printed_line, width, source_row=source_row,
+@@ -504,12 +507,5 @@ class CLIStreamMixin:
+-            _cprint(f"{_STREAM_PAD}{_tc}{row}{_RST}" if _tc else f"{_STREAM_PAD}{row}")
+-=======
+-    def _emit_stream_line(self, printed_line: str, plain: bool = False) -> None:
+-        """Print one response line with the skin's true-color text escape (if any); ``plain``
+-        lines carry their own colours (highlighted code, table rules)."""
+-        from cli import _RST, _STREAM_PAD, _cprint
+-        _tc = "" if plain else getattr(self, "_stream_text_ansi", "")
+-        pad = _STREAM_PAD
+-        if getattr(self, "_modern_layout", False):
+-            from hermes_cli.cli_modern_layout import TEXT_HANG, text_lead
+-            pad = text_lead() if self.__dict__.pop("_text_lead_pending", False) else TEXT_HANG
+-        _cprint(f"{pad}{_tc}{printed_line}{_RST}" if _tc else f"{pad}{printed_line}")
++            pad = _STREAM_PAD
++            if modern:
++                from hermes_cli.cli_modern_layout import TEXT_HANG, text_lead
++                pad = text_lead() if self.__dict__.pop("_text_lead_pending", False) else TEXT_HANG
++            _cprint(f"{pad}{_tc}{row}{_RST}" if _tc else f"{pad}{row}")
+@@ -538 +533,0 @@ class CLIStreamMixin:
+->>>>>>> theirs
+diff --git a/tests/hermes_cli/test_cli_modern_layout.py b/tests/hermes_cli/test_cli_modern_layout.py
+index eb02313513a507b271e3919da6eefd0a2970a7a3..1114a5904ed894ae2c3051f31f7648d7054a6c3f 100644
+--- a/tests/hermes_cli/test_cli_modern_layout.py
++++ b/tests/hermes_cli/test_cli_modern_layout.py
+@@ -290,0 +291,2 @@ def _run_wrapped_turn(monkeypatch, width: int, *, wrap: bool, modern: bool = Tru
++    if modern:  # the glyph-led block: "☤ " leads the first row, the rest hang 2 cells under it
++        return [row[2:] for row in rows if row.strip() and not set(row.strip()) <= set("─╭╮╰╯")]

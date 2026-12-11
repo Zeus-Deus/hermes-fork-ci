@@ -1,0 +1,30 @@
+diff --git a/tui_gateway/command_discovery.py b/tui_gateway/command_discovery.py
+index cfff769b79988a7eb2381e100e80c8af2248cef2..28111b70dd85a5ac8217d174e2f1e1d1e409e140 100644
+--- a/tui_gateway/command_discovery.py
++++ b/tui_gateway/command_discovery.py
+@@ -409 +408,0 @@ def _build_command_catalog(load_cfg, module_loader) -> tuple[dict, bool]:
+-<<<<<<< ours
+@@ -431,21 +429,0 @@ def _build_command_catalog(load_cfg, module_loader) -> tuple[dict, bool]:
+-        "pairs": cat.pairs, "sub": {k: v[:] for k, v in module_loader("hermes_cli.commands").SUBCOMMANDS.items()},
+-=======
+-    with scope if scope is not None else contextlib.nullcontext():
+-        try:
+-            _catalog_quick_commands(cat, load_cfg)
+-        except Exception as e:
+-            logger.debug("quick_commands discovery failed", exc_info=True)
+-            warning = f"quick_commands discovery unavailable: {e}"
+-        try:
+-            _catalog_plugin_commands(cat, module_loader)
+-        except Exception as e:
+-            logger.debug("plugin command discovery failed", exc_info=True)
+-            plugin_error = str(e) or type(e).__name__
+-            warning = warning or f"plugin command discovery unavailable: {e}"
+-        try:
+-            collision_note = _catalog_skills(cat, skills, module_loader)  # always runs: skills must list even when a loader failed
+-            warning = warning or collision_note
+-        except Exception as e:
+-            logger.debug("skill discovery failed", exc_info=True)
+-            warning = f"skill discovery unavailable: {e}"
+-    return {
+@@ -455 +432,0 @@ def _build_command_catalog(load_cfg, module_loader) -> tuple[dict, bool]:
+->>>>>>> theirs

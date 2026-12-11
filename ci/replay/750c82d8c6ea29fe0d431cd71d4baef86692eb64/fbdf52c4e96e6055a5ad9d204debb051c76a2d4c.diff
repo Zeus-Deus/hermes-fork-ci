@@ -1,0 +1,112 @@
+diff --git a/apps/desktop/src/store/profile.ts b/apps/desktop/src/store/profile.ts
+index a13777dbdf82f8eb17ffc498a2000fd876814586..fb35f615dde87ab11fa5aca4fa95c5950c8560ce 100644
+--- a/apps/desktop/src/store/profile.ts
++++ b/apps/desktop/src/store/profile.ts
+@@ -1243 +1243,4 @@ function createPickActivationGuard(intent: number): {
+-<<<<<<< ours
++//
++// Each attempt is also a foreground pick: a newer pick (another square, a source
++// switch) aborts it, so a slow dial can neither keep the newer one waiting on
++// the switch mutex nor publish its profile after the newer one landed.
+@@ -1253,7 +1255,0 @@ function runRailSwitch(
+-=======
+-//
+-// Each attempt is a foreground pick: a newer pick (another square, a source
+-// switch) aborts it, so a slow dial can neither keep the newer one waiting on
+-// the switch mutex nor publish its profile after the newer one landed.
+-function runRailSwitch(target: string, failedTitle: string, onActivated?: () => Promise<void>): void {
+->>>>>>> theirs
+@@ -1278 +1273,0 @@ function runRailSwitch(target: string, failedTitle: string, onActivated?: () =>
+-<<<<<<< ours
+@@ -1280,0 +1276 @@ function runRailSwitch(target: string, failedTitle: string, onActivated?: () =>
++    const pick = claimForegroundPick(restoreDraftToLiveRoute)
+@@ -1281,0 +1278,9 @@ function runRailSwitch(target: string, failedTitle: string, onActivated?: () =>
++    const signal = guard ? AbortSignal.any([pick, guard.signal]) : pick
++    const superseded = () => signal.aborted || (guard !== null && currentNewChatIntent() !== pickIntent)
++
++    if (connectionId) {
++      // The profile door bumps this itself; boot's primary adoption yields to
++      // any pick made while it was resolving (#134889).
++      profileSelectionRevision += 1
++    }
++
+@@ -1284,2 +1289,7 @@ function runRailSwitch(target: string, failedTitle: string, onActivated?: () =>
+-          ...(guard ? { beforeActivate: guard.beforeActivate, signal: guard.signal } : {}),
+-          rejectIfNotActivated: true
++          ...(guard ? { beforeActivate: guard.beforeActivate } : {}),
++          rejectIfNotActivated: true,
++          signal
++        })
++      : ensureGatewayProfile(target, {
++          ...(isRetry && forceLegacyRouteOnRetry ? { forceLegacyRoute: true } : {}),
++          signal
+@@ -1287 +1296,0 @@ function runRailSwitch(target: string, failedTitle: string, onActivated?: () =>
+-      : ensureGatewayProfile(target, isRetry && forceLegacyRouteOnRetry ? { forceLegacyRoute: true } : undefined)
+@@ -1291 +1300 @@ function runRailSwitch(target: string, failedTitle: string, onActivated?: () =>
+-        if (guard && (guard.signal.aborted || currentNewChatIntent() !== pickIntent)) {
++        if (superseded()) {
+@@ -1306 +1315 @@ function runRailSwitch(target: string, failedTitle: string, onActivated?: () =>
+-        if (guard && (guard.signal.aborted || currentNewChatIntent() !== pickIntent)) {
++        if (superseded()) {
+@@ -1312,22 +1320,0 @@ function runRailSwitch(target: string, failedTitle: string, onActivated?: () =>
+-=======
+-  const attempt = (): void => {
+-    const signal = claimForegroundPick(restoreDraftToLiveRoute)
+-
+-    if (connectionId) {
+-      // The profile door bumps this itself; boot's primary adoption yields to
+-      // any pick made while it was resolving (#134889).
+-      profileSelectionRevision += 1
+-    }
+-
+-    const activation = connectionId
+-      ? ensureGatewayAgent(connectionId, target, { rejectIfNotActivated: true, signal })
+-      : ensureGatewayProfile(target, { signal })
+-
+-    void trackProfileSwitch(target, activation, attempt)
+-      .then(() => (signal.aborted ? undefined : onActivated?.()))
+-      .catch((error: unknown) => {
+-        if (signal.aborted) {
+-          return
+-        }
+-
+->>>>>>> theirs
+@@ -1338 +1324,0 @@ function runRailSwitch(target: string, failedTitle: string, onActivated?: () =>
+-<<<<<<< ours
+@@ -1340,0 +1327 @@ function runRailSwitch(target: string, failedTitle: string, onActivated?: () =>
++        settleForegroundPick(pick)
+@@ -1342,3 +1328,0 @@ function runRailSwitch(target: string, failedTitle: string, onActivated?: () =>
+-=======
+-      .finally(() => settleForegroundPick(signal))
+->>>>>>> theirs
+@@ -1525 +1509,4 @@ export function newSessionInAgent(route: AgentProfileRoute): void {
+-<<<<<<< ours
++  // A foreground pick like a rail square: the newest one wins, and a
++  // superseded dial stays quiet.
++  const pick = claimForegroundPick()
++  const signal = AbortSignal.any([pick, guard.signal])
+@@ -1529 +1516 @@ export function newSessionInAgent(route: AgentProfileRoute): void {
+-    signal: guard.signal
++    signal
+@@ -1532 +1519 @@ export function newSessionInAgent(route: AgentProfileRoute): void {
+-      if (guard.signal.aborted || currentNewChatIntent() !== intent) {
++      if (signal.aborted || currentNewChatIntent() !== intent) {
+@@ -1544 +1531 @@ export function newSessionInAgent(route: AgentProfileRoute): void {
+-      if (guard.signal.aborted || currentNewChatIntent() !== intent) {
++      if (signal.aborted || currentNewChatIntent() !== intent) {
+@@ -1556,0 +1544 @@ export function newSessionInAgent(route: AgentProfileRoute): void {
++      settleForegroundPick(pick)
+@@ -1558,13 +1545,0 @@ export function newSessionInAgent(route: AgentProfileRoute): void {
+-=======
+-  // A foreground pick like a rail square: the newest one wins, and a
+-  // superseded dial stays quiet.
+-  const signal = claimForegroundPick()
+-  void ensureGatewayAgent(captured.connectionId, captured.profile, { rejectIfNotActivated: true, signal })
+-    .then(() => (signal.aborted ? undefined : commitPick()))
+-    .catch((error: unknown) => {
+-      if (!signal.aborted) {
+-        notifyError(error, `Failed to open profile "${captured.profile}"`)
+-      }
+-    })
+-    .finally(() => settleForegroundPick(signal))
+->>>>>>> theirs

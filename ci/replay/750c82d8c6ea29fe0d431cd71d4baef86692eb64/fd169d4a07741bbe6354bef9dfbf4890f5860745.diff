@@ -1,0 +1,12 @@
+diff --git a/tui_gateway/server.py b/tui_gateway/server.py
+index f355c84ef4a8db2511ba7a2bb24b9c3bf24bf5e5..b1bd4158cd73f44b9ff39c3cbedded5b6bb921d6 100644
+--- a/tui_gateway/server.py
++++ b/tui_gateway/server.py
+@@ -1995,3 +1994,0 @@ for _m in (
+-<<<<<<< ours
+-    _methods_complete_helpers, _methods_slash, _methods_voice, _methods_voice_listener, _methods_browser,
+-=======
+@@ -1999,2 +1996 @@ for _m in (
+-    _methods_complete_helpers, _methods_slash, _methods_voice, _methods_browser,
+->>>>>>> theirs
++    _methods_complete_helpers, _methods_slash, _methods_voice, _methods_voice_listener, _methods_browser,

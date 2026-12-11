@@ -1,0 +1,14 @@
+diff --git a/hermes_cli/runtime_provider_custom.py b/hermes_cli/runtime_provider_custom.py
+index 1f067669f3ab3a43611e22db5da938ec11d43fd4..cbd15e26dc46ebac230dba5044452e453a280191 100644
+--- a/hermes_cli/runtime_provider_custom.py
++++ b/hermes_cli/runtime_provider_custom.py
+@@ -927,2 +926,0 @@ def _resolve_direct_alias_runtime(requested_provider: str, explicit_api_key: str
+-<<<<<<< ours
+-    declared, entry_key = _owning_entry_credential(rp, base_url)
+@@ -932 +930 @@ def _resolve_direct_alias_runtime(requested_provider: str, explicit_api_key: str
+-    candidates = [(explicit_api_key or "").strip(), "" if "${" in model_literal else model_literal,
++    candidates = [explicit_key, "" if "${" in model_literal else model_literal,
+@@ -934,3 +931,0 @@ def _resolve_direct_alias_runtime(requested_provider: str, explicit_api_key: str
+-=======
+-    candidates = [explicit_key, _model_cfg_key_env_for(rp._get_model_config(), base_url),
+->>>>>>> theirs
