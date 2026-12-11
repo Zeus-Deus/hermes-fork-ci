@@ -1,0 +1,13 @@
+diff --git a/tests/gateway/test_goal_verdict_send.py b/tests/gateway/test_goal_verdict_send.py
+index a76cdcf38e78890abd6224d2c994a33b7166ab7e..bcc5b5a123e659d28df885515b5aabae36beefdf 100644
+--- a/tests/gateway/test_goal_verdict_send.py
++++ b/tests/gateway/test_goal_verdict_send.py
+@@ -201 +200,0 @@ async def test_user_turn_revives_blocked_goal_before_gateway_run(hermes_home, mo
+-    event = _event()
+@@ -202,0 +202,4 @@ async def test_user_turn_revives_blocked_goal_before_gateway_run(hermes_home, mo
++    # The goal is blocked before the user's answer arrives: the post-turn judge skips a goal
++    # created after its turn arrived.
++    _blocked_goal(entry.session_id)
++    event = _event()
+@@ -205 +207,0 @@ async def test_user_turn_revives_blocked_goal_before_gateway_run(hermes_home, mo
+-    _blocked_goal(entry.session_id)

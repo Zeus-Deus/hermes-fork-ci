@@ -1,0 +1,7 @@
+diff --git a/apps/docs/content/en/user-guide/configuring-models.md b/apps/docs/content/en/user-guide/configuring-models.md
+index 7bfbf57d5f928062a18e907a631f6cf4644b1183..a0e6b5b5862361b02fa090b75acda2a9f24ea50e 100644
+--- a/apps/docs/content/en/user-guide/configuring-models.md
++++ b/apps/docs/content/en/user-guide/configuring-models.md
+@@ -241 +241 @@ providers:
+-<a id="cyber_access_programs"></a>**`cyber_access_programs`** — set this capability to `true` only on a `transport: codex_responses` relay that serves you alone, uses the same OpenAI account as your Codex login and keeps model IDs unchanged, so it can forward OpenAI's `access_programs` field. Shared or pooled relays are not supported. It lets the [Daybreak switch](configuration.md#openai-daybreak-daybreak) reach that relay and grants nothing on its own:
++<a id="cyber_access_programs"></a>**`cyber_access_programs`** — set this capability to `true` only on a `transport: codex_responses` relay that serves you alone, uses the same OpenAI account as your Codex login and keeps model IDs unchanged, so it can forward OpenAI's `access_programs` field. Shared or pooled relays are not supported. It lets the [Daybreak switch](configuration.mdx#openai-daybreak-daybreak) reach that relay and grants nothing on its own:

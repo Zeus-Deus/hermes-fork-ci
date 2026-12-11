@@ -1,3 +1,19 @@
+diff --git a/apps/desktop/src/app/contrib/wiring-effects.draft-url-recovery.test.tsx b/apps/desktop/src/app/contrib/wiring-effects.draft-url-recovery.test.tsx
+index 409fa2ad43cd18b2aeb4fb5ef7ee472c982a11bf..2370d200fefc240e26e30bc70a1f62c520f6f6d2 100644
+--- a/apps/desktop/src/app/contrib/wiring-effects.draft-url-recovery.test.tsx
++++ b/apps/desktop/src/app/contrib/wiring-effects.draft-url-recovery.test.tsx
+@@ -460 +460 @@ describe('useBrowserDraftUrlSync reconnect, recovery, and history', () => {
+-      await waitFor(() => expect(ensureGatewayForProfile).toHaveBeenCalledWith('beta'))
++      await waitFor(() => expect(ensureGatewayForProfile).toHaveBeenCalledWith('beta', expect.anything()))
+@@ -543 +543 @@ describe('useBrowserDraftUrlSync reconnect, recovery, and history', () => {
+-      await waitFor(() => expect(ensureGatewayForProfile).toHaveBeenCalledWith('alpha'))
++      await waitFor(() => expect(ensureGatewayForProfile).toHaveBeenCalledWith('alpha', expect.anything()))
+@@ -640 +640 @@ describe('useBrowserDraftUrlSync reconnect, recovery, and history', () => {
+-      await waitFor(() => expect(ensureGatewayForProfile).toHaveBeenCalledWith('beta'))
++      await waitFor(() => expect(ensureGatewayForProfile).toHaveBeenCalledWith('beta', expect.anything()))
+@@ -810 +810 @@ describe('useBrowserDraftUrlSync reconnect, recovery, and history', () => {
+-      await waitFor(() => expect(ensureGatewayForProfile).toHaveBeenCalledWith('beta'))
++      await waitFor(() => expect(ensureGatewayForProfile).toHaveBeenCalledWith('beta', expect.anything()))
 diff --git a/apps/desktop/src/store/profile.ts b/apps/desktop/src/store/profile.ts
 index a13777dbdf82f8eb17ffc498a2000fd876814586..fb35f615dde87ab11fa5aca4fa95c5950c8560ce 100644
 --- a/apps/desktop/src/store/profile.ts
