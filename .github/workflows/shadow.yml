@@ -5,11 +5,11 @@ on:
     inputs:
       mode:
         type: choice
-        options: [fixture, broken, latest]
+        options: [fixture, broken, latest, add]
         default: fixture
         required: true
       pin:
-        description: Optional target selected by the scheduled poll
+        description: Target selected by the scheduled poll (latest); required for add (official tag/object/build/object)
         type: string
       warm:
         description: Restore dependency downloads (never test results)
@@ -209,9 +209,11 @@ jobs:
   # dispatched (repository token) completes without a workflow_run event, so publish.yml cannot
   # learn of it any other way. The repository token may dispatch a workflow; that is all this job
   # can do. The publisher takes nothing else from here and verifies the run itself once it ends.
+  # An add gate (patches the owner added to the published build) ends with its verdict: none of
+  # the jobs below runs for it. Only the owner's own publish.yml dispatch can publish it.
   handoff:
     needs: [prepare, verdict]
-    if: needs.verdict.result == 'success' && github.ref == 'refs/heads/tools' && github.repository == 'Zeus-Deus/hermes-fork-ci'
+    if: needs.verdict.result == 'success' && github.ref == 'refs/heads/tools' && github.repository == 'Zeus-Deus/hermes-fork-ci' && inputs.mode != 'add'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {contents: read, actions: write}   # what the poll's own dispatch has
@@ -222,7 +224,7 @@ jobs:
   # A green gate whose handoff did not happen would otherwise end in silence.
   handoff-alert:
     needs: [prepare, verdict, handoff]
-    if: always() && needs.verdict.result == 'success' && needs.handoff.result != 'success' && github.ref == 'refs/heads/tools' && github.repository == 'Zeus-Deus/hermes-fork-ci'
+    if: always() && needs.verdict.result == 'success' && needs.handoff.result != 'success' && github.ref == 'refs/heads/tools' && github.repository == 'Zeus-Deus/hermes-fork-ci' && inputs.mode != 'add'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: notify
@@ -240,7 +242,7 @@ jobs:
           LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 -m hqlib.notify
   incident:
-    if: always() && needs.verdict.result != 'success' && github.ref == 'refs/heads/tools' && github.repository == 'Zeus-Deus/hermes-fork-ci'
+    if: always() && needs.verdict.result != 'success' && github.ref == 'refs/heads/tools' && github.repository == 'Zeus-Deus/hermes-fork-ci' && inputs.mode != 'add'
     needs: verdict
     runs-on: ubuntu-24.04
     timeout-minutes: 5

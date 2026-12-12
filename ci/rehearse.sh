@@ -7,7 +7,7 @@ export HQ_UPSTREAM_MIRROR="$HERMES_FORK_LAB/official.git"
 export HQ_DIST_URL="file://$HERMES_FORK_LAB/dist.git"
 mkdir -p "$HERMES_FORK_LAB"
 (cd "$RUNNER_TEMP/controller" && python3 -m unittest -q rehearse.test_transport)
-if [[ $MODE == latest ]]; then
+if [[ $MODE == latest || $MODE == add ]]; then
   prev=$BUILD; prev_object=$SEED_OBJECT; tag=v0.0.$((${BUILD##*.}+1))
 else
   prev=v0.0.1; prev_object=35ae6c2e7a11475c215b41d9a4c8799d8b9355a0; tag=v0.0.2

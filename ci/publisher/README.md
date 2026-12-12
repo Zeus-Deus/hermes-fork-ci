@@ -19,6 +19,11 @@ An interrupted run is continued from what the distribution shows; a commit never
 number. If the update drill fails after promotion, the previous build is made latest again and the
 build is left to the owner.
 
+The owner's `add` gate (patches added to the latest build, `../README.md`) has no `handoff`. Only
+the owner's own `publish.yml -f run=<id>` publishes it, any other dispatcher is refused, and the
+same conditions hold except that the build it adds to is on that same official release and the
+candidate must extend that build's commit. It becomes the next number on the same official version.
+
 Until the App below exists, the job says so and stops. Actions stay disabled on the distribution.
 
 ## The publisher App

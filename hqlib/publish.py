@@ -56,6 +56,8 @@ def remote_tags(git: Git, url: str, pattern: str) -> dict[str, str]:
 
 def source_link(cfg: Config, source: str) -> str:
     label = source.rsplit(" ", 1)[0] if " " in source else source
+    if label == "local":   # a hand port written for this fork (`hq add --commit`): no pull request or branch to link
+        return "this fork"
     if label.startswith("#"):
         return f"[{label}](https://github.com/{cfg.upstream}/pull/{label[1:]})"
     if ":" in label:
@@ -259,7 +261,18 @@ def release(cfg: Config, git: Git, resume_only: bool = False, abandon: bool = Fa
         body = notes(cfg, git, base, patches, number, previous)
         if verdict:
             latest = gh("api", f"repos/{cfg.dist}/releases/latest", "--jq", ".tag_name")
-            if controller:
+            if controller and verdict.get("mode") == "add":
+                # The owner's add gate put patches on the newest published build, on the same official
+                # release. Publish only while that is still the whole picture, commits included.
+                newest = existing[-1] if existing else ""
+                if (not newest or (latest, verdict["build"]) != (newest, newest)
+                        or builds.get(f"refs/tags/{newest}") != verdict["seed_object"]
+                        or clone("rev-parse", f"refs/tags/{base}") != verdict["base_object"]
+                        or base_of_tag(clone, newest) != base or clone("rev-parse", f"{newest}^{{commit}}") == tip
+                        or not clone.ok("merge-base", "--is-ancestor", newest, tip)):
+                    raise Stop(f"the add gate does not describe the next build after {newest or 'nothing'}: it adds "
+                               "patches to the latest published build on the same official release", EXIT_GATE)
+            elif controller:
                 # The gate replayed the newest published build onto a newer official release. Publish
                 # only while that is still the whole picture: same build, same tag objects.
                 newest = existing[-1] if existing else ""

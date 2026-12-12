@@ -126,7 +126,7 @@ def trusted_run(endpoint):
 
 
 def mode_of(run):
-    return next((s for s in ('broken','fixture','latest') if run['display_title'].startswith('Shadow '+s)), 'poll')
+    return next((s for s in ('broken','fixture','latest','add') if run['display_title'].startswith('Shadow '+s)), 'poll')
 
 
 def marker_of(mode, facts):
@@ -169,9 +169,11 @@ def report():
     run = trusted_run(endpoint)
     if not run or run['conclusion'] == 'success': return
     rid, attempt = run['id'], run['run_attempt']
+    mode = mode_of(run)
+    if mode == 'add':   # the owner's add gate: the owner reads the run; no issue, no alert, no repair request
+        return print('No incident: an add gate reports to its dispatcher only')
     facts, hints, checks = gather(endpoint, rid, attempt)
     file_hints = set(hints)
-    mode = mode_of(run)
     marker = marker_of(mode, facts)
     key = marker.removeprefix('<!-- shadow-incident:').removesuffix(' -->')
     fields = dict(schema=1, shadow=True, actionable=False, incident=key, repo_id=run['repository']['id'],

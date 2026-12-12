@@ -5,7 +5,9 @@ Two kinds of run count as a release receipt:
 - the one owner-reviewed cold run pinned below (`hq release --ci-run`), and
 - for the automatic publisher only, the first attempt of the gate at the exact controller revision
   the publisher itself runs from. What that run tested is read from its own evidence, checked for
-  internal consistency, and only then compared with what the caller is about to publish.
+  internal consistency, and only then compared with what the caller is about to publish. That is
+  a `latest` gate, or an `add` gate (patches added to the published build, hqlib/add_gate.py)
+  that only the owner dispatched and that hands itself to nobody.
 """
 from __future__ import annotations
 
@@ -41,6 +43,9 @@ DISPATCHERS = (100132710, 41898282)  # the owner; github-actions[bot] (the sched
 # The poll's dispatch: official tag and tag object, then the published build it replays and its tag object.
 TITLE = re.compile(r'Shadow latest (v(?:0|[1-9]\d{0,2})\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))/([0-9a-f]{40})'
                    r'/(v0\.0\.[1-9]\d*)/([0-9a-f]{40})')
+# The owner's add gate takes the same pin: the official release it stays on, and the build it adds to.
+ADD_TITLE = re.compile('Shadow add ' + TITLE.pattern.removeprefix('Shadow latest '))
+OWNER = DISPATCHERS[0]
 
 
 def _require(ok, message):
@@ -75,8 +80,11 @@ def _run(pin):
     for key in ('actor', 'triggering_actor'):
         _require(run[key]['id'] in DISPATCHERS, 'untrusted dispatcher')
     title = TITLE.fullmatch(run['display_title'])
-    _require(title, 'not a gate for the latest official release')
-    return dict(zip(('base_tag', 'base_object', 'build', 'seed_object'), title.groups()))
+    added = ADD_TITLE.fullmatch(run['display_title'])
+    _require(title or added and all(run[key]['id'] == OWNER for key in ('actor', 'triggering_actor')),
+             'not a gate for the latest official release')
+    pin['mode'] = 'latest' if title else 'add'
+    return dict(zip(('base_tag', 'base_object', 'build', 'seed_object'), (title or added).groups()))
 
 
 def _rows(pin, path, key):
@@ -94,6 +102,9 @@ def _jobs(pin):
     # handed its run to the publisher (`handoff`) and so had nothing to report (`handoff-alert`).
     idle = {'incident', 'alert', 'receipt', 'handoff-alert'} if pin['automatic'] else {'incident'}
     done = REQUIRED | ({'handoff'} if pin['automatic'] else set())
+    if pin.get('mode') == 'add':
+        # The owner's gate: no handoff, no alert, no issue, no repair request, whatever the outcome.
+        idle, done = idle | {'handoff'}, REQUIRED
     _require(Counter(j['name'] for j in jobs) == Counter(done | idle), 'missing, duplicate or unexpected job')
     for job in jobs:
         name = job['name']
@@ -190,6 +201,8 @@ def _verify(run_id, tip, base_sha, controller):
     if dispatched is not None:
         verdict.update(build=dispatched['build'], base_object=dispatched['base_object'],
                        seed_object=dispatched['seed_object'])
+        if pin['mode'] == 'add':
+            verdict['mode'] = 'add'
     return verdict, bundle
 
 

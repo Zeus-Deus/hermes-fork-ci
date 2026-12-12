@@ -10,7 +10,7 @@ import subprocess as sp
 import sys
 import tempfile
 
-from . import evidence, lab, ops, queue, repairs
+from . import add_gate, evidence, lab, ops, queue, repairs
 from .core import BUILD_TAG, STABLE_TAG, Git, Stop, load_config
 
 SLICES = 12
@@ -125,13 +125,15 @@ def adapt_queue(git, base):
 
 def prepare(mode):
     cfg = load_config()
-    if mode not in ('fixture', 'broken', 'latest'):
+    if mode not in ('fixture', 'broken', 'latest', 'add'):
         raise ValueError('unknown mode')
-    fixture = mode != 'latest'
+    fixture = mode not in ('latest', 'add')
     base_tag = stable(cfg.upstream, 'tags/' + FIXTURE[0] if fixture else 'latest', STABLE_TAG)
     build = stable(cfg.dist, 'tags/' + FIXTURE[2] if fixture else 'latest', BUILD_TAG)
     obj, seed = tag_pin(cfg.upstream, base_tag), tag_pin(cfg.dist, build)
     pin = os.environ.get('POLL_PIN')
+    if mode == 'add' and not pin:
+        raise ValueError('an add gate names the releases it was dispatched for')
     if pin and pin != '/'.join((base_tag, obj, build, seed)):
         raise ValueError('release changed after dispatch')
     if fixture and (base_tag, obj, build, seed) != FIXTURE:
@@ -157,6 +159,8 @@ def prepare(mode):
     old, patches = queue.load(git, build)
     if not patches or fixture and len(patches) != 33:
         raise ValueError('unexpected queue')
+    if mode == 'add' and old != base_tag:
+        raise Stop(f'{build} is built on {old}, not on the newest official release {base_tag}: dispatch mode latest')
     # The published seed is immutable. Rebuild its 33 commits only for the two
     # reviewed test-fixture repairs; the pinned tree excludes any runtime delta.
     repair_fixture = old == base_tag and (base_tag, obj, build, seed) == FIXTURE
@@ -190,6 +194,9 @@ def prepare(mode):
         raise Stop('repaired fixture tree changed')
     if any(p.sha == 'f12cef1ec9335289955a966ce7efb4784b106843' for p in patches):
         adapt_queue(git, base)
+    if mode == 'add':
+        # The owner's reviewed additions for exactly this build (hqlib/add_gate.py), nothing else.
+        add_gate.replay(git, cfg, add_gate.DATA / seed, build, base, git('rev-parse', build + '^{commit}'))
     if mode == 'broken':
         path = 'persistence/sqlite/_schema_ddl.py'
         with (src/path).open('a') as out:

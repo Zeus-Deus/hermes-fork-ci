@@ -48,6 +48,32 @@ If it does, the patch goes (`hq remove … --reason …`). If not, resolve the c
 worktree so the patch still does what it did, `git add`, and run `hq sync` again. Devices stay on
 the previous build until a new one is released, so there is never a reason to rush a resolution.
 
+## Adding a patch between official releases
+
+When the latest build is already on the newest official release, the hosted gate can still test
+and publish new patches, started by the owner: the `add` gate. Nothing about it is automatic.
+
+```
+hq add …                       # the queue must be the latest build plus the new commits
+python3 -m hqlib.add_gate <work clone> <latest build tag> hq/queue      # in the CI controller checkout
+git add ci/add && git commit && git push                                 # to tools
+gh workflow run shadow.yml --repo Zeus-Deus/hermes-fork-ci --ref tools \
+  -f mode=add -f pin=<official tag>/<its tag object>/<latest build tag>/<its tag object>
+gh workflow run publish.yml --repo Zeus-Deus/hermes-fork-ci --ref tools -f run=<green gate run ID>
+```
+
+`hqlib.add_gate` writes `ci/add/<build tag object>/` (each new commit as diff and message, and an
+index pinning the official base, the build and the resulting tip), replays it with the gate's own
+code in scratch clones and prints that tip. It never changes the work clone. The gate runs every
+check a `latest` gate runs and then stops: no publication, no phone push, no incident issue, no
+repair request. Read the run. Only the owner's `publish.yml` dispatch publishes it, while the
+controller, the official release and the latest build are unchanged; the build is the next number
+on the same official version (`<version>-fork.<n+1>`), with both live drills and one phone push.
+Afterwards put the queue on the published commit (the gate commits as the controller, with the
+author date as committer date, so it differs from the local commit; the tree is the same):
+`git fetch --no-tags git@github.com:Zeus-Deus/hermes-fork.git '+refs/tags/v0.0.*:refs/tags/v0.0.*'`
+in the work clone, then `git reset --hard <new build tag>` in the queue worktree.
+
 ## A patch must earn its place, and leave when upstream has it
 
 - A patch gets in after it has run in the experimental build (`hp`) for a while.

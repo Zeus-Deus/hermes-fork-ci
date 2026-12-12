@@ -12,6 +12,10 @@ Every reason not to publish that is nobody's fault (no App yet, a newer controll
 newer official release, the build already out) ends the job green with a notice and one phone
 notification: a green gate never ends in silence. Only a repeated trigger for a gate an earlier run
 already handled stays quiet. Anything else stops it red and asks for one phone notification.
+
+An `add` gate (patches the owner added to the published build, hqlib/add_gate.py) hands itself to
+nobody: it is published only when the owner dispatches this workflow with its run ID, through the
+same checks and the same App, and refused for any other dispatcher.
 """
 from __future__ import annotations
 
@@ -214,18 +218,27 @@ def handled(run_id: int) -> int | None:
         page += 1
 
 
+def owner_dispatched() -> bool:
+    """Whether the owner alone started this publish run, and every attempt of it."""
+    me = api(f"repos/{CI}/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}")
+    return me['actor']['id'] == me['triggering_actor']['id'] == hosted_verdict.OWNER
+
+
 def decide(cfg, run_id: int, sha: str, configured: bool):
     """Is this gate run still the release to make? Returns its verified evidence and candidate bundle."""
     run = settled(run_id)
     title = hosted_verdict.TITLE.fullmatch(run.get('display_title') or '')
+    added = hosted_verdict.ADD_TITLE.fullmatch(run.get('display_title') or '')
     if run.get('path') != '.github/workflows/shadow.yml' or run.get('conclusion') != 'success':
         # Not green: a red gate reports itself (gate jobs incident, alert); there was nothing to hand over.
         raise Skip('this is not a green gate', quiet=True)
-    if not title:
+    if not title and not added:
         raise Skip('this green gate tested a fixture, not a new official release')
-    base_tag, _, build, _ = title.groups()
+    base_tag, _, build, _ = (title or added).groups()
     emit(base_tag=base_tag, build=build)
     named.update(base_tag=base_tag, build=build)
+    if added and not owner_dispatched():
+        raise Stop(f'gate {run_id} added patches to {build}: only the owner publishes it, by dispatching this workflow', EXIT_GATE)
     if earlier := handled(run_id):
         raise Skip(f'publish run {earlier} already handled gate {run_id}', quiet=True)
     if not configured:
@@ -240,6 +253,16 @@ def decide(cfg, run_id: int, sha: str, configured: bool):
     if tag_pin(cfg.upstream, base_tag) != verdict['base_object']:
         raise Stop(f'the official tag {base_tag} is not the object the gate tested', EXIT_GATE)
     latest = stable(cfg.dist, 'latest', BUILD_TAG)
+    if added:
+        # Still the build it added to, on this official release, and the candidate is more than it.
+        # Its ancestry is checked with the commits themselves before anything is tagged (publish.release).
+        if latest == build:
+            current = build_base(cfg.dist, build, tag_pin(cfg.dist, build))
+            if current != base_tag or api(f'repos/{cfg.dist}/commits/{build}')['sha'] == verdict['tip']:
+                raise Stop(f'the add gate does not describe {build} on {base_tag} plus patches', EXIT_GATE)
+        elif api(f'repos/{cfg.dist}/commits/{latest}')['sha'] != verdict['tip']:
+            raise Skip(f'{latest} was published since this gate added patches to {build}')
+        return verdict, bundle
     if latest == build:
         current = build_base(cfg.dist, build, tag_pin(cfg.dist, build))
         if version_key(base_tag) <= version_key(current):
