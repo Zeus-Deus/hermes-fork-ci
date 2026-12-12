@@ -1,0 +1,14 @@
+{
+  "build": "v0.0.5",
+  "base": "750c82d8c6ea29fe0d431cd71d4baef86692eb64",
+  "seed": "561837586ff42d8aa0bea04f722f3ac2eab6ad13",
+  "tip": "fb026abff611e005822120608fca049a4da2ca0c",
+  "commits": [
+    {
+      "name": "01-custom-endpoint-context-variants",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-12T01:24:59+01:00"
+    }
+  ]
+}

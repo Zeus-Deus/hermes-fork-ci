@@ -1,0 +1,943 @@
+diff --git a/agent/codex_service_tiers.py b/agent/codex_service_tiers.py
+index 6343d2eb09eddd204959d6d6748cae3964a91f57..264c94ed6c293f9eb7ae63f5d439469d556813d4 100644
+--- a/agent/codex_service_tiers.py
++++ b/agent/codex_service_tiers.py
+@@ -39,10 +39,12 @@ def _advertised_tiers(entry: dict[str, Any]) -> frozenset[str] | None:
+     return frozenset() if tiers == [] else None
+ 
+ 
+-# Speed tiers a custom Responses endpoint advertises in its own Codex-shaped catalog. In memory only,
+-# keyed by profile, endpoint and credential identity (a key_cmd's command, never its token), so the
+-# gate's frequent calls neither mint a token nor refetch: (expires_at, {slug: tiers}).
+-_route_catalogs: dict[str, tuple[float, dict[str, frozenset[str]]]] = {}
++# What a custom Responses endpoint publishes per model in its own Codex-shaped catalog: speed tiers and
++# context windows. In memory only, keyed by profile, endpoint and credential identity (a key_cmd's
++# command, never its token), so the gates' frequent calls neither mint a token nor refetch:
++# (expires_at, {slug: tiers}, {lowercased slug: (context_window, max_context_window)}).
++_RouteWindows = dict[str, tuple[int, int]]
++_route_catalogs: dict[str, tuple[float, dict[str, frozenset[str]], _RouteWindows]] = {}
+ _route_lock = threading.Lock()
+ _ROUTE_NEGATIVE_TTL = 300
+ _KEY_CMD_SOURCES: dict[tuple[str, str], Any] = {}
+@@ -53,8 +55,23 @@ def clear_route_catalogs() -> None:
+         _route_catalogs.clear()
+ 
+ 
+-def _fetch_route_catalog(base: str, token: str, extra_headers: Any) -> tuple[dict[str, frozenset[str]], bool]:
+-    """``(tiers per slug, answered)`` from the endpoint's ``/models`` catalog; answered is False on failure."""
++def _published_windows(entries: list[Any]) -> _RouteWindows:
++    """Both context windows per slug, only where its row publishes both. A slug whose rows disagree
++    publishes none: there is no telling which row the endpoint serves."""
++    rows: dict[str, tuple[Any, Any]] = {}
++    disagree = set()
++    for entry in entries:
++        if isinstance(entry, dict) and isinstance(entry.get("slug"), str):
++            slug, pair = entry["slug"].strip().lower(), (entry.get("context_window"), entry.get("max_context_window"))
++            if rows.setdefault(slug, pair) != pair:
++                disagree.add(slug)
++    return {slug: pair for slug, pair in rows.items()
++            if slug not in disagree and all(type(window) is int and window > 0 for window in pair)}
++
++
++def _fetch_route_catalog(base: str, token: str, extra_headers: Any) -> tuple[dict[str, frozenset[str]], _RouteWindows, bool]:
++    """``(tiers per slug, windows per slug, answered)`` from the endpoint's ``/models`` catalog;
++    answered is False on failure."""
+     from agent import model_metadata_http
+     from agent.model_metadata import fetch_codex_catalog_entries
+     headers = {"authorization": f"Bearer {token}"} if token else {}
+@@ -63,18 +80,20 @@ def _fetch_route_catalog(base: str, token: str, extra_headers: Any) -> tuple[dic
+         entries, status = fetch_codex_catalog_entries(lambda url: model_metadata_http.get(
+             url, headers=headers, timeout=(3, 5), verify=model_metadata_http.resolve_verify(base)), base_url=base)
+     except Exception as exc:
+-        logger.debug("Speed catalog probe of %s failed: %s", base, type(exc).__name__)
+-        return {}, False
++        logger.debug("Catalog probe of %s failed: %s", base, type(exc).__name__)
++        return {}, {}, False
+     catalog = {}
+     for entry in entries:
+         if isinstance(entry, dict) and isinstance(entry.get("slug"), str):
+             tiers = _advertised_tiers(entry)
+             if tiers is not None:
+                 catalog[entry["slug"].strip()] = tiers
+-    return catalog, status == 200
++    return catalog, _published_windows(entries), status == 200
+ 
+ 
+-def _route_catalog(entry: dict[str, Any]) -> dict[str, frozenset[str]]:
++def _route_catalog(entry: dict[str, Any], *, fetch: bool = True) -> tuple[dict[str, frozenset[str]], _RouteWindows]:
++    """The endpoint's catalog, read with *entry*'s own credential and headers. ``fetch=False`` answers
++    with the windows memory holds (none when it holds none): no token is minted and nothing is asked."""
+     from agent.command_token_source import build_command_token_provider, materialize_probe_api_key
+     from hermes_constants import hermes_home_key
+     base = str(entry["base_url"]).rstrip("/")
+@@ -91,17 +110,24 @@ def _route_catalog(entry: dict[str, Any]) -> dict[str, frozenset[str]]:
+     with _route_lock:
+         cached = _route_catalogs.get(key)
+         if cached and cached[0] > time.monotonic():
+-            return cached[1]
++            return cached[1], cached[2]
++    if not fetch:
++        return {}, (cached[2] if cached else {})
+     if command:  # One token source per profile and command, so its own cache spares re-minting.
+         source = _KEY_CMD_SOURCES.setdefault((home, command), build_command_token_provider(command, name))
+         token = materialize_probe_api_key(source)
+     # A token command that failed leaves no credential: never probe its endpoint without one.
+-    catalog, answered = _fetch_route_catalog(base, token, entry.get("extra_headers")) if token or not command else ({}, False)
++    tiers, windows, answered = (_fetch_route_catalog(base, token, entry.get("extra_headers"))
++                                if token or not command else ({}, {}, False))
++    if not answered and cached:
++        # A failed refresh is no newer evidence: a running ``-900k`` session keeps its window (a smaller
++        # budget would compact it) until a catalog that answers replaces it. Tiers are never kept.
++        windows = cached[2]
+     with _route_lock:
+         if key not in _route_catalogs and len(_route_catalogs) >= _MAX_CATALOGS:
+             del _route_catalogs[min(_route_catalogs, key=lambda k: _route_catalogs[k][0])]
+-        _route_catalogs[key] = (time.monotonic() + (_TTL if answered else _ROUTE_NEGATIVE_TTL), catalog)
+-    return catalog
++        _route_catalogs[key] = (time.monotonic() + (_TTL if answered else _ROUTE_NEGATIVE_TTL), tiers, windows)
++    return tiers, windows
+ 
+ 
+ def custom_route_tiers(model: Any, *, provider: Any = None, base_url: Any = None,
+@@ -118,7 +144,7 @@ def custom_route_tiers(model: Any, *, provider: Any = None, base_url: Any = None
+         entry = custom_provider_speed_catalog_entry(provider, base_url, config=config)
+         if entry is None:
+             return None
+-        catalog = _route_catalog(entry)
++        catalog, _windows = _route_catalog(entry)
+         slug = strip_codex_context_variant_suffix(str(model)).strip()
+         return catalog.get(slug, next((tiers for key, tiers in catalog.items() if key.lower() == slug.lower()), None))
+     except Exception:
+@@ -126,6 +152,58 @@ def custom_route_tiers(model: Any, *, provider: Any = None, base_url: Any = None
+         return None
+ 
+ 
++def _route_windows(provider: Any, base_url: Any, config: dict[str, Any] | None, ask: str) -> list[_RouteWindows]:
++    """The windows each deciding entry's catalog publishes for the custom Responses endpoint behind this
++    route (``custom_provider_window_entries``); none for any other route. *ask* says who may be asked:
++    ``"all"`` when a ``-900k`` id is in use (a session's budget, ``/model``); ``"listed"`` for a list or
++    label, which reads only the entry the route's speed tiers already come from; ``"none"`` for memory only."""
++    from hermes_cli.config_providers import custom_provider_speed_catalog_entry, custom_provider_window_entries
++    speed = custom_provider_speed_catalog_entry(provider, base_url, config=config) if ask == "listed" else None
++    return [_route_catalog(entry, fetch=ask == "all" or (speed is not None and entry == speed))[1]
++            for entry in custom_provider_window_entries(provider, base_url, config=config)]
++
++
++def _extended_window(catalogs: list[_RouteWindows], model: Any) -> int | None:
++    """The ``-900k`` budget every one of *catalogs* allows *model*: the smallest, None when one does not extend it."""
++    from agent import model_metadata as metadata
++    # The id exactly as the endpoint lists it: ``vendor/gpt-a`` is another model than the catalog's ``gpt-a``.
++    slug = metadata.strip_codex_context_variant_suffix(str(model or "")).lower()
++    budgets = [metadata.codex_extended_window(slug, *windows[slug]) if slug in windows else None for windows in catalogs]
++    allowed = [budget for budget in budgets if budget]
++    return min(allowed) if allowed and len(allowed) == len(budgets) else None
++
++
++def custom_route_context_variants(models: list, *, provider: Any, base_url: Any, fetch: bool,
++                                  config: dict[str, Any] | None = None) -> list:
++    """*models* with ``<slug>-900k`` right after each base id the custom Responses endpoint's own catalog
++    gives a larger window (both windows published, judged by ``codex_extended_window``), as the
++    subscription's list carries them; unchanged for any other route. ``fetch=False`` offers only what a
++    catalog already in memory publishes. Never raises."""
++    from agent.model_metadata import CODEX_CONTEXT_VARIANT_SUFFIX
++    try:
++        from hermes_cli.models import normalize_provider
++        # A row named as the subscription provider is labelled and budgeted as it (``extended_context_window``).
++        ask = "listed" if fetch else "none"
++        windows = [] if normalize_provider(provider) == "openai-codex" else _route_windows(provider, base_url, config, ask)
++    except Exception:
++        logger.debug("custom endpoint context-window lookup failed", exc_info=True)
++        windows = []
++    offered = {model + CODEX_CONTEXT_VARIANT_SUFFIX for model in models
++               if windows and isinstance(model, str) and not model.lower().endswith(CODEX_CONTEXT_VARIANT_SUFFIX)
++               and _extended_window(windows, model)}
++    out: list = []
++    placed: set = set()
++    for model in models:
++        if isinstance(model, str) and model in offered:
++            continue  # a saved pick the list put first: it goes after its base, once
++        out.append(model)
++        variant = model + CODEX_CONTEXT_VARIANT_SUFFIX if isinstance(model, str) else None
++        if variant in offered and variant not in placed:
++            placed.add(variant)
++            out.append(variant)
++    return out
++
++
+ def _advertised_cyber_programs(entry: dict[str, Any]) -> frozenset[str] | None:
+     programs = entry.get("available_access_programs")
+     cyber = programs.get("cyber") if isinstance(programs, dict) else None
+@@ -406,16 +484,26 @@ def apply_daybreak(agent: Any, overrides: dict[str, Any]) -> None:
+     overrides["extra_body"] = extra_body
+ 
+ 
+-def extended_context_window(model: Any, *, provider: Any = None, base_url: Any = None, access_token: Any = None) -> int | None:
++def extended_context_window(model: Any, *, provider: Any = None, base_url: Any = None, access_token: Any = None,
++                            config: dict[str, Any] | None = None, listing: bool = False) -> int | None:
+     """The budget a ``-900k`` pick resolves to on this account (the picker's toggle label), or None when this
+-    account's catalog gives it no larger window than the base, the route is not the subscription, or it is unread."""
++    account's catalog gives it no larger window than the base, or it is unread. The route is the subscription,
++    or a custom Responses endpoint, whose own catalog (read with its entry's credential) then decides;
++    ``config`` is a caller's config snapshot for that lookup (None reads config.yaml). ``listing`` is a
++    picker's label: a custom endpoint is then asked only where its speed tiers are read anyway."""
+     from agent.codex_headers import CODEX_AUX_BASE_URL, is_official_codex_base_url
+     from agent import model_metadata as metadata
+     from hermes_cli.models import normalize_provider
+-    base = str(base_url or "").strip() or CODEX_AUX_BASE_URL
+-    if not provider or normalize_provider(provider) != "openai-codex" or not is_official_codex_base_url(base):
++    if not provider or not str(model or "").lower().endswith(metadata.CODEX_CONTEXT_VARIANT_SUFFIX):
+         return None
+-    if not str(model or "").lower().endswith(metadata.CODEX_CONTEXT_VARIANT_SUFFIX):
++    if normalize_provider(provider) != "openai-codex":
++        try:
++            return _extended_window(_route_windows(provider, base_url, config, "listed" if listing else "all"), model)
++        except Exception:
++            logger.debug("custom endpoint context-window lookup failed", exc_info=True)
++            return None
++    base = str(base_url or "").strip() or CODEX_AUX_BASE_URL
++    if not is_official_codex_base_url(base):
+         return None
+     token = _account_catalog_token(access_token)
+     if token is None:
+diff --git a/agent/model_metadata.py b/agent/model_metadata.py
+index d5c2378ecb739007afbea01855321d20731e1641..a53ae4b75fce1bb22689bd3f4262380260e4c30d 100644
+--- a/agent/model_metadata.py
++++ b/agent/model_metadata.py
+@@ -2021,16 +2021,15 @@ def _catalog_or_fallback(model: str, base_url: str) -> int:
+ 
+ 
+ def _resolve_custom_codex_route_context_length(model: str, base_url: str, api_key: str, provider: str) -> int:
+-    """Step 2 for a custom ``api_mode: codex_responses`` route — a Codex proxy on a generic URL.
+-    The Codex OAuth table (with the opted-in ``-900k`` bump) answers first: the proxy's own /models
+-    and the direct-API catalog both advertise the 1.05M direct window that Codex does not honour.
+-    The proxy's context_window is never trusted; only an opted-in ``-900k`` variant asks the route's own
+-    catalog (with the route's own key), and only for its max_context_window cap. Slugs the table does
+-    not know take the ordinary endpoint probes."""
+-    ctx, _source = _resolve_codex_oauth_context_length_with_source(model)
+-    if ctx and api_key and is_codex_context_variant(model):
+-        # The -900k bump is an account-level assumption; a gateway whose own catalog publishes a
+-        # Codex-shaped max_context_window caps it, as the native provider's live catalog does.
++    """Step 2 for a custom ``api_mode: codex_responses`` route — a Codex proxy on a generic URL. A ``-900k`` variant the
++    route's own catalog extends gets that window (``extended_context_window``; never offline). Otherwise the Codex OAuth table
++    (with the allowlist's ``-900k`` bump) answers first: the proxy's own /models and the direct-API catalog both advertise the
++    1.05M direct window that Codex does not honour. Either answer assumes the account, so the route's own catalog, asked with
++    the session's own key, caps it at its max_context_window, as the live catalog does natively. Unknown slugs take the endpoint probes."""
++    from agent.codex_service_tiers import extended_context_window
++    window = None if model_metadata_http.is_offline() else extended_context_window(model, provider=provider or "custom", base_url=base_url)
++    ctx = window or _resolve_codex_oauth_context_length_with_source(model)[0]
++    if ctx and api_key and (window or is_codex_context_variant(model)):
+         _fetch_codex_oauth_context_lengths_with_source(api_key, base_url)
+         cap = _cached_codex_catalog_max(api_key, base_url, _bare_codex_slug(strip_codex_context_variant_suffix(model)))
+         if cap and cap < ctx:
+diff --git a/hermes_cli/config_providers.py b/hermes_cli/config_providers.py
+index 53ceb4a59a2316a053eded36f0d2f3c450b6e3ef..d9b42e07f03c71ab7fc8364ada045ab16f8caaed 100644
+--- a/hermes_cli/config_providers.py
++++ b/hermes_cli/config_providers.py
+@@ -650,6 +650,26 @@ def custom_provider_speed_catalog_entry(
+         return None
+ 
+ 
++def custom_provider_window_entries(
++    provider: Any, base_url: Any, *, config: Optional[dict[str, Any]] = None) -> list[dict[str, Any]]:
++    """The entries whose own Codex-shaped ``/models`` catalogs decide a ``-900k`` budget on a custom
++    Responses endpoint (every entry at the route's URL declares ``codex_responses``): the entry the
++    route's provider names, else every entry at the URL. A running session is a bare ``custom`` route
++    that does not say which entry it is, so all of them have to allow the window. [] for any other
++    transport, a first-party host, or an unreadable config. ``capabilities.fast_mode`` plays no part."""
++    try:
++        entries = _fast_mode_route_entries(provider, base_url, config)
++        if any(e.get("api_mode") != "codex_responses" for e in entries):
++            return []
++        name = coerce_provider_id(provider).lower().removeprefix("custom:")
++        named = [e for e in entries if name and name in (
++            str(e.get("provider_key") or "").lower(), str(e.get("name") or "").lower())]
++        return named[:1] or entries
++    except Exception:
++        logger.debug("custom endpoint catalog lookup failed", exc_info=True)
++        return []
++
++
+ def custom_fast_mode_hint(model: Any, provider: Any, base_url: Any) -> str:
+     """How to enable fast mode by hand, when Hermes lists *model* as fast-capable but the custom endpoint
+     the route uses neither advertises a tier for it nor sets ``capabilities.fast_mode`` (and setting it
+diff --git a/hermes_cli/inventory.py b/hermes_cli/inventory.py
+index c1fe78eac3b0ec4eaf56a1ef0d3c03ff8d455151..95858a552a9ee638e9bc2aab6f183b6e8427ff05 100644
+--- a/hermes_cli/inventory.py
++++ b/hermes_cli/inventory.py
+@@ -143,6 +143,11 @@ def build_models_payload(
+         except Exception:
+             metadata_config = None
+     if capabilities:
++        # Capability building reads a custom Responses endpoint's catalog for its speed tiers: the row's
++        # ``-900k`` picks come from that same read.
++        from hermes_cli.model_switch_providers import add_route_context_variants
++
++        add_route_context_variants(rows, fetch=True, config=metadata_config)
+         _apply_capabilities(rows, metadata_config=metadata_config, relay_daybreak=relay_daybreak)
+     if featured:
+         _apply_featured(rows, metadata_config=metadata_config)
+@@ -579,7 +584,8 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+                 entry["ultrafast"] = True
+             if model in daybreak:
+                 entry["daybreak"] = True
+-            if (window := extended_context_window(model, provider=slug, base_url=row.get("api_url"))):
++            # The label asks a custom endpoint only where its speed tiers are read anyway; else memory answers.
++            if (window := extended_context_window(model, **route, listing=True)):
+                 entry["context_window"] = window  # the Desktop 900K toggle labels this account's real budget
+             if reasoning and (levels := _explicit_efforts(slug, model, row.get("api_url"))):
+                 # The model's own declared levels (#164122): the same answer the entry clamp uses.
+diff --git a/hermes_cli/model_switch_providers.py b/hermes_cli/model_switch_providers.py
+index 92d4201594c944a515215359f37c8b28c23ec93d..0d546c068ee89ba2971f6e9a42d0e6fd97157836 100644
+--- a/hermes_cli/model_switch_providers.py
++++ b/hermes_cli/model_switch_providers.py
+@@ -13,6 +13,7 @@ import time
+ import threading as _threading
+ from dataclasses import dataclass, field
+ from typing import Any, List, Optional
++from agent.codex_service_tiers import custom_route_context_variants
+ from agent.command_token_source import build_command_token_provider, materialize_probe_api_key
+ from hermes_cli.providers import custom_provider_aliases, custom_provider_slug, get_label
+ from utils import base_url_host_matches, same_base_url_origin
+@@ -1321,9 +1322,25 @@ def list_authenticated_providers(
+     if custom_providers and isinstance(custom_providers, list):
+         _lap_custom_provider_rows(b, custom_providers)
+ 
++    # The list itself asks no endpoint for its catalog and mints no ``key_cmd`` token: it offers what a
++    # catalog already in memory publishes (capability building reads it where speed tiers are read).
++    add_route_context_variants(b.results)
+     return _finalize_picker_rows(b.results, user_providers, current_model)
+ 
+ 
++def add_route_context_variants(rows: list[dict], *, fetch: bool = False, config: dict | None = None) -> None:
++    """A custom Responses endpoint's row lists ``<slug>-900k`` right after each base id its own catalog
++    gives a larger window, as the subscription's row does. ``fetch`` reads the catalog the row's speed
++    tiers come from; without it the row offers what a catalog already in memory publishes."""
++    for row in rows:
++        if not (row.get("is_user_defined") and row.get("api_url") and row.get("models")):
++            continue
++        models = custom_route_context_variants(
++            row["models"], provider=row["slug"], base_url=row["api_url"], fetch=fetch, config=config)
++        row["total_models"] += len(models) - len(row["models"])
++        row["models"] = models
++
++
+ def _finalize_picker_rows(results: list, user_providers, current_model: str) -> list:
+     """Post-passes: drop ``providers.<name>.enabled: false`` rows, inject the current model, sort."""
+     # The enabled post-filter covers built-in rows (sections 1-2) that bypass the per-section
+diff --git a/hermes_cli/models_validate.py b/hermes_cli/models_validate.py
+index b8d592ae1f0930118587fc9900238689de14cc16..2f41de21040fb1e5ab91eabdf9daff7d1b770e74 100644
+--- a/hermes_cli/models_validate.py
++++ b/hermes_cli/models_validate.py
+@@ -364,8 +364,13 @@ def _validate_ollama_native(req: _Request) -> Optional[dict[str, Any]]:
+ 
+ 
+ def _validate_custom(req: _Request) -> dict[str, Any]:
++    from agent.codex_service_tiers import extended_context_window
+     from hermes_cli import models as _m
+ 
++    # A ``-900k`` variant is Hermes' own alias, so no listing names it: a Responses endpoint whose own
++    # catalog gives the base model a larger window offers it (the picker lists it from the same read).
++    if extended_context_window(req.lookup, provider=req.provider or req.normalized, base_url=req.base_url):
++        return _accept()
+     # Probe with the auth shape the api_mode expects.
+     anthropic_style = req.api_mode == "anthropic_messages"
+     probe_kwargs = {"api_mode": req.api_mode} if anthropic_style else {}
+diff --git a/tests/hermes_cli/test_custom_endpoint_context_variants.py b/tests/hermes_cli/test_custom_endpoint_context_variants.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..139fec55a7bd650c6345fca55ec88fb31b446fde
+--- /dev/null
++++ b/tests/hermes_cli/test_custom_endpoint_context_variants.py
+@@ -0,0 +1,593 @@
++"""A custom Responses endpoint offers the large-context ``-900k`` pick its own catalog publishes.
++
++A ``providers:`` entry with ``transport: codex_responses`` serves a Codex-shaped ``/models`` catalog.
++For each model whose row publishes ``max_context_window`` above ``context_window``, that provider's
++model list carries ``<slug>-900k`` right after the base id (as the ChatGPT/Codex subscription list
++does), the variant's budget is ``min(900K, max_context_window)``, and ``/model`` accepts it. The
++catalog is the endpoint's own, read with the entry's own credential and headers, and kept in memory
++only. Where it cannot be read, nothing changes.
++"""
++
++from pathlib import Path
++from types import SimpleNamespace
++from unittest.mock import patch
++
++import httpx
++import pytest
++
++import agent.model_metadata as mm
++
++RELAY = "https://relay.example/v1"
++OTHER = "https://other-relay.example/v1"
++MODELS = ["gpt-a", "gpt-b", "gpt-c", "gpt-d"]
++
++# No slug here is on Hermes' offline allowlist: only the endpoint's catalog can extend them.
++CATALOG = {"models": [
++    {"slug": "gpt-a", "context_window": 272_000, "max_context_window": 872_000},
++    {"slug": "gpt-b", "context_window": 272_000, "max_context_window": 1_050_000},  # above the 900K cap
++    {"slug": "gpt-c", "context_window": 272_000, "max_context_window": 272_000},    # no larger window
++    {"slug": "gpt-d", "context_window": 272_000},                                   # one window only
++]}
++
++
++class _Response:
++    def __init__(self, status_code, body):
++        self.status_code, self._body = status_code, body
++
++    def json(self):
++        return self._body
++
++
++@pytest.fixture(autouse=True)
++def _fresh_catalogs(monkeypatch):
++    from agent import codex_service_tiers
++
++    def clear():
++        codex_service_tiers.clear_route_catalogs()
++        codex_service_tiers._KEY_CMD_SOURCES.clear()
++
++    monkeypatch.setattr(mm, "_codex_oauth_context_cache", {})
++    monkeypatch.setattr(mm, "_codex_oauth_max_context_cache", {})
++    clear()
++    yield clear
++    clear()
++
++
++@pytest.fixture
++def write_config(tmp_path, monkeypatch):
++    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
++    monkeypatch.setattr(Path, "home", lambda: tmp_path)
++    # Only the configured endpoints appear in the picker: no ambient providers, no models.dev read.
++    monkeypatch.setattr("agent.models_dev.fetch_models_dev", dict)
++    monkeypatch.setattr("hermes_cli.providers.HERMES_OVERLAYS", {})
++
++    def _write(text: str) -> None:
++        (tmp_path / "config.yaml").write_text(text, encoding="utf-8")
++
++    return _write
++
++
++@pytest.fixture
++def relay(monkeypatch):
++    """Serve each endpoint's Codex-shaped catalog (or raise ``error``) and record every request."""
++    state = SimpleNamespace(calls=[], bodies={RELAY: CATALOG}, status=200, error=None)
++
++    def fake_get(url, *, headers=None, **_kwargs):
++        state.calls.append((url, {str(k).lower(): v for k, v in (headers or {}).items()}))
++        if state.error is not None:
++            raise state.error
++        base, _, query = url.partition("/models?")
++        if not query.startswith("client_version=") or base not in state.bodies:
++            return _Response(404, {})
++        return _Response(state.status, state.bodies[base])
++
++    monkeypatch.setattr("agent.model_metadata_http.get", fake_get)
++    state.catalog_reads = lambda: [(url.partition("/models?")[0], headers) for url, headers in state.calls
++                                   if "/models?client_version=" in url]
++    return state
++
++
++def _entry(key="relay", url=RELAY, *, cred="    api_key: sk-relay\n", transport="codex_responses", extra=""):
++    block = f"  {key}:\n    api: {url}\n{cred}    discover_models: false\n    models: [{', '.join(MODELS)}]\n"
++    if transport:
++        block += f"    transport: {transport}\n"
++    return block + extra
++
++
++def _config(*entries, model="gpt-a", provider="relay"):
++    return f"model:\n  default: {model}\n  provider: {provider}\nproviders:\n" + "".join(entries)
++
++
++def _payload(**flags):
++    """The picker payload as the CLI ``/model`` builds it (``model.options`` decorates the same rows)."""
++    from hermes_cli.inventory import build_models_payload, load_picker_context
++
++    flags.setdefault("probe_custom_providers", False)
++    return build_models_payload(load_picker_context(), capabilities=True, for_picker=True,
++                                probe_current_custom_provider=True, **flags)
++
++
++def _no_probe_models(slug="relay"):
++    """A list built without leave to reach custom endpoints, as the messaging pickers build it."""
++    from hermes_cli.inventory import load_picker_context
++    from hermes_cli.model_switch_providers import list_picker_providers
++
++    ctx = load_picker_context()
++    rows = list_picker_providers(
++        current_provider=ctx.current_provider, current_base_url=ctx.current_base_url,
++        current_model=ctx.current_model, user_providers=ctx.user_providers,
++        custom_providers=ctx.custom_providers, probe_custom_providers=False, probe_current_custom_provider=False)
++    return _row({"providers": rows}, slug)["models"]
++
++
++def _row(payload, slug="relay"):
++    return next(row for row in payload["providers"] if row["slug"] == slug)
++
++
++def _budget(model, *, provider="custom", base_url=RELAY, api_key="sk-relay"):
++    return mm.get_model_context_length(model, base_url=base_url, api_key=api_key, provider=provider)
++
++
++def _validate(model, provider="custom:relay", base_url=RELAY):
++    from hermes_cli.models_validate import validate_requested_model
++
++    return validate_requested_model(model, provider, api_key="sk-relay", base_url=base_url,
++                                    api_mode="codex_responses")
++
++
++@pytest.fixture
++def no_plain_listing(monkeypatch):
++    """The endpoint answers only the Codex catalog: the plain ``/models`` probe finds no listing."""
++    monkeypatch.setattr("hermes_cli.models.probe_api_models", lambda *_a, **_k: {
++        "models": None, "probed_url": RELAY + "/models", "resolved_base_url": RELAY,
++        "suggested_base_url": None, "used_fallback": False})
++
++
++# ---- 1. offer ---------------------------------------------------------------------------------
++
++
++def test_model_list_offers_the_variant_right_after_each_base_the_catalog_extends(write_config, relay):
++    write_config(_config(_entry()))
++
++    row = _row(_payload())
++
++    assert row["models"] == ["gpt-a", "gpt-a-900k", "gpt-b", "gpt-b-900k", "gpt-c", "gpt-d"]
++    assert row["total_models"] == 6
++    caps = row["capabilities"]
++    # The budget label clients read: min(900K, the catalog's maximum).
++    assert caps["gpt-a-900k"]["context_window"] == 872_000
++    assert caps["gpt-b-900k"]["context_window"] == 900_000
++    for base in MODELS:
++        assert "context_window" not in caps[base], base
++    assert relay.catalog_reads() == [(RELAY, {"authorization": "Bearer sk-relay"})]  # one read for all of it
++
++
++def test_list_asks_only_an_endpoint_whose_speed_tiers_it_reads_anyway(write_config, relay):
++    """With ``capabilities.fast_mode`` set the catalog is not read for speed tiers, so no list asks it
++    for windows either, a refreshed one included. Using the variant reads it; the lists then offer it."""
++    write_config(_config(_entry(extra="    capabilities:\n      fast_mode: false\n")))
++
++    assert _row(_payload(probe_custom_providers=True))["models"] == MODELS
++    assert relay.catalog_reads() == []
++
++    assert _budget("gpt-a-900k") == 872_000
++    row = _row(_payload())
++    assert row["models"][:2] == ["gpt-a", "gpt-a-900k"]
++    assert row["capabilities"]["gpt-a-900k"]["context_window"] == 872_000
++    assert len(relay.catalog_reads()) == 2  # the entry's read, and the session key's own (the cap)
++
++
++def test_provider_list_without_capabilities_asks_no_catalog(write_config, relay):
++    """The bare provider list (alias lookups, prewarm, messaging pickers) may probe endpoints for
++    their model listing; it never adds a catalog read of its own."""
++    from hermes_cli.inventory import load_picker_context
++    from hermes_cli.model_switch_providers import list_picker_providers
++
++    write_config(_config(_entry()))
++    ctx = load_picker_context()
++    rows = list_picker_providers(
++        current_provider=ctx.current_provider, current_base_url=ctx.current_base_url,
++        current_model=ctx.current_model, user_providers=ctx.user_providers,
++        custom_providers=ctx.custom_providers, probe_custom_providers=True, probe_current_custom_provider=True)
++
++    assert _row({"providers": rows})["models"] == MODELS
++    assert relay.catalog_reads() == []
++
++
++@pytest.mark.parametrize("transport", [None, "chat_completions", "anthropic_messages"])
++def test_only_a_responses_endpoint_is_asked(write_config, relay, transport):
++    write_config(_config(_entry(transport=transport)))
++
++    assert _row(_payload())["models"] == MODELS
++    assert relay.catalog_reads() == []
++
++
++def test_row_under_a_native_provider_name_is_not_offered_what_it_cannot_honour(write_config, relay):
++    """A ``providers: openai-codex:`` entry on its own URL is labelled, budgeted and validated as the
++    subscription provider, which never reads that endpoint's catalog: its row offers no variant."""
++    from agent.codex_service_tiers import custom_route_context_variants
++
++    relay.bodies[OTHER] = CATALOG
++    write_config(_config(_entry(), _entry("openai-codex", OTHER)))
++
++    rows = [row for row in _payload()["providers"] if row.get("api_url") == OTHER]
++    assert [row["models"] for row in rows] == [MODELS]
++    # A base listed twice gets its variant once.
++    def variants(models):
++        return custom_route_context_variants(models, provider="relay", base_url=RELAY, fetch=True)
++
++    assert variants(["gpt-a", "gpt-c", "gpt-a"]) == ["gpt-a", "gpt-a-900k", "gpt-c", "gpt-a"]
++    assert variants(["gpt-a", "gpt-a-900k", "gpt-c"]) == ["gpt-a", "gpt-a-900k", "gpt-c"]  # a second pass adds nothing
++
++
++# ---- 2. budget --------------------------------------------------------------------------------
++
++
++def test_session_on_the_variant_gets_the_catalog_budget(write_config, relay):
++    write_config(_config(_entry()))
++
++    assert _budget("gpt-a-900k") == 872_000
++    assert _budget("gpt-b-900k") == 900_000  # never above the verified 900K cap
++    # Same answer through every label the runtime uses for this endpoint.
++    for provider in ("custom:relay", "relay"):
++        assert _budget("gpt-a-900k", provider=provider) == 872_000, provider
++    assert relay.catalog_reads() == [(RELAY, {"authorization": "Bearer sk-relay"})] * 2  # the entry's read, and the session key's own (the cap)
++
++
++def test_budget_never_exceeds_the_catalog_maximum(write_config, relay):
++    """An allowlisted base the catalog does not extend stays at the catalog's maximum, as before."""
++    relay.bodies[RELAY] = {"models": [
++        {"slug": "gpt-6.2-sol", "context_window": 272_000, "max_context_window": 272_000},
++        {"slug": "gpt-a", "context_window": 272_000, "max_context_window": 400_000},
++    ]}
++    write_config(_config(_entry()))
++
++    assert _budget("gpt-6.2-sol-900k") == 272_000
++    assert _budget("gpt-a-900k") == 400_000
++
++
++def test_session_that_does_not_name_its_entry_gets_no_more_than_every_entry_at_the_url_allows(
++        write_config, relay, monkeypatch):
++    """Two entries share one URL and their catalogs differ. A running session is a bare ``custom``
++    route, which does not say which entry it is: its budget is one every entry's catalog allows."""
++    import agent.model_metadata_http as http
++
++    small = {"models": [{"slug": "gpt-a", "context_window": 272_000, "max_context_window": 400_000}]}
++    shared = http.get
++
++    def by_credential(url, *, headers=None, **kwargs):
++        second = (headers or {}).get("authorization") == "Bearer sk-second" and "/models?client_version=" in url
++        return _Response(200, small) if second else shared(url, headers=headers, **kwargs)
++
++    monkeypatch.setattr(http, "get", by_credential)
++    write_config(_config(_entry(), _entry("second", RELAY, cred="    api_key: sk-second\n")))
++
++    assert _budget("gpt-a-900k", provider="custom:relay") == 872_000
++    assert _budget("gpt-a-900k", provider="custom:second", api_key="sk-second") == 400_000
++    for key in ("sk-relay", "sk-second"):
++        assert _budget("gpt-a-900k", api_key=key) == 400_000
++        # The second entry's catalog does not extend gpt-b at all.
++        assert _budget("gpt-b-900k", api_key=key) == _budget("gpt-b", api_key=key) != 900_000
++
++
++@pytest.mark.parametrize("failure", ["connect", "http-401", "openai-shape"])
++def test_unreadable_catalog_resolves_as_before(write_config, relay, failure):
++    write_config(_config(_entry()))
++    if failure == "connect":
++        relay.error = httpx.ConnectError("refused")
++    elif failure == "http-401":
++        relay.status = 401
++    else:
++        relay.bodies[RELAY] = {"object": "list", "data": [{"id": "gpt-a", "object": "model"}]}
++
++    assert "gpt-a-900k" not in _row(_payload())["models"]
++    # An allowlisted base keeps its offline answer; an unknown slug keeps the ordinary endpoint probes.
++    assert _budget("gpt-6.2-sol-900k") == mm.CODEX_EXTENDED_CONTEXT_CAP
++    assert _budget("gpt-a-900k") == mm._resolve_custom_endpoint_context_length("gpt-a-900k", RELAY, "sk-relay", "custom")
++    reads = len(relay.catalog_reads())
++    _row(_payload())
++    assert len(relay.catalog_reads()) == reads  # remembered: the picker does not re-probe on every open
++
++
++def test_offline_resolution_asks_nothing(write_config, relay):
++    """The idle status meter resolves with the network and credentials off."""
++    write_config(_config(_entry()))
++
++    assert _budget("gpt-a-900k") == 872_000
++    relay.calls.clear()
++    with mm.model_metadata_http.offline():
++        offline = _budget("gpt-a-900k")
++    assert relay.calls == []
++    assert offline == mm._catalog_or_fallback("gpt-a-900k", RELAY)  # the resolver's own offline answer
++
++
++# ---- 3. base ids ------------------------------------------------------------------------------
++
++
++def test_base_ids_resolve_as_before_and_read_no_catalog(write_config, relay):
++    write_config(_config(_entry()))
++    assert _budget("gpt-a-900k") == 872_000
++    relay.calls.clear()
++
++    # The larger window is used only when the variant is picked.
++    assert _budget("gpt-a") == mm._resolve_custom_endpoint_context_length("gpt-a", RELAY, "sk-relay", "custom")
++    assert _budget("gpt-6.2-sol") == mm._resolve_codex_oauth_context_length_with_source("gpt-6.2-sol")[0]
++    assert relay.catalog_reads() == []
++
++
++# ---- 4. validation ----------------------------------------------------------------------------
++
++
++def test_model_command_accepts_an_offered_variant_and_refuses_the_rest_as_before(
++        write_config, relay, no_plain_listing):
++    write_config(_config(_entry()))
++
++    # Not offered (no larger window, one window only, not in the catalog): the verdict any id this
++    # endpoint cannot verify gets.
++    for model in ("gpt-c-900k", "gpt-d-900k", "gpt-zz-900k"):
++        assert _validate(model) == {**_validate("gpt-zz"), "message": _validate(model)["message"]}, model
++        assert not _validate(model)["accepted"] and "was not saved" in _validate(model)["message"], model
++    offered = _validate("gpt-a-900k")
++    assert offered["accepted"] and offered["persist"] and offered["recognized"] and not offered["message"]
++    assert _validate("gpt-a-900k", provider="custom")["accepted"]
++
++
++def test_switching_to_the_variant_succeeds_through_the_model_command(write_config, relay, no_plain_listing):
++    from hermes_cli.inventory import load_picker_context
++    from hermes_cli.model_switch import switch_model
++
++    write_config(_config(_entry()))
++    ctx = load_picker_context()
++
++    def switch(model):
++        return switch_model(model, current_provider="relay", current_model="gpt-a", current_base_url=RELAY,
++                            current_api_key="sk-relay", user_providers=ctx.user_providers,
++                            custom_providers=ctx.custom_providers)
++
++    assert not switch("gpt-c-900k").success
++    result = switch("gpt-a-900k")
++    assert result.success and result.new_model == "gpt-a-900k"
++
++
++def test_saved_variant_pick_is_listed_in_place(write_config, relay):
++    """A saved ``-900k`` pick is the row's own offered id, not an unknown model pinned to the front."""
++    write_config(_config(_entry(), model="gpt-a-900k"))
++
++    payload = _payload()
++
++    assert payload["model"] == "gpt-a-900k"
++    assert _row(payload)["models"] == ["gpt-a", "gpt-a-900k", "gpt-b", "gpt-b-900k", "gpt-c", "gpt-d"]
++
++
++# ---- 5. no new setting ------------------------------------------------------------------------
++
++
++def test_offer_needs_no_setting_and_fits_the_existing_wire_model(write_config, relay, tmp_path):
++    from tui_gateway.contracts.config_free_tier_control import ModelCapabilities, ModelOptionProvider
++
++    write_config(_config(_entry()))
++    before = (tmp_path / "config.yaml").read_text(encoding="utf-8")
++
++    row = _row(_payload())
++
++    parsed = ModelOptionProvider.model_validate(row)  # the wire model clients already decode
++    assert parsed.capabilities["gpt-a-900k"].context_window == 872_000
++    for model, model_caps in row["capabilities"].items():
++        assert set(model_caps) <= set(ModelCapabilities.model_fields), model
++    assert (tmp_path / "config.yaml").read_text(encoding="utf-8") == before  # nothing was stored
++
++
++# ---- 6. safety rules --------------------------------------------------------------------------
++
++
++def test_each_catalog_is_read_with_its_own_entry_credential_and_headers(write_config, relay):
++    relay.bodies[OTHER] = {"models": [{"slug": "gpt-a", "context_window": 272_000, "max_context_window": 500_000}]}
++    write_config(_config(_entry(extra="    extra_headers:\n      X-Tenant: t1\n"),
++                         _entry("other", OTHER, cred="    api_key: sk-other\n")))
++
++    payload = _payload()  # a normal open: "other" is not the current endpoint
++
++    assert _row(payload)["capabilities"]["gpt-a-900k"]["context_window"] == 872_000
++    assert _row(payload, "other")["models"][:2] == ["gpt-a", "gpt-a-900k"]
++    assert _row(payload, "other")["capabilities"]["gpt-a-900k"]["context_window"] == 500_000
++    assert "gpt-b-900k" not in _row(payload, "other")["models"]
++    # A session holding some other key: the entry's catalog decides, and the session key's own catalog
++    # (here the same answer) may only lower it, as before this change.
++    assert _budget("gpt-a-900k", base_url=OTHER, api_key="sk-session") == 500_000
++    assert sorted(relay.catalog_reads(), key=repr) == [
++        (OTHER, {"authorization": "Bearer sk-other"}),
++        (OTHER, {"authorization": "Bearer sk-session"}),
++        (RELAY, {"authorization": "Bearer sk-relay", "x-tenant": "t1"})]
++
++
++def test_session_on_another_key_is_capped_by_that_keys_own_catalog(write_config, relay, monkeypatch):
++    """A pooled or explicit key on another account: the entry's catalog allows 872K, the session key's
++    own catalog stops at 400K. The session gets no more than its own account allows."""
++    import agent.model_metadata_http as http
++
++    small = {"models": [{"slug": "gpt-a", "context_window": 272_000, "max_context_window": 400_000}]}
++    shared = http.get
++
++    def by_credential(url, *, headers=None, **kwargs):
++        sent = {str(name).lower(): value for name, value in (headers or {}).items()}
++        pooled = sent.get("authorization") == "Bearer sk-pool" and "/models?client_version=" in url
++        return _Response(200, small) if pooled else shared(url, headers=headers, **kwargs)
++
++    monkeypatch.setattr(http, "get", by_credential)
++    write_config(_config(_entry()))
++
++    assert _budget("gpt-a-900k", provider="custom:relay") == 872_000
++    assert _budget("gpt-a-900k", provider="custom:relay", api_key="sk-pool") == 400_000
++
++
++def test_key_cmd_token_is_minted_once_and_never_for_a_list_that_may_not_probe(write_config, relay, monkeypatch):
++    from agent import codex_service_tiers, command_token_source
++
++    mints = []
++    monkeypatch.setattr(command_token_source, "_mint", lambda command, label: mints.append(command) or ("tok-1", 3600.0))
++    write_config(_config(_entry(cred="    key_cmd: print-token --relay\n")))
++
++    # No leave to reach the endpoint: no token, no request, no offer.
++    assert _no_probe_models() == MODELS
++    assert mints == [] and relay.calls == []
++
++    row = _row(_payload())
++    assert row["models"][:2] == ["gpt-a", "gpt-a-900k"]
++    assert row["capabilities"]["gpt-a-900k"]["context_window"] == 872_000
++    assert _budget("gpt-a-900k", api_key="tok-1") == 872_000
++    assert mints == ["print-token --relay"]
++    assert relay.catalog_reads() == [(RELAY, {"authorization": "Bearer tok-1"})] * 2  # the entry's read, and the session key's own (the cap)
++    assert all("tok-1" not in key for key in codex_service_tiers._route_catalogs)
++
++    # What is already in memory is offered to the no-probe list too, still without a token.
++    assert _no_probe_models()[:2] == ["gpt-a", "gpt-a-900k"]
++    assert mints == ["print-token --relay"] and len(relay.catalog_reads()) == 2
++
++
++def test_no_picker_open_asks_an_endpoint_whose_speed_tiers_are_not_read(write_config, relay, monkeypatch):
++    """``fast_mode`` set, so its speed tiers are not read: a picker open, normal or refreshed, sends
++    that endpoint nothing and mints no token."""
++    from agent import command_token_source
++
++    mints = []
++    monkeypatch.setattr(command_token_source, "_mint", lambda command, label: mints.append(command) or ("tok-2", 3600.0))
++    relay.bodies[OTHER] = CATALOG
++    write_config(_config(_entry(), _entry("other", OTHER, cred="    key_cmd: print-token --other\n",
++                                          extra="    capabilities:\n      fast_mode: true\n")))
++
++    for flags in ({}, {"probe_custom_providers": True}):
++        payload = _payload(**flags)
++        assert _row(payload)["models"][:2] == ["gpt-a", "gpt-a-900k"]
++        assert _row(payload, "other")["models"] == MODELS
++    assert mints == [] and {base for base, _headers in relay.catalog_reads()} == {RELAY}
++
++
++def test_normal_open_past_the_cache_lifetime_still_never_asks_that_endpoint(write_config, relay, monkeypatch):
++    """Once a session on the variant has read it, the endpoint no list may ask keeps its variant and
++    label from memory after the cache's lifetime: still no request and no token."""
++    from agent import codex_service_tiers, command_token_source
++
++    mints = []
++    monkeypatch.setattr(command_token_source, "_mint", lambda command, label: mints.append(command) or ("tok-2", 60.0))
++    relay.bodies[OTHER] = CATALOG
++    write_config(_config(_entry(), _entry("other", OTHER, cred="    key_cmd: print-token --other\n",
++                                          extra="    capabilities:\n      fast_mode: true\n")))
++    assert _budget("gpt-a-900k", provider="custom:other", base_url=OTHER, api_key="tok-2") == 872_000
++    assert mints == ["print-token --other"]
++
++    clock = codex_service_tiers.time.monotonic()
++    monkeypatch.setattr(codex_service_tiers.time, "monotonic", lambda: clock + 2 * codex_service_tiers._TTL)
++    mints.clear()
++    relay.calls.clear()
++    row = _row(_payload(), "other")
++
++    assert mints == [] and OTHER not in [base for base, _headers in relay.catalog_reads()]
++    assert row["models"][:2] == ["gpt-a", "gpt-a-900k"]
++    assert row["capabilities"]["gpt-a-900k"]["context_window"] == 872_000
++
++
++def test_vendor_prefixed_id_is_not_taken_for_the_catalog_model_of_that_name(write_config, relay, no_plain_listing):
++    """``vendor/gpt-a`` is another model than the catalog's ``gpt-a``: no variant, no larger budget."""
++    write_config(_config(_entry().replace(", ".join(MODELS), "vendor/gpt-a, gpt-a")))
++
++    assert _row(_payload())["models"] == ["vendor/gpt-a", "gpt-a", "gpt-a-900k"]
++    assert _budget("gpt-a-900k") == 872_000
++    assert _budget("vendor/gpt-a-900k") == _budget("vendor/gpt-a") != 872_000
++    assert not _validate("vendor/gpt-a-900k")["accepted"]
++
++
++def test_list_for_a_route_that_names_no_entry_asks_only_the_entry_its_speed_tiers_come_from(write_config, relay):
++    """Two entries share the URL and the route names neither: a list or label reads the one catalog
++    the speed tiers come from and takes the other from memory. Using the variant asks both."""
++    from agent.codex_service_tiers import custom_route_context_variants, extended_context_window
++
++    write_config(_config(_entry(), _entry("second", RELAY, cred="    api_key: sk-second\n")))
++
++    def listed():
++        return custom_route_context_variants(list(MODELS), provider="custom", base_url=RELAY, fetch=True)
++
++    assert listed() == MODELS  # the second entry's catalog is unread, so nothing is offered yet
++    assert extended_context_window("gpt-a-900k", provider="custom", base_url=RELAY, listing=True) is None
++    assert relay.catalog_reads() == [(RELAY, {"authorization": "Bearer sk-relay"})]
++
++    assert _budget("gpt-a-900k") == 872_000
++    assert sorted(headers["authorization"] for _base, headers in relay.catalog_reads()) == [
++        "Bearer sk-relay", "Bearer sk-relay", "Bearer sk-second"]  # both entries, and the session key's cap
++    assert listed()[:2] == ["gpt-a", "gpt-a-900k"]
++
++
++def test_failing_key_cmd_sends_no_unauthenticated_request(write_config, relay, monkeypatch):
++    from agent import command_token_source
++
++    def fail(command, label):
++        raise command_token_source.CommandTokenError("helper failed")
++
++    monkeypatch.setattr(command_token_source, "_mint", fail)
++    write_config(_config(_entry(cred="    key_cmd: print-token\n")))
++
++    assert _row(_payload())["models"] == MODELS
++    assert not _validate("gpt-a-900k")["recognized"]
++    assert relay.catalog_reads() == []
++
++
++def test_unreadable_config_reads_no_catalog_and_offers_nothing(write_config, relay, _fresh_catalogs,
++                                                              no_plain_listing):
++    from hermes_cli.config import load_config_readonly
++    from hermes_cli.config_read_errors import FailedConfigRead
++    from hermes_cli.inventory import _apply_capabilities
++
++    write_config(_config(_entry()))
++
++    def rows():
++        return [{"slug": "relay", "is_user_defined": True, "api_url": RELAY, "models": ["gpt-a", "gpt-a-900k"]}]
++
++    readable = rows()
++    _apply_capabilities(readable, metadata_config=load_config_readonly())
++    assert readable[0]["capabilities"]["gpt-a-900k"]["context_window"] == 872_000
++
++    _fresh_catalogs()
++    relay.calls.clear()
++    failed = FailedConfigRead(load_config_readonly(), error=OSError("EIO"))
++    unreadable = rows()
++    _apply_capabilities(unreadable, metadata_config=failed)
++    assert "context_window" not in unreadable[0]["capabilities"]["gpt-a-900k"]
++    with patch("hermes_cli.config.load_config_readonly", return_value=failed):
++        assert _no_probe_models() == MODELS
++        assert not _validate("gpt-a-900k")["accepted"]
++        assert _budget("gpt-a-900k") != 872_000
++    assert relay.catalog_reads() == []
++
++
++def test_conflicting_duplicate_rows_offer_nothing_for_that_slug(write_config, relay, no_plain_listing):
++    relay.bodies[RELAY] = {"models": [
++        *CATALOG["models"],
++        {"slug": "gpt-a", "context_window": 272_000, "max_context_window": 400_000},   # disagrees with the first
++        {"slug": "gpt-b", "context_window": 272_000, "max_context_window": 1_050_000},  # an exact repeat
++    ]}
++    write_config(_config(_entry()))
++
++    row = _row(_payload())
++
++    assert row["models"] == ["gpt-a", "gpt-b", "gpt-b-900k", "gpt-c", "gpt-d"]
++    assert _budget("gpt-b-900k") == 900_000
++    assert _budget("gpt-a-900k") not in (872_000, 400_000)
++    assert not _validate("gpt-a-900k")["accepted"]
++
++
++def test_failed_refresh_keeps_the_window_a_running_session_was_given(write_config, relay, monkeypatch):
++    """Past the cache's lifetime an endpoint that stops answering is no newer evidence: the session
++    keeps its window (a smaller one would compact it) until a catalog that answers replaces it."""
++    from agent import codex_service_tiers
++
++    write_config(_config(_entry()))
++    assert _budget("gpt-a-900k") == 872_000
++
++    clock = codex_service_tiers.time.monotonic()
++    monkeypatch.setattr(codex_service_tiers.time, "monotonic", lambda: clock + 2 * codex_service_tiers._TTL)
++    relay.error = httpx.ConnectError("refused")
++    assert _budget("gpt-a-900k") == 872_000
++    assert len(relay.catalog_reads()) == 3  # the entry's read, the session key's cap, and it did ask again
++
++    relay.error, relay.bodies[RELAY] = None, {"models": [CATALOG["models"][2]]}
++    monkeypatch.setattr(codex_service_tiers.time, "monotonic", lambda: clock + 4 * codex_service_tiers._TTL)
++    assert _budget("gpt-a-900k") != 872_000  # an answer that no longer extends it wins

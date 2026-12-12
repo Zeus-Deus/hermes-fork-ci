@@ -1,0 +1,22 @@
+feat(providers): offer a custom Responses endpoint's larger context window
+
+A providers: entry with transport codex_responses now gets the large-context choice its own /models
+catalog publishes. For each model whose catalog row lists max_context_window above context_window, the
+provider's model list carries <slug>-900k right after the base id, as the Codex subscription
+provider's list does, so the CLI, the TUI and Desktop show their existing large-context toggle. Picking it keeps
+the same wire model and raises the context budget to min(900K, max_context_window), also for a model
+Hermes' own tables do not know; /model accepts it. The base id keeps its window.
+
+The windows come from the same catalog read as the speed tiers: asked with the entry's own credential
+and extra_headers, kept in memory only, never on a first-party host and never with an unreadable
+config. Building a model list adds no request: the variants and their labels come from the read that
+already fetches an endpoint's speed tiers, or from memory. An endpoint whose speed tiers are not read
+(capabilities.fast_mode set) is asked only when a -900k id is used there, by a session or by /model;
+its lists offer the variant after that. Rows that disagree about a slug offer nothing for it, and an
+id is matched exactly as listed (vendor/gpt-a is not the catalog's gpt-a). Until the catalog has been
+read, nothing changes; a later refresh that fails keeps the window it last published, so a running
+session is not compacted. There is no new setting, stored field or wire member.
+
+Fork-Patch: custom-endpoint-context-variants
+Fork-Source: local fb1da532e0b65494fa67ae7cdf0ee11682755d96
+Fork-Test: red
