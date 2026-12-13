@@ -1,0 +1,12 @@
+diff --git a/hermes_cli/plugins_context.py b/hermes_cli/plugins_context.py
+index 7914b57d883bc799904cd71a4c8ab54778758057..d0ec3382a841145207af331705066e1e0e164399 100644
+--- a/hermes_cli/plugins_context.py
++++ b/hermes_cli/plugins_context.py
+@@ -928,3 +927,0 @@ class PluginContext(PluginCapabilityCtxMixin, PluginIdleTaskCtxMixin):
+-<<<<<<< ours
+-    from hermes_cli.plugin_rpc import emit_to_session, register_rpc, request_client
+-=======
+@@ -932,2 +929 @@ class PluginContext(PluginCapabilityCtxMixin, PluginIdleTaskCtxMixin):
+-    from hermes_cli.plugin_rpc import emit_to_session, register_rpc
+->>>>>>> theirs
++    from hermes_cli.plugin_rpc import emit_to_session, register_rpc, request_client

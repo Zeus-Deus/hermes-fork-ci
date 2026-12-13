@@ -1,0 +1,41 @@
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+index c58a6f777c44a8d4032d6e4a315e373e3fbf430e..680de73b36fb2fdeb64a7138078736a209802a47 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+@@ -570,5 +569,0 @@ export function useSessionActions({
+-<<<<<<< ours
+-        // The draft's folder: a one-shot target wins, Home scope stays detached so a stale
+-        // live cwd from the last project cannot leak in (#84220), else live cwd, else default.
+-        const cwd = resolveFreshDraftCwd()
+-=======
+@@ -596,15 +591,3 @@ export function useSessionActions({
+-        // An explicit one-shot workspace target (null → detached, string → that
+-        // folder) wins; otherwise the live cwd, then the project-aware default
+-        // (resolveNewSessionCwd — Home unless a default project dir is configured).
+-        // Home is an explicit detached scope: do not let a stale live cwd from
+-        // the previously selected project leak into this new session (#84220).
+-        const workspaceTarget = $newChatWorkspaceTarget.get()
+-        const homeScope = $projectScope.get() === NO_PROJECT_ID
+-
+-        const cwd =
+-          workspaceTarget === null || (workspaceTarget === undefined && homeScope)
+-            ? ''
+-            : typeof workspaceTarget === 'string'
+-              ? workspaceTarget.trim()
+-              : $currentCwd.get().trim() || resolveNewSessionCwd()
+->>>>>>> theirs
++        // The draft's folder: a one-shot target wins, Home scope stays detached so a stale
++        // live cwd from the last project cannot leak in (#84220), else live cwd, else default.
++        const cwd = resolveFreshDraftCwd()
+diff --git a/apps/desktop/src/app/settings/config-settings.tsx b/apps/desktop/src/app/settings/config-settings.tsx
+index c37794e1aeed9def8e93af0f472287618433453a..585ee03761d200459927c705b3c70ce3b67fedf5 100644
+--- a/apps/desktop/src/app/settings/config-settings.tsx
++++ b/apps/desktop/src/app/settings/config-settings.tsx
+@@ -46 +46 @@ import { AgentConfigFields } from './agent-config-fields'
+-<<<<<<< ours
++import { CodingWorkspaceSetting } from './coding-workspace-setting'
+@@ -55,4 +54,0 @@ import { ownedConfigWrites } from './config-owned-writes'
+-=======
+-import { CodingWorkspaceSetting } from './coding-workspace-setting'
+-import { type ConfigSettingsDraft, ConfigSettingsDraftContext, saveDraftSnapshot } from './config-draft'
+->>>>>>> theirs

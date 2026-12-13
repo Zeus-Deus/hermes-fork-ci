@@ -56,6 +56,16 @@ def manifest(git, tip):
                   if Path(p).match('test_*.py') and not {'docker', 'e2e', 'integration'}.intersection(Path(p).parts))
 
 
+def retired(base: str, build_commit: str, patch_sha: str) -> bool:
+    # v1.0.3 distinguishes needs_user from a hard block. Do not revive the latter on any reply.
+    # Only retire the exact goals-resume-blocked commit from v0.0.6 on this official base.
+    return (base, build_commit, patch_sha) == (
+        '0d1146454c1f98757ec420f14ab480c29dc8367e',
+        'fb026abff611e005822120608fca049a4da2ca0c',
+        '5798b7f16d84551286c47b290403cb8182f7a554',
+    )
+
+
 def replay_pick(git, cfg, base, patch):
     # A reviewed conflict resolution is data, never a submission branch or a new test exemption.
     # Make the replay reproducible while preserving the original author and source trailers.
@@ -171,7 +181,11 @@ def prepare(mode):
         # where they fit the replay exactly (hqlib/repairs.py). Only for a real new official release.
         table = repairs.load(git, repairs.approved(), Path(tempfile.mkdtemp())) if mode == 'latest' else {}
         applied = []
+        build_commit = git('rev-parse', build + '^{commit}')
         for patch in patches:
+            if mode == 'latest' and retired(base, build_commit, patch.sha):
+                print(f'Retired {patch.slug}: use the official needs_user flow')
+                continue
             if fix := repairs.find(table, git, patch):
                 repairs.apply(git, patch, fix); applied.append(str(fix.number)); continue
             try:

@@ -1,0 +1,17 @@
+diff --git a/apps/desktop/src/i18n/types.ts b/apps/desktop/src/i18n/types.ts
+index 743d7fc4c74f5208ba9a77f34c25877b529bfd70..c39a6be36e9b8be9f9b3b3cce1e55fd592467752 100644
+--- a/apps/desktop/src/i18n/types.ts
++++ b/apps/desktop/src/i18n/types.ts
+@@ -41 +40,0 @@ import type { PluginPreviewAccessTranslations } from './types_plugin_preview_acc
+-<<<<<<< ours
+@@ -47,2 +45,0 @@ import type {
+-=======
+-import type { PluginUpdateAllTranslations, PluginUpdateTranslations } from './types_plugin_update'
+@@ -50 +46,0 @@ import type { PluginsTabCopy } from './types_plugins_tab'
+->>>>>>> theirs
+@@ -2032 +2027,0 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
+-<<<<<<< ours
+@@ -2034 +2028,0 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
+-=======
+@@ -2036 +2029,0 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
+->>>>>>> theirs

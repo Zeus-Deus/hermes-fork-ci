@@ -1,0 +1,22 @@
+diff --git a/hermes_cli/inventory.py b/hermes_cli/inventory.py
+index 0ae380d40bf162253e33868e1b7170a0c0d8ea56..c74a79a66fa9f67cda52d54f270992d0e737c78b 100644
+--- a/hermes_cli/inventory.py
++++ b/hermes_cli/inventory.py
+@@ -213,5 +213 @@ def build_model_options_payload(
+-<<<<<<< ours
+-    refresh: bool = False, picker_usage: bool = False,
+-=======
+-    refresh: bool = False, relay_daybreak: bool = False,
+->>>>>>> theirs
++    refresh: bool = False, picker_usage: bool = False, relay_daybreak: bool = False,
+diff --git a/tui_gateway/methods_complete.py b/tui_gateway/methods_complete.py
+index 88470f4bf21f549b8f764388618ae67864f65ff5..2f60bfbf2db70ec998ea244c8a3dcec7a6aef35f 100644
+--- a/tui_gateway/methods_complete.py
++++ b/tui_gateway/methods_complete.py
+@@ -333 +332,0 @@ def _(rid, params: dict) -> dict:
+-<<<<<<< ours
+@@ -335,2 +333,0 @@ def _(rid, params: dict) -> dict:
+-        include_unconfigured=bool(params.get("include_unconfigured")), refresh=bool(params.get("refresh"))))
+-=======
+@@ -339 +335,0 @@ def _(rid, params: dict) -> dict:
+->>>>>>> theirs

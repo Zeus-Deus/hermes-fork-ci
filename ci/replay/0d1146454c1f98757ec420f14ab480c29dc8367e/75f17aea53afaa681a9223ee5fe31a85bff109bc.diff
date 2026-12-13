@@ -1,0 +1,361 @@
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/goal-display-state.ts b/apps/desktop/src/app/chat/composer/status-stack/goal-display-state.ts
+index 55936185c27aea1a6ad56a2d1e05f8926adb0290..226e086ab9fdcad35b1877798fde319e1cb9117f 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/goal-display-state.ts
++++ b/apps/desktop/src/app/chat/composer/status-stack/goal-display-state.ts
+@@ -3 +3 @@ import type { SessionControlGoal } from '@/store/session-control'
+-export type GoalDisplayState = 'active' | 'blocked' | 'done' | 'needsYou' | 'paused' | 'waiting'
++export type GoalDisplayState = 'active' | 'blocked' | 'done' | 'interrupted' | 'needsYou' | 'paused' | 'waiting'
+@@ -7,0 +8 @@ const NEEDS_USER_PAUSE_PREFIX = 'waiting on you:'
++const INTERRUPTED_PAUSE_PREFIX = 'interrupted: '
+@@ -25,0 +27,4 @@ export function goalDisplayState(goal: SessionControlGoal): GoalDisplayState {
++    if (goal.paused_reason?.startsWith(INTERRUPTED_PAUSE_PREFIX)) {
++      return 'interrupted'
++    }
++
+@@ -35,3 +40,3 @@ export function goalDisplayState(goal: SessionControlGoal): GoalDisplayState {
+-/** The actions a state offers: blocked and waiting-on-you goals are paused ones (resume, clear). */
+-export function goalActionState(state: GoalDisplayState): Exclude<GoalDisplayState, 'blocked' | 'needsYou'> {
+-  return state === 'blocked' || state === 'needsYou' ? 'paused' : state
++/** All pause causes share the same menu actions (resume, clear). */
++export function goalActionState(state: GoalDisplayState): Exclude<GoalDisplayState, 'blocked' | 'interrupted' | 'needsYou'> {
++  return state === 'blocked' || state === 'interrupted' || state === 'needsYou' ? 'paused' : state
+@@ -44,0 +50 @@ export const GOAL_STATE_LABEL_KEY = {
++  interrupted: 'goalInterrupted',
+@@ -53,0 +60 @@ export const GOAL_STATE_ICON_CLASS: Record<GoalDisplayState, string> = {
++  interrupted: 'text-ds-warning',
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.test.tsx b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.test.tsx
+index 1d83b832576d0e8f21ea0249212673cbbc8f83c3..97b3f4e2953d457e603e0b4812cfa4d6e9bcc947 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.test.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.test.tsx
+@@ -187,0 +188,14 @@ describe('goal card interrupted state', () => {
++  it.each([
++    ['waiting on you: sign in', 'Goal waiting on you'],
++    ['judged unachievable: no such repository', 'Goal blocked']
++  ])('keeps the judge pause %s distinct from an interruption', (reason: string, label: string) => {
++    $sessionControlBySession.set({
++      [SID]: mockEntry(sampleGoal({ last_verdict: 'blocked', paused_reason: reason, status: 'paused' }))
++    })
++
++    renderStack()
++
++    expect(screen.getByRole('button', { name: `${label} · Turn 3/20` })).toBeTruthy()
++    expect(screen.queryByRole('button', { name: 'Resume goal' })).toBeNull()
++  })
++
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
+index 0eaa0abf5ea84360a3a866e78fa495ba9d1a13c1..eea7f68b3492d67e717fac8ddcb46f2d42133ff5 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
+@@ -40 +39,0 @@ import {
+-  isGoalInterrupted,
+@@ -58,26 +56,0 @@ interface GoalSectionProps {
+-type GoalVisibleState = 'active' | 'done' | 'interrupted' | 'paused' | 'waiting'
+-
+-function visibleStateOf(goal: SessionControlGoal): GoalVisibleState {
+-  if (goal.wait_barrier) {
+-    return 'waiting'
+-  }
+-
+-  if (goal.status === 'paused') {
+-    // A crash killed the turn and nothing has picked the goal back up: the
+-    // backend parks it as a pause, and this card says why and offers the resume.
+-    return isGoalInterrupted(goal) ? 'interrupted' : 'paused'
+-  }
+-
+-  return goal.status === 'done' ? 'done' : 'active'
+-}
+-
+-// Warning is the app's "needs attention" tier — the interrupted goal shares it
+-// with paused rather than minting a colour of its own.
+-const GOAL_ICON_CLASS: Record<GoalVisibleState, string> = {
+-  active: 'text-ds-success',
+-  done: 'text-muted-foreground/70',
+-  interrupted: 'text-ds-warning',
+-  paused: 'text-ds-warning',
+-  waiting: 'text-ds-warning'
+-}
+-
+@@ -182 +154,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-<<<<<<< ours
+@@ -188,18 +159,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-  const headerLabel =
+-=======
+-  const visibleState = visibleStateOf(goal)
+-
+-  const iconClass =
+-    visibleState === 'paused' && goal.last_verdict === 'blocked' ? 'text-ds-danger' : GOAL_ICON_CLASS[visibleState]
+-
+-  const stateLabel =
+-    visibleState === 'paused' && goal.last_verdict === 'blocked'
+-      ? s.goalBlocked
+-      : {
+-          active: s.goalActive,
+-          done: s.goalDone,
+-          interrupted: s.goalInterrupted,
+-          paused: s.goalPaused,
+-          waiting: s.goalWaiting
+-        }[visibleState]
+-
+@@ -207 +160,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+->>>>>>> theirs
+@@ -289 +242 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-        {(visibleState === 'paused' || visibleState === 'interrupted') && (
++        {visibleState === 'paused' && (
+@@ -333 +286 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-                  {visibleState === 'interrupted' && (
++                  {displayState === 'interrupted' && (
+diff --git a/apps/desktop/src/store/session-control.ts b/apps/desktop/src/store/session-control.ts
+index ef20fcd49e9e730de0da68faacd2e0bd427cdaaa..e0038239fed2177ce3fcb204e1cf37a0f4a95e3d 100644
+--- a/apps/desktop/src/store/session-control.ts
++++ b/apps/desktop/src/store/session-control.ts
+@@ -53,9 +52,0 @@ export interface SessionControlGoal {
+-/** `paused_reason` prefix of a goal whose turn died with its process and was not
+- *  re-run (`hermes_cli/goals.py` `_INTERRUPTED_PAUSE_PREFIX`). On the wire it is
+- *  an ordinary pause; the prefix is what lets the card name it and offer the resume. */
+-const GOAL_INTERRUPTED_REASON_PREFIX = 'interrupted: '
+-
+-export function isGoalInterrupted(goal: SessionControlGoal): boolean {
+-  return goal.status === 'paused' && (goal.paused_reason ?? '').startsWith(GOAL_INTERRUPTED_REASON_PREFIX)
+-}
+-
+diff --git a/apps/docs/content/en/user-guide/features/goals.md b/apps/docs/content/en/user-guide/features/goals.md
+index a8b95200692713a40b7c197069826a52c85432fb..b816f465ed33ab393d615c28371966413a8d850f 100644
+--- a/apps/docs/content/en/user-guide/features/goals.md
++++ b/apps/docs/content/en/user-guide/features/goals.md
+@@ -66 +66 @@ What you'll see:
+-| `/goal resume` | Resume the loop (resets the turn counter back to zero). |
++| `/goal resume` | Resume the loop. Resets the turn counter unless a crash interrupted a goal with turns left. |
+@@ -230 +230 @@ Default is 20 continuation turns (`goals.max_turns` in `config.yaml`). When the
+-`/goal resume` resets the counter to zero, so you can keep going in measured chunks.
++After a budget pause, `/goal resume` resets the counter to zero, so you can keep going in measured chunks.
+@@ -250 +250 @@ Goal state lives in the session store's `state_meta` keyed by `goal:<session_id>
+-If the process running the turn dies mid-goal — you quit the Desktop app, the backend is killed, the machine reboots — the goal is not lost. When you reopen the session within `desktop.auto_continue.freshness_minutes` (15 by default), the interrupted turn is re-run automatically and the goal carries on.
++When you reopen a Desktop session after the process running a goal dies, Hermes normally retries the interrupted turn within `desktop.auto_continue.freshness_minutes` (15 by default).
+@@ -252 +252,3 @@ If the process running the turn dies mid-goal — you quit the Desktop app, the
+-Outside that window (or with auto-continue disabled, or after it has already retried `max_attempts` times) nothing re-runs the turn, so the goal is parked as a pause with the reason `interrupted: …` instead of staying `active` with nothing driving it. The Desktop goal card shows it as **Interrupted** with a one-click **Resume goal**; anywhere else `/goal resume` does the same. Unlike resuming a pause you chose, this keeps the turns already spent (the budget only resets if none are left). Sending any message to the session also picks the goal back up. The interrupted turn itself is not replayed — the agent continues from the persisted state with its completion contract, subgoals and quality gates intact.
++If the turn is too old, auto-continue is disabled, or the retry limit (`desktop.auto_continue.max_attempts`) is reached, Hermes pauses the active goal with the reason `interrupted: …`. The Desktop card shows **Interrupted**. Click **Resume goal**, use `/goal resume`, or send a new message in that Desktop session. The agent continues from saved progress without replaying the interrupted turn. It keeps the completion contract, subgoals, quality gates and turns already spent. An explicit resume resets the counter only if no turns remain.
++
++This recovery does not change a goal already paused, waiting on you, or waiting on a live process or timer. A goal judged unachievable still requires `/goal resume` or a replacement goal.
+diff --git a/hermes_cli/goals/manager.py b/hermes_cli/goals/manager.py
+index dbcfbbd2f11f56264d337ae2c0606b8a153dc627..4a4910d0100813d63ade2517d7f5515fa05c0c0b 100644
+--- a/hermes_cli/goals/manager.py
++++ b/hermes_cli/goals/manager.py
+@@ -52,16 +51,0 @@ DEFAULT_MAX_CONSECUTIVE_TRANSPORT_FAILURES = 5
+-<<<<<<< ours
+-=======
+-# ``paused_reason`` prefix of the judge's BLOCKED auto-pause. It is the ONE pause kind a real
+-# user message may undo (see ``GoalManager.resume_for_user_input``), so it must be
+-# distinguishable from user/budget/judge-failure pauses that share ``status="paused"``.
+-_BLOCKED_PAUSE_PREFIX = "judged unachievable: "
+-
+-# ``paused_reason`` of a goal whose turn died with its process (app quit, crash, reboot) and was
+-# not re-run. Deliberately an ordinary pause, not a new status or field: every reader of a goal row
+-# and every client already handles ``paused`` and offers its resume. The prefix is what tells this
+-# pause apart: nobody chose it, so resuming keeps the turns already spent and a user message picks
+-# the goal back up (``GoalManager.resume`` / ``resume_for_user_input``).
+-_INTERRUPTED_PAUSE_PREFIX = "interrupted: "
+-INTERRUPTED_PAUSE_REASON = f"{_INTERRUPTED_PAUSE_PREFIX}the app or its backend stopped before the turn could finish"
+-
+->>>>>>> theirs
+@@ -1217,0 +1202,3 @@ NEEDS_USER_HINT = "waiting on you — resumes when you reply that it is done, or
++# Desktop recognizes a crash pause by its reason, without a new status or snapshot field.
++INTERRUPTED_PAUSE_PREFIX = "interrupted: "
++INTERRUPTED_PAUSE_REASON = f"{INTERRUPTED_PAUSE_PREFIX}the app or its backend stopped before the turn could finish"
+@@ -1309 +1296 @@ class GoalManager:
+-            # Nothing else restarts this pause: name the way out ahead of the (often long,
++            # Name the explicit way out ahead of the (often long,
+@@ -1386 +1373 @@ class GoalManager:
+-                and (s.paused_reason or "").startswith(_INTERRUPTED_PAUSE_PREFIX))
++                and (s.paused_reason or "").startswith(INTERRUPTED_PAUSE_PREFIX))
+@@ -1415,2 +1401,0 @@ class GoalManager:
+-<<<<<<< ours
+-=======
+@@ -1418,16 +1403,2 @@ class GoalManager:
+-        """Reactivate a goal the judge paused as BLOCKED because a real user message just
+-        arrived. BLOCKED means "the next step needs user input" (#100954), and that message
+-        IS the input — leaving the goal paused makes the user's answer run as a plain prompt
+-        with no judge and no continuation, while the card keeps saying "Goal paused" until
+-        they discover /goal resume. Only the judge's BLOCKED pause and a crash interruption
+-        (``mark_interrupted``) qualify: an explicit
+-        /goal pause, Ctrl+C, an exhausted budget or a broken judge stay paused because the
+-        user must consciously choose to spend more turns there. Budget is kept, not reset
+-        (this is the same goal continuing). Returns True when the goal was reactivated."""
+-        s = self._state
+-        if s is None or s.status != "paused":
+-            return False
+-        blocked = s.last_verdict == "blocked" and (s.paused_reason or "").startswith(_BLOCKED_PAUSE_PREFIX)
+-        # A crash-interrupted goal was active when its turn died, and an active goal has always been
+-        # carried on by the next user message; the interruption pause must not take that away.
+-        if not (blocked or self.is_interrupted()):
++        """Only a crash pause resumes on input. Judge pauses keep their own rules."""
++        if not self.is_interrupted():
+@@ -1438 +1408,0 @@ class GoalManager:
+->>>>>>> theirs
+diff --git a/locales/_keys.desktop.json b/locales/_keys.desktop.json
+index cd5b5580fbf14f7634f8d5e4b16a7cc5e9ca27ce..d6afc8cf63f23d6b2650912399e10a7e5bad2a89 100644
+--- a/locales/_keys.desktop.json
++++ b/locales/_keys.desktop.json
+@@ -7166,3 +7165,0 @@
+-<<<<<<< ours
+-    "statusStack.goalNeedsYou",
+-=======
+@@ -7170 +7167 @@
+->>>>>>> theirs
++    "statusStack.goalNeedsYou",
+diff --git a/tests/hermes_cli/test_goal_interrupted_pause.py b/tests/hermes_cli/test_goal_interrupted_pause.py
+index 0eb0bf87794d0fdc5496e64ae3a505598d240b5d..707c27f6d4c54051a57e61c4a0340b0280d18c83 100644
+--- a/tests/hermes_cli/test_goal_interrupted_pause.py
++++ b/tests/hermes_cli/test_goal_interrupted_pause.py
+@@ -30 +30 @@ def hermes_home(tmp_path, monkeypatch):
+-    from hermes_cli import goals
++    from hermes_cli.goals import manager as goals
+@@ -46 +46 @@ def _stored_row(session_id):
+-    from hermes_cli import goals
++    from hermes_cli.goals import manager as goals
+@@ -139 +139,6 @@ def test_user_message_picks_an_interrupted_goal_back_up(hermes_home):
+-def test_user_message_still_leaves_a_deliberate_pause_alone(hermes_home):
++@pytest.mark.parametrize("reason, verdict", [
++    ("user-paused", None),
++    ("judged unachievable: no such repository", "blocked"),
++    ("waiting on you: sign in", "needs_user"),
++])
++def test_user_message_leaves_other_pauses_to_their_own_rules(hermes_home, reason, verdict):
+@@ -142,2 +147,3 @@ def test_user_message_still_leaves_a_deliberate_pause_alone(hermes_home):
+-    mgr = _manager("deliberate-user-input")
+-    mgr.pause(reason="user-paused")
++    mgr = _manager("other-pause")
++    mgr.state.last_verdict = verdict
++    mgr.pause(reason=reason)
+@@ -146 +152,2 @@ def test_user_message_still_leaves_a_deliberate_pause_alone(hermes_home):
+-    assert load_goal("deliberate-user-input").status == "paused"
++    assert mgr.judges_after_turn() is (verdict == "needs_user")
++    assert load_goal("other-pause").paused_reason == reason
+diff --git a/tests/tui_gateway/test_auto_continue.py b/tests/tui_gateway/test_auto_continue.py
+index d1918da581b1b079d42edcf8c4ae7ac9060feddd..76511df3d3fd48173550793933aeffce96f91bbd 100644
+--- a/tests/tui_gateway/test_auto_continue.py
++++ b/tests/tui_gateway/test_auto_continue.py
+@@ -561 +561 @@ def goal_home(monkeypatch, marker_home):
+-    from hermes_cli import goals
++    from hermes_cli.goals import manager as goals
+@@ -700,0 +701,63 @@ def test_marker_of_a_living_writer_never_parks_the_goal(
++def test_stale_marker_does_not_pause_a_replacement_goal(emits, schedule_env, goal_home, dead_writer, monkeypatch):
++    from hermes_cli.goals import load_goal
++
++    record_turn_start(goal_home, "session-key", "old prompt")
++    _age_marker_past_freshness(monkeypatch)
++    goal = _set_goal("session-key", "new goal")
++    goal.state.created_at = server.time.time()
++    goal._save()
++
++    assert server._maybe_schedule_auto_continue("sid", _session(), "session-key") is None
++    assert load_goal("session-key").status == "active"
++    assert not _control_updates(emits)
++
++
++def test_unknown_writer_is_not_proof_of_a_crash(emits, schedule_env, goal_home, monkeypatch):
++    from hermes_cli.goals import load_goal
++
++    _set_goal("session-key")
++    record_turn_start(goal_home, "session-key", "old prompt")
++    monkeypatch.setattr(server, "marker_writer_state", lambda marker: "unknown")
++    _age_marker_past_freshness(monkeypatch)
++
++    assert server._maybe_schedule_auto_continue("sid", _session(), "session-key") is None
++    assert load_goal("session-key").status == "active"
++    assert not _control_updates(emits)
++
++
++@pytest.mark.parametrize("queued", [False, True])
++@pytest.mark.parametrize("isolated", [False, True])
++@pytest.mark.parametrize("hidden", [False, True])
++def test_only_a_user_submit_picks_up_the_interruption(
++    emits, schedule_env, goal_home, monkeypatch, queued, isolated, hidden
++):
++    """The shared turn runner also runs wakeups. Recover at a real submit, not every turn."""
++    from hermes_cli.goals import load_goal
++
++    _set_goal("session-key", turns_used=6).pause(reason=_INTERRUPTED)
++    session = _session(running=queued)
++    monkeypatch.setitem(server._sessions, "sid", session)
++    monkeypatch.setattr(server, "_ensure_active_session_slot", lambda *_: None)
++    monkeypatch.setattr(server, "_require_transcript_owner", lambda *_: None)
++    monkeypatch.setattr(server, "_wait_agent_for_prompt", lambda *_: None)
++    monkeypatch.setattr(server, "_session_uses_compute_host", lambda *_: isolated)
++    monkeypatch.setattr(server, "_persist_session_row_for_submit", lambda *_: None)
++    monkeypatch.setattr(server, "_persist_queued_user_row", lambda *_: None)
++    monkeypatch.setattr(server, "_submit_prompt_to_compute_host",
++                        lambda *_a, **_kw: {"result": {"status": "streaming"}})
++    params = {"session_id": "sid", "text": "continue", "queued": queued}
++    if hidden:
++        params["display_kind"] = "hidden"
++    reply = server._methods["prompt.submit"]("rid", params)
++    assert reply["result"]["status"] == ("queued" if queued else "streaming")
++    if queued:
++        assert load_goal("session-key").status == "paused"
++        session["running"] = False
++        assert server._drain_queued_prompt("rid", "sid", session)
++
++    goal = load_goal("session-key")
++    assert goal.status == ("paused" if hidden else "active")
++    assert goal.turns_used == 6
++    assert bool(_control_updates(emits)) is not hidden
++
++
+diff --git a/tui_gateway/methods_prompt.py b/tui_gateway/methods_prompt.py
+index 969543dbf96925c47211cf7c28383e7aba518cf3..7110564551ec923c20f9020f447a5b6f8ea994d4 100644
+--- a/tui_gateway/methods_prompt.py
++++ b/tui_gateway/methods_prompt.py
+@@ -722,0 +723,2 @@ def _run_after_agent_ready(
++    if display_kind is None and turn_author is None and hosted_terminal_callback is None:
++        _resume_interrupted_goal(sid, session)
+@@ -982,0 +985,2 @@ def _(rid, params: dict) -> dict:
++        if display_kind is None and turn_author is None:
++            _resume_interrupted_goal(sid, session)
+diff --git a/tui_gateway/session_auto_continue.py b/tui_gateway/session_auto_continue.py
+index d17811926fee42b3eeba3811ebd42ebd37c5e027..b0a010185933e6ac947da95c917bd80434ea8ac4 100644
+--- a/tui_gateway/session_auto_continue.py
++++ b/tui_gateway/session_auto_continue.py
+@@ -58 +58 @@ def _auto_continue_note(prompt: str) -> str:
+-def _park_interrupted_goal(sid: str, session: dict, session_key: str) -> None:
++def _park_interrupted_goal(sid: str, session: dict, session_key: str, started_at: float) -> None:
+@@ -62 +61,0 @@ def _park_interrupted_goal(sid: str, session: dict, session_key: str) -> None:
+-    from hermes_cli.goals import GoalManager
+@@ -64,2 +63,7 @@ def _park_interrupted_goal(sid: str, session: dict, session_key: str) -> None:
+-        with _session_profile_runtime_scope(session):
+-            parked = GoalManager(session_id=session_key).mark_interrupted() is not None
++        from hermes_cli.goals import GoalManager
++        with _session_profile_runtime_scope(session, hydrate_secrets=False):
++            mgr = GoalManager(session_id=session_key)
++            if not mgr.state or mgr.state.created_at > started_at or session.get("running"):
++                return  # the dead turn cannot own a newer goal or a new turn
++            with mgr.unless_replaced():
++                parked = mgr.mark_interrupted() is not None and not mgr.superseded
+@@ -73,0 +78,16 @@ def _park_interrupted_goal(sid: str, session: dict, session_key: str) -> None:
++def _resume_interrupted_goal(sid: str, session: dict) -> None:
++    """Only a person's admitted prompt picks up a crash pause, never an automatic wakeup."""
++    if not (key := session.get("session_key")):
++        return
++    try:
++        from hermes_cli.goals import GoalManager
++        with _session_profile_runtime_scope(session, hydrate_secrets=False):
++            mgr = GoalManager(session_id=key)
++            with mgr.unless_replaced():
++                resumed = mgr.resume_for_user_input() and not mgr.superseded
++        if resumed:
++            _publish_session_control_snapshot(sid, session, only_if_present=True)
++    except Exception:
++        logger.debug("could not resume the interrupted goal of %s", key, exc_info=True)
++
++
+@@ -100,2 +120,2 @@ def _maybe_schedule_auto_continue(sid: str, session: dict, session_key: str) ->
+-        if writer_state != "alive":  # this process wrote it and lives: no proof the turn died
+-            _park_interrupted_goal(sid, session, session_key)
++        if writer_state == "dead":
++            _park_interrupted_goal(sid, session, session_key, marker["started_at"])
+@@ -460,0 +481,3 @@ def _handle_busy_submit(rid, sid: str, session: dict, text: Any, transport: Any,
++            if display_kind is None and turn_author is None:
++                # In memory only. Do not revive the goal for the still-running turn.
++                envelope["_user_input"] = True
+@@ -526,0 +550,2 @@ def _drain_queued_prompt(rid, sid: str, session: dict) -> bool:
++        if queued.get("_user_input"):
++            _resume_interrupted_goal(sid, session)

@@ -184,6 +184,17 @@ class TestIsolatedRetry(unittest.TestCase):
 
 
 class TestReplay(Lab):
+    def test_only_the_reviewed_goal_patch_retires_on_the_exact_release_pair(self):
+        from hqlib import hosted
+
+        base = '0d1146454c1f98757ec420f14ab480c29dc8367e'
+        seed = 'fb026abff611e005822120608fca049a4da2ca0c'
+        goal = '5798b7f16d84551286c47b290403cb8182f7a554'
+        self.assertTrue(hosted.retired(base, seed, goal))
+        for args in [('0' * 40, seed, goal), (base, '0' * 40, goal), (base, seed, '0' * 40)]:
+            with self.subTest(args=args):
+                self.assertFalse(hosted.retired(*args))
+
     def test_hosted_repair_requires_both_exact_trees_and_preserves_source(self):
         from hqlib import hosted
 

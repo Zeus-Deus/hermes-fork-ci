@@ -1,0 +1,29 @@
+diff --git a/apps/desktop/src/app/chat/sidebar/fleet-rail.ts b/apps/desktop/src/app/chat/sidebar/fleet-rail.ts
+index df450c95ca3b28e0a98ce39cbc7dadf943fdf90a..62cf80f7afea383ec499e139359e089ed4480837 100644
+--- a/apps/desktop/src/app/chat/sidebar/fleet-rail.ts
++++ b/apps/desktop/src/app/chat/sidebar/fleet-rail.ts
+@@ -102,6 +102,6 @@ export function buildRestGroups({
+-<<<<<<< ours
+-      reachable: machineReachable(connection.id, roster, rowFacts?.(connection.id)),
+-=======
+-      // Skipping the local probe on a remote primary is not a connection failure.
+-      reachable: !source || source.reachable || (connection.kind === 'local' && source.error === 'connect-on-demand'),
+->>>>>>> theirs
++      // A deferred local probe says nothing about reachability. A real socket or dial failure still wins.
++      reachable: machineReachable(
++        connection.id,
++        connection.kind === 'local' && source?.error === 'connect-on-demand' ? null : roster,
++        rowFacts?.(connection.id)
++      ),
+diff --git a/apps/desktop/src/app/chat/sidebar/profile-rail-fleet.test.tsx b/apps/desktop/src/app/chat/sidebar/profile-rail-fleet.test.tsx
+index e4818d598d2e443dd59a519a0516f600fe622992..0696a4671c8e13446d27b69937e8e9106d6c59f0 100644
+--- a/apps/desktop/src/app/chat/sidebar/profile-rail-fleet.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/profile-rail-fleet.test.tsx
+@@ -542 +541,0 @@ describe('ProfileRail fleet mode', () => {
+-<<<<<<< ours
+@@ -564 +563,2 @@ describe('ProfileRail fleet mode', () => {
+-=======
++  })
++
+@@ -582 +581,0 @@ describe('ProfileRail fleet mode', () => {
+->>>>>>> theirs
