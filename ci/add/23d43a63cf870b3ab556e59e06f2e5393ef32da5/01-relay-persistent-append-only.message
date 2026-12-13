@@ -14,7 +14,9 @@ next one's, across tool rounds, retries and turns.
 How: the chat's switch holds an in-memory ledger: the specification, the
 mode block, and one anchor per opening message (its message_uid -> the
 budget item of the latest Persistent turn it opened; a message merged
-into an unanswered one, or resent, gets the new turn's budget in place). While a request is assembled,
+into an unanswered one, or resent, gets the new turn's budget in place).
+The opening row is found by the incoming message's own uid, or as the
+row it was merged into, never by its text. While a request is assembled,
 each user row of its copy carries its uid; the marks come off inside the
 assembly, right after the last step that rewrites or merges rows and
 before MoA preparation, estimates or any observer reads it, so they are
@@ -38,12 +40,13 @@ fresh.
 Limits: a compaction still re-reads the conversation once, as it always
 did; when it absorbed the current turn's opening message, that turn's
 items move to the head. A changed catalog text, or an opening message
-merged into the one before it at request time (a previous message that
-never got a reply), also starts a clean segment and costs one re-read.
+merged into the one before it only in the request copy (for example
+after a thinking-only reply is dropped), also starts a clean segment and
+costs one re-read.
 Hermes' request-size estimate between provider counts leaves the items
 out (about 180 tokens per Persistent turn plus about 1.3K once); the
 provider-reported usage it is anchored on includes them.
 
 Fork-Patch: relay-persistent-append-only
-Fork-Source: local 254954d4ddcbc7af2eb460c782dfa61e8c292a66
+Fork-Source: local f7a48196692c94c987ae779254f87844223d23cc
 Fork-Test: red

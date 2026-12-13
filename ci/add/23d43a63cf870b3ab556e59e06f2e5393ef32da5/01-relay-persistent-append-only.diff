@@ -1,5 +1,5 @@
 diff --git a/agent/persistent_mode.py b/agent/persistent_mode.py
-index 1f33e04ccc28180978e026675bd753ab14c66697..5f6bb9859cd88f3a79db4c0a0651216a2d25c8ae 100644
+index 1f33e04ccc28180978e026675bd753ab14c66697..4274c741e08f0b8c161b569c0c1076ae7fccaa38 100644
 --- a/agent/persistent_mode.py
 +++ b/agent/persistent_mode.py
 @@ -6,9 +6,12 @@ The endpoint's own Codex-shaped ``/models`` catalog decides whether a model offe
@@ -18,7 +18,7 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5f6bb9859cd88f3a79db4c0a0651216a
  """
  from __future__ import annotations
  
-@@ -158,13 +161,39 @@ def _lookup(agent: Any) -> Optional[PersistentSpec]:
+@@ -158,13 +161,41 @@ def _lookup(agent: Any) -> Optional[PersistentSpec]:
                                     api_key=key if isinstance(key, str) else None)
  
  
@@ -42,14 +42,16 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5f6bb9859cd88f3a79db4c0a0651216a
      that is not on a fallback (the primary is restored by then); ``refusal`` set: that route does not offer
      it, so the turn ends with that message. The items are rendered once and copied into each request, so
 -    every request of the turn carries the same bytes."""
-+    every request of the turn carries the same bytes. ``opening_uid`` is the turn's own opening user message
-+    (taken at its first request assembly); ``provenance``: the uid of each user row of the latest assembled
++    every request of the turn carries the same bytes. ``incoming_uid`` is the uid of the message that started
++    the turn, taken before any repair can merge it; ``opening_uid`` is the uid of the row that holds it at the
++    turn's first request assembly; ``provenance``: the uid of each user row of the latest assembled
 +    request (None: no mark); ``rebased``: that message left the request (compaction) or the specification
 +    changed, so the turn's items sit at the head for the rest of the turn. ``plan``: the current request's
 +    ``(position, item as rendered, digest of the item after it)`` for each inserted item, what the guards
 +    verify; nothing in it is reachable from the request."""
      switch_off: Callable[[], None]
 +    ledger: PersistentLedger = field(default_factory=PersistentLedger)
++    incoming_uid: Optional[str] = None
 +    opening_uid: Optional[str] = None
 +    opening_seen: bool = False
 +    rebased: bool = False
@@ -59,7 +61,7 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5f6bb9859cd88f3a79db4c0a0651216a
      started: datetime = field(default_factory=lambda: datetime.now(UTC).replace(microsecond=0))
      spec: Optional[PersistentSpec] = None
      route: Optional[tuple] = None
-@@ -222,18 +251,138 @@ def _admitted(agent: Any) -> Optional[PersistentTurn]:
+@@ -222,18 +253,160 @@ def _admitted(agent: Any) -> Optional[PersistentTurn]:
      return turn
  
  
@@ -92,18 +94,40 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5f6bb9859cd88f3a79db4c0a0651216a
 +            and getattr(agent, "_voice_route_state", None) is None)
 +
 +
-+def mark_user_rows(agent: Any, canonical: list, api_messages: list, current: Any, moa_config: Any = None) -> None:
-+    """For a bound Persistent turn: take its opening message's uid once, and mark each user row of the request
-+    copy (one per canonical row) with its uid. A row a later step absorbs (an adjacent-user merge keeps the
-+    first row's keys) or replaces (a context engine) loses its mark: that anchor is not visible in this
-+    request, never guessed."""
++def note_incoming(agent: Any, user_msg: Any) -> None:
++    """For a bound Persistent turn: the incoming message's own uid (``stamp_message_uid``: minted early,
++    idempotent), before alternation repair can merge it into another row. An ordinary turn is not touched."""
++    turn = getattr(agent, "_persistent_turn", None)
++    if turn is not None and isinstance(user_msg, dict):
++        from agent.message_metadata import stamp_message_uid
++        turn.incoming_uid = stamp_message_uid(user_msg)
++
++
++def _opening_row_uid(canonical: list, incoming: Optional[str]) -> Optional[str]:
++    """The uid of the user row that holds the incoming message: the row itself, or the row it was merged
++    into (its absorbed uids name it). Found by identity, never by text; None when no row holds it."""
++    from agent.message_metadata import ABSORBED_MESSAGE_UIDS, MESSAGE_UID
++    for msg in reversed(canonical) if incoming else ():
++        absorbed = msg.get(ABSORBED_MESSAGE_UIDS) if isinstance(msg, dict) else None
++        if isinstance(msg, dict) and msg.get("role") == "user" and (
++                msg.get(MESSAGE_UID) == incoming or isinstance(absorbed, list) and incoming in absorbed):
++            uid = msg.get(MESSAGE_UID)
++            return uid if isinstance(uid, str) and uid else None
++    return None
++
++
++def mark_user_rows(agent: Any, canonical: list, api_messages: list, moa_config: Any = None) -> None:
++    """For a bound Persistent turn: resolve its opening row once, and mark each user row of the request copy
++    (one per canonical row) with its uid. A row a later step absorbs (an adjacent-user merge keeps the first
++    row's keys) or replaces (a context engine) loses its mark: that anchor is not visible in this request,
++    never guessed."""
 +    turn = getattr(agent, "_persistent_turn", None)
 +    if turn is None:
 +        return
 +    from agent.message_metadata import MESSAGE_UID
 +    if not turn.opening_seen:
 +        turn.opening_seen = True
-+        turn.opening_uid = current.get(MESSAGE_UID) if isinstance(current, dict) else None
++        turn.opening_uid = _opening_row_uid(canonical, turn.incoming_uid)
 +    if not _may_decorate(agent, moa_config):
 +        return
 +    for msg, api_msg in zip(canonical, api_messages):
@@ -200,7 +224,7 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5f6bb9859cd88f3a79db4c0a0651216a
  def decorate_request(agent: Any, api_kwargs: dict[str, Any]) -> None:
      """Make a main-loop request of an admitted turn a Persistent request (called before sanitization and
      preflight). Never touches ``agent.reasoning_config`` or ``request_overrides``."""
-@@ -250,12 +399,33 @@ def decorate_request(agent: Any, api_kwargs: dict[str, Any]) -> None:
+@@ -250,12 +423,33 @@ def decorate_request(agent: Any, api_kwargs: dict[str, Any]) -> None:
      include = [item for item in (api_kwargs.get("include") or ()) if item != _ENCRYPTED_REASONING]
      api_kwargs["include"] = [*include, _ENCRYPTED_REASONING]
      items = api_kwargs.get("input")
@@ -237,7 +261,7 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5f6bb9859cd88f3a79db4c0a0651216a
  def _request_problem(turn: PersistentTurn, api_kwargs: Any) -> str:
      """What makes *api_kwargs* not the Persistent request it was built as ('' when it still is)."""
      if not isinstance(api_kwargs, dict):
-@@ -269,11 +439,11 @@ def _request_problem(turn: PersistentTurn, api_kwargs: Any) -> str:
+@@ -269,11 +463,11 @@ def _request_problem(turn: PersistentTurn, api_kwargs: Any) -> str:
          return "reasoning"
      if _ENCRYPTED_REASONING not in (api_kwargs.get("include") or ()):
          return "include"
@@ -276,10 +300,19 @@ index 2d0206208f7c020db1630469456055fd9d66f97c..695d6d6a295a2cb6287dff84fa746a7b
      # retry must bypass the cache.
      if agent._empty_content_retries > 0 and agent._is_openrouter_url():
 diff --git a/agent/turn_context.py b/agent/turn_context.py
-index ad3692624005917516ddb8cd2f79846caa76952b..e0ca77a5f42f4f06946bbc86d8186ad89cda62e3 100644
+index ad3692624005917516ddb8cd2f79846caa76952b..102b3b9a26c8b1fe5fe77da391e675d542a47464 100644
 --- a/agent/turn_context.py
 +++ b/agent/turn_context.py
-@@ -1564,6 +1564,7 @@ def build_api_messages(
+@@ -1354,6 +1354,8 @@ def build_turn_context(
+         agent, user_message, persist_user_message, persist_user_timestamp,
+         persist_user_platform_id, persist_user_display_kind, persist_user_display_metadata,
+     )
++    from agent.persistent_mode import note_incoming
++    note_incoming(agent, user_msg)
+     _hydrate_from_history(agent, conversation_history)
+     # Every estimator this turn prices images at the cost learned from this model's real usage.
+     bind_image_token_cost(agent)
+@@ -1564,6 +1566,7 @@ def build_api_messages(
      replayed verbatim."""
      from agent.agent_runtime_helpers import fill_empty_non_final_wire_payload
      from agent.conversation_loop import _clone_message_for_send
@@ -287,11 +320,11 @@ index ad3692624005917516ddb8cd2f79846caa76952b..e0ca77a5f42f4f06946bbc86d8186ad8
      from agent.replay_cleanup import canonicalize_replay_history
  
      has_current = isinstance(current_turn_user_idx, int) and 0 <= current_turn_user_idx < len(messages)
-@@ -1657,6 +1658,7 @@ def build_api_messages(
+@@ -1657,6 +1660,7 @@ def build_api_messages(
      # survives fresh request construction / process resume via session model_config.
      from agent.anthropic_thinking_replay import apply_rejected_thinking_suppression
      apply_rejected_thinking_suppression(agent, api_messages)
-+    mark_user_rows(agent, canonical_messages, api_messages, current_turn_message, moa_config)
++    mark_user_rows(agent, canonical_messages, api_messages, moa_config)
  
      # Final system message = cached prompt + ephemeral additions (API-time only).
      # Plugin/recall context goes into the user message, never the system prompt: the
@@ -371,7 +404,7 @@ index ff1a95ac039b05bf2c72efa7b53d4cd2b96c0f76..987c403d80b09dcb8d27a91f58b48d27
      with running(agent, chosen):
          yield
 diff --git a/tests/agent/test_relay_persistent.py b/tests/agent/test_relay_persistent.py
-index 41c9d13dca436140debb5404b2b35d0b1efe5d65..fbae1eea791f1f09263f0ed74cddbc274986a2c2 100644
+index 41c9d13dca436140debb5404b2b35d0b1efe5d65..1e64f748e05de43d03f70178dfc58e69835e55f5 100644
 --- a/tests/agent/test_relay_persistent.py
 +++ b/tests/agent/test_relay_persistent.py
 @@ -3,12 +3,14 @@
@@ -457,7 +490,7 @@ index 41c9d13dca436140debb5404b2b35d0b1efe5d65..fbae1eea791f1f09263f0ed74cddbc27
          monkeypatch.setattr("hermes_cli.middleware.run_llm_execution_middleware", _middleware(change))
      elif case == "relay-intercept":
          from agent import relay_llm
-@@ -1209,3 +1227,535 @@ def test_a_failed_storage_read_keeps_the_waiting_level_and_the_switch(chats, mon
+@@ -1209,3 +1227,616 @@ def test_a_failed_storage_read_keeps_the_waiting_level_and_the_switch(chats, mon
          session_persistent.switch_on_command(chats.owner.runner, live.route, False)
  
      assert live.pending_reasoning == ("owner", "high") and not session_persistent.is_on(live)
@@ -941,6 +974,15 @@ index 41c9d13dca436140debb5404b2b35d0b1efe5d65..fbae1eea791f1f09263f0ed74cddbc27
 +    monkeypatch.setattr("agent.turn_overflow.compression_blocked_transiently", lambda agent: True)
 +
 +
++def _budget_text(body, start):
++    """The text of the budget item that names *start*, which must name its deadline (start + 86400 s) too."""
++    text = next(item["content"][0]["text"] for item in _added(body) if f"started at {start} UTC" in
++                item["content"][0]["text"])
++    deadline = _stamp(datetime.strptime(start, "%Y-%m-%d %H:%M:%S") + timedelta(seconds=86400))
++    assert text.endswith(f"The task started at {start} UTC. The task deadline is {deadline} UTC.")
++    return text
++
++
 +def _before_budget(body, start):
 +    """The items before the budget that names *start*."""
 +    items = body["input"]
@@ -971,7 +1013,7 @@ index 41c9d13dca436140debb5404b2b35d0b1efe5d65..fbae1eea791f1f09263f0ed74cddbc27
 +    assert _shape(merged) == [("mode", "developer"), (_stamp(T0), "zero"), (_stamp(t2), "one\n\ntwo")]
 +    assert f"started at {_stamp(t1)}" not in json.dumps(merged) and chat.switch().on is True
 +    assert _before_budget(merged, _stamp(t2)) == _before_budget(overflowed, _stamp(t1))
-+    assert _extends(merged, tool_round)
++    assert _budget_text(merged, _stamp(t2)) and _extends(merged, tool_round)
 +
 +
 +def test_each_new_turn_on_the_same_opening_message_takes_its_place(chat, server, monkeypatch):
@@ -991,5 +1033,77 @@ index 41c9d13dca436140debb5404b2b35d0b1efe5d65..fbae1eea791f1f09263f0ed74cddbc27
 +    requests = server.main_requests()[1:]
 +    for body, start in zip(requests, starts[1:]):
 +        assert [kind for kind, _after in _shape(body)] == ["mode", _stamp(starts[0]), _stamp(start)]
++        assert _budget_text(body, _stamp(start))
 +    assert len({_before_budget(body, _stamp(start)) for body, start in zip(requests, starts[1:])}) == 1
 +    assert _shape(requests[-1])[-1] == (_stamp(starts[3]), "one\n\none\n\none")
++
++
++# ---- 11. fix pass 4 -------------------------------------------------------------------------------
++
++
++@pytest.mark.parametrize("middle", ["build it", "keep going"])
++def test_the_opening_row_is_the_one_that_holds_this_turns_message(chat, server, monkeypatch, middle):
++    """Turn A "keep going" is answered; turn B (*middle*) is deferred by an overflow, unanswered; turn C
++    "keep going" is merged into B's row, which keeps B's uid. C's own start and deadline sit right before the
++    merged message, not before A's identical text; A's budget is byte for byte what A's own request carried;
++    B's is gone; one mode block; C's tool round extends the request."""
++    from tests.fakes.providers.openai_responses import FunctionCall, Message, Turn
++
++    server._script[:] = [Turn([Message("a done")]), (400, OVERFLOW), Turn([FunctionCall("terminal", {})]),
++                         Turn([Message("done")])]
++    agent = _agent(monkeypatch, base_url=server.base_url)
++    _tool_results(monkeypatch, agent)
++    _deferred_on_overflow(agent, monkeypatch)
++    t1, t2 = T0 + timedelta(hours=1), T0 + timedelta(hours=2)
++    history = chat.run(agent, "keep going", T0)["messages"]
++    deferred = chat.run(agent, middle, t1, history)
++    assert deferred.get("compression_deferred") and deferred["messages"][-1]["role"] == "user"
++    chat.run(agent, "keep going", t2, deferred["messages"])
++
++    a, _deferred, merged, tool_round = server.main_requests()
++    assert _shape(merged) == [("mode", "developer"), (_stamp(T0), "keep going"),
++                              (_stamp(t2), f"{middle}\n\nkeep going")]
++    assert _budget_text(merged, _stamp(T0)) == _budget_text(a, _stamp(T0))
++    assert _budget_text(merged, _stamp(t2)) and f"started at {_stamp(t1)}" not in json.dumps(merged)
++    assert _extends(merged, tool_round)
++
++
++def test_an_ordinary_turn_is_untouched_by_the_opening_lookup(chats, chat, server, monkeypatch, tmp_path):
++    """With the switch off, the stored rows (uids included, where present) and the requests of two turns are
++    the same as with every Persistent hook bypassed."""
++    from hermes_state import SessionDB
++    from tests.fakes.providers.openai_responses import FunctionCall, Message, Turn
++
++    chats.call('config.set', session_id=chats.a, key='persistent_reasoning', value=False)
++    uids = iter(range(1000))
++    monkeypatch.setattr("agent.message_metadata.mint_uid", lambda: f"uid-{next(uids):04d}")
++
++    def run(folder):
++        (tmp_path / folder).mkdir()
++        db = SessionDB(tmp_path / folder / "state.db")
++        try:
++            server._script[:] = [Turn([FunctionCall("terminal", {})]), Turn([Message("one")]), Turn([Message("two")])]
++            agent = _agent(monkeypatch, base_url=server.base_url, persist=True, session_db=db, session_id="ordinary")
++            _tool_results(monkeypatch, agent)
++            history = chat.run(agent, "build it", T0)["messages"]
++            chat.run(agent, "keep going", T0, history)
++            # The store mints its own rows' uids at write time: compare those by presence only.
++            rows = [{**{k: m.get(k) for k in ("role", "content", "_absorbed_message_uids")}, "message_uid":
++                     m["message_uid"] if str(m.get("message_uid")).startswith("uid-") else bool(m.get("message_uid"))}
++                    for m in db.get_messages_as_conversation("ordinary")]
++        finally:
++            db.close()
++        sent = json.dumps(server.main_requests()[-3:])
++        return rows, re.sub(r'"(call|fc|msg|resp)_[0-9a-zA-Z_]+"', '"id"', sent)  # the fake mints these per run
++
++    with_hooks = run("real")
++    with monkeypatch.context() as bypass:
++        for target in ("agent.persistent_mode.note_incoming", "agent.persistent_mode.mark_user_rows",
++                       "agent.turn_request_assembly.take_provenance", "agent.turn_api_request.decorate_request",
++                       "agent.turn_api_request.settle_plan"):
++            bypass.setattr(target, lambda *a, **k: None)
++        uids = iter(range(1000))
++        without_hooks = run("bypassed")
++
++    assert with_hooks == without_hooks
++    assert [row["message_uid"] for row in with_hooks[0] if row["role"] == "user"] == ["uid-0000", "uid-0001"]
