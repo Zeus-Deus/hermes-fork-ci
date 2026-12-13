@@ -921,7 +921,7 @@ index 5c648e6ecca8fc23795898bab3a8f523e97cf2b1..354fa73c9fa7a039897c467dbeec210c
        ) : null,
      [
 diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
-index 7c6195035f61eeca7232ea2a6f4aaef51daf64ea..b4b1c735b764863ce83ee7769caae4439bfe366d 100644
+index 7c6195035f61eeca7232ea2a6f4aaef51daf64ea..54ba2eeafea523f8dd854db6c048ca00c799bdd9 100644
 --- a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
 +++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
 @@ -30,11 +30,13 @@ import { setSessionYolo } from '@/lib/yolo-session'
@@ -934,7 +934,7 @@ index 7c6195035f61eeca7232ea2a6f4aaef51daf64ea..b4b1c735b764863ce83ee7769caae443
  import { activeGatewayConnectionId } from '@/store/gateway'
  import { applyGoalStatusText } from '@/store/goals'
  import { dismissNotification, notify, notifyError, RECOVERY_ACTIONS } from '@/store/notifications'
-+import { refreshPersistent, watchPersistent } from '@/store/persistent-mode'
++import { persistentChatForOwner, refreshPersistent, watchPersistent } from '@/store/persistent-mode'
  import { setPetScale } from '@/store/pet-gallery'
  import { $petGenInput, openPetGenerate } from '@/store/pet-generate'
  import {
@@ -958,18 +958,19 @@ index 7c6195035f61eeca7232ea2a6f4aaef51daf64ea..b4b1c735b764863ce83ee7769caae443
  
                return
              }
-@@ -1093,6 +1106,18 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+@@ -1093,6 +1106,19 @@ export function useSlashCommand(deps: SlashCommandDeps) {
              const value = result.value || params.value
  
              applyReasoningSlashResult(result.value)
 +
 +            // `persistent` turned the chat's switch on, an ordinary level turned it off: the pill asks the owner.
 +            if (result.value === 'persistent') {
-+              void watchPersistent((method, params) => requestGateway(method, params), {
-+                connectionId: $activeConnectionId.get() ?? '',
-+                profile: $activeGatewayProfile.get(),
-+                sessionId
-+              })
++              // The captured destination's owner (a tile's own connection), not the window's active one.
++              const ambient = { connectionId: $activeConnectionId.get() ?? '', profile: $activeGatewayProfile.get() }
++              void watchPersistent(
++                (method, params) => requestGateway(method, params),
++                persistentChatForOwner(destination.owner, ambient, sessionId)
++              )
 +            } else {
 +              refreshPersistent(sessionId)
 +            }
@@ -1381,7 +1382,7 @@ index 44c1c40f872e20ba8c9de6afa6e756644b069926..438988e00744b26c74303d0fcfe3b5e7
 +  })
 +})
 diff --git a/apps/desktop/src/app/shell/use-model-menu-controller.ts b/apps/desktop/src/app/shell/use-model-menu-controller.ts
-index 3f43a23970169e6da9d8808890d4eec5cbe9469c..b171817b594213ec9c0a615ee51d6629f2e18fe5 100644
+index 3f43a23970169e6da9d8808890d4eec5cbe9469c..100e29a82ce40498089eed47f81f7294941b7036 100644
 --- a/apps/desktop/src/app/shell/use-model-menu-controller.ts
 +++ b/apps/desktop/src/app/shell/use-model-menu-controller.ts
 @@ -26,9 +26,19 @@ import {
@@ -1446,7 +1447,7 @@ index 3f43a23970169e6da9d8808890d4eec5cbe9469c..b171817b594213ec9c0a615ee51d6629
 +    }
 +    // The chat's identity decides when to ask; the object is rebuilt every render.
 +    // eslint-disable-next-line react-hooks/exhaustive-deps
-+  }, [persistentKey])
++  }, [persistentKey, socketProfile])
 +
 +  const setPersistentOn = (on: boolean) => {
 +    if (!persistentChat) {
@@ -1553,10 +1554,10 @@ index 3f43a23970169e6da9d8808890d4eec5cbe9469c..b171817b594213ec9c0a615ee51d6629
  
 diff --git a/apps/desktop/src/store/persistent-mode.test.ts b/apps/desktop/src/store/persistent-mode.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..af76df23b89cea37fa1f04d885fe17ebab06ce4a
+index 0000000000000000000000000000000000000000..2b1bec523444a6f8ddc054f5beae64c505bac4ef
 --- /dev/null
 +++ b/apps/desktop/src/store/persistent-mode.test.ts
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,228 @@
 +import { afterEach, describe, expect, it, vi } from 'vitest'
 +
 +// Which owner sockets are open: the store asks `gatewayRouteState` on every socket-state notification.
@@ -1575,6 +1576,7 @@ index 0000000000000000000000000000000000000000..af76df23b89cea37fa1f04d885fe17eb
 +  $persistentByChat,
 +  $persistentChatOf,
 +  type PersistentChat,
++  persistentChatForOwner,
 +  persistentChatKey,
 +  persistentShown,
 +  setPersistent,
@@ -1762,17 +1764,39 @@ index 0000000000000000000000000000000000000000..af76df23b89cea37fa1f04d885fe17eb
 +    sockets.open.delete('pool|desk')
 +    noteGatewaySocketState()
 +  })
++
++  it('a typed switch-on in a tile on connection B records and watches B, not the active connection A', async () => {
++    const ambient = { connectionId: 'conn-a', profile: 'default' }
++    const owner = { connectionId: 'conn-b', profile: 'desk-b', targetProfile: 'work' }
++    const tile = persistentChatForOwner(owner, ambient, 'typed')
++
++    expect(tile).toEqual({ connectionId: 'conn-b', profile: 'work', sessionId: 'typed', socketProfile: 'desk-b' })
++    expect(persistentChatForOwner('default', ambient, 'x')).toEqual({ ...ambient, sessionId: 'x' })
++
++    sockets.open.add('conn-a')
++    sockets.open.add('conn-b|desk-b')
++    await watchPersistent(async () => ({ value: true }), tile)
++    noteGatewaySocketState()
++    sockets.open.delete('conn-a') // the active connection drops: the tile's chat on B is untouched
++    noteGatewaySocketState()
++    expect(value(tile)).toBe(true)
++
++    sockets.open.delete('conn-b|desk-b') // B drops: forgotten
++    noteGatewaySocketState()
++    expect(value(tile)).toBeUndefined()
++  })
 +})
 diff --git a/apps/desktop/src/store/persistent-mode.ts b/apps/desktop/src/store/persistent-mode.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..b53b0d782eca182e0d1d8a2618ab91102a14af39
+index 0000000000000000000000000000000000000000..ea6433393a7faaf6422b080c18cedc4705e138a9
 --- /dev/null
 +++ b/apps/desktop/src/store/persistent-mode.ts
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,206 @@
 +import { atom } from 'nanostores'
 +
 +import { gatewayRouteState } from '@/store/gateway'
 +import { $gatewaySocketStates } from '@/store/gateway-socket-states'
++import { isSessionOwnerRoute, type SessionOwnerScope } from '@/store/session-request-router'
 +import { $sessionStates } from '@/store/session-states'
 +
 +export type PersistentRequester = (method: string, params?: Record<string, unknown>) => Promise<unknown>
@@ -1802,6 +1826,26 @@ index 0000000000000000000000000000000000000000..b53b0d782eca182e0d1d8a2618ab9110
 +const latestWrite = new Map<string, number>()
 +const writing = new Map<string, number>()
 +const watched = new Map<string, { chat: PersistentChat; request: PersistentRequester }>()
++
++/** The chat a request to *owner* (a session's captured destination) belongs to, the way the tile menus name it:
++ *  an explicit route is its connection, its backend target profile on the wire and its own registry profile
++ *  for the socket; any other owner is the window's active connection and profile (*ambient*). */
++export function persistentChatForOwner(
++  owner: SessionOwnerScope | undefined,
++  ambient: { connectionId: string; profile: string },
++  sessionId: string
++): PersistentChat {
++  if (owner && isSessionOwnerRoute(owner)) {
++    return {
++      connectionId: owner.connectionId,
++      profile: owner.targetProfile || owner.profile,
++      sessionId,
++      socketProfile: owner.profile
++    }
++  }
++
++  return { ...ambient, sessionId }
++}
 +
 +export function persistentChatKey(chat: PersistentChat): string {
 +  return JSON.stringify([chat.connectionId, chat.profile.trim() || 'default', chat.sessionId])
@@ -2024,10 +2068,10 @@ index 1c92aacbf219d5e8e9e137a40ac1d871ba56f7f9..c51701a29cfa429de4d31927f4a58f0e
              announce_tools_changed(live, ref.session_id, result)
 diff --git a/gateway/session_persistent.py b/gateway/session_persistent.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..c01686490229ff197184f13261f9d3e9ebc994ed
+index 0000000000000000000000000000000000000000..ff1a95ac039b05bf2c72efa7b53d4cd2b96c0f76
 --- /dev/null
 +++ b/gateway/session_persistent.py
-@@ -0,0 +1,232 @@
+@@ -0,0 +1,237 @@
 +"""A chat's Persistent switch (agent/persistent_mode.py), held by its live session and nowhere else.
 +
 +``config.get`` / ``config.set`` ``persistent_reasoning`` read and flip it: ``None`` = not offered on the chat's
@@ -2065,14 +2109,12 @@ index 0000000000000000000000000000000000000000..c01686490229ff197184f13261f9d3e9
 +    generation: int = 0
 +    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 +
-+    def set(self, on, *, unless_changed_since=None, first=None):
-+        """Set the switch; with *unless_changed_since*, only when nothing changed it since that generation, and
-+        *first* runs only once that is decided, before the set. Returns whether it was set."""
++    def set(self, on, *, unless_changed_since=None):
++        """Set the switch; with *unless_changed_since*, only when nothing changed it since that generation.
++        Returns whether it was set. The lock covers only this in-memory compare-and-set."""
 +        with self._lock:
 +            if unless_changed_since is not None and self.generation != unless_changed_since:
 +                return False
-+            if first is not None:
-+                first()
 +            self.on, self.generation = bool(on), self.generation + 1
 +            return True
 +
@@ -2146,22 +2188,28 @@ index 0000000000000000000000000000000000000000..c01686490229ff197184f13261f9d3e9
 +    after it is the newer choice: the level is dropped, so the chat keeps its earlier ordinary effort and the
 +    drain's commit cannot turn the switch off. A deferred model pick stays. Blocking SQLite."""
 +    from gateway.session_persistence import authority_persistence
-+    live.pending_reasoning = None
 +    runtime = authority_persistence(authority).runtime
 +    stored = runtime.deferred_pick(live.source.chat_id)
-+    if stored is None or 'reasoning' not in stored.pick:
-+        return
-+    pick = {k: v for k, v in stored.pick.items() if k != 'reasoning'}
-+    if 'application_id' in pick:
-+        runtime.replace_deferred_pick(live.source.chat_id, stored=stored.stored, pick=pick)
-+    else:
-+        runtime.forget_deferred_pick(live.source.chat_id, stored=stored.stored)
++    if stored is not None and 'reasoning' in stored.pick:
++        pick = {k: v for k, v in stored.pick.items() if k != 'reasoning'}
++        if 'application_id' in pick:
++            runtime.replace_deferred_pick(live.source.chat_id, stored=stored.stored, pick=pick)
++        else:
++            runtime.forget_deferred_pick(live.source.chat_id, stored=stored.stored)
++    live.pending_reasoning = None  # only once the stored slot is dealt with: a failed read keeps it waiting
 +
 +
 +def _turn_on(authority, live, seen):
-+    """On, unless something changed the switch since *seen*; only a switch-on that wins drops an ordinary level
-+    still waiting, so a newer selection is never discarded by an activation that loses. Blocking: off the loop."""
-+    return switch_of(live).set(True, unless_changed_since=seen, first=lambda: _drop_deferred_level(authority, live))
++    """On, unless something changed the switch since *seen*. A switch-on that has already lost touches nothing;
++    otherwise the waiting ordinary level is dropped (storage, with no lock held: an off on the loop is never
++    blocked by it), then the switch is set. A change landing between the drop and the set makes the set lose;
++    the level is then gone too, which is acceptable: that change is itself newer than the level.
++    Blocking: off the loop."""
++    switch = switch_of(live)
++    if switch.generation != seen:
++        return False
++    _drop_deferred_level(authority, live)
++    return switch.set(True, unless_changed_since=seen)
 +
 +
 +async def _switch_on(authority, live):
@@ -2252,7 +2300,8 @@ index 0000000000000000000000000000000000000000..c01686490229ff197184f13261f9d3e9
 +    ends the turn and turns off the selection this turn ran under, never a newer one."""
 +    from agent.persistent_mode import PersistentTurn, running
 +    from gateway.session_setting_commands import local_live
-+    live = local_live(turn._runner, turn._ctx.source)
++    runner = getattr(turn, '_runner', None)  # a turn run without a gateway has no live chat: never Persistent
++    live = local_live(runner, turn._ctx.source) if runner is not None else None
 +    chosen = None
 +    if is_on(live) and not getattr(agent, '_pre_agent_fallback', False) and _persons_turn(turn):
 +        switch = switch_of(live)
@@ -2439,10 +2488,10 @@ index 0000000000000000000000000000000000000000..35fc025ab4af256e426c4c1a8695695c
 +        logger.debug("config.set persistent_reasoning false failed: %s", exc)
 diff --git a/tests/agent/test_relay_persistent.py b/tests/agent/test_relay_persistent.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..694d2d3982dff1d0556b1280b9860defa98fab0b
+index 0000000000000000000000000000000000000000..41c9d13dca436140debb5404b2b35d0b1efe5d65
 --- /dev/null
 +++ b/tests/agent/test_relay_persistent.py
-@@ -0,0 +1,1158 @@
+@@ -0,0 +1,1211 @@
 +"""Persistent mode on a custom Responses endpoint, offered and worded by that endpoint's own catalog.
 +
 +A ``providers:`` entry with ``transport: codex_responses`` whose ``/models`` catalog lists the
@@ -3601,6 +3650,59 @@ index 0000000000000000000000000000000000000000..694d2d3982dff1d0556b1280b9860def
 +
 +    assert chats.loop.run_until_complete(race())['value'] is False
 +    assert live.pending_reasoning is not None and live.pending_reasoning[1] == 'high'
++
++
++# ---- 9. fix pass 6 --------------------------------------------------------------------------------
++
++
++def test_an_off_is_never_blocked_while_a_switch_on_drops_a_waiting_level(chats, monkeypatch):
++    """The storage drop runs with no lock held: an off issued meanwhile answers at once, and the switch-on that
++    was dropping then loses to it."""
++    import time
++    from gateway import session_persistent
++
++    dropping, gate = threading.Event(), threading.Event()
++
++    def slow_drop(authority, live):  # a deferred-slot write waiting behind another database writer
++        dropping.set()
++        gate.wait(5)
++
++    monkeypatch.setattr(session_persistent, "offered", lambda authority, live, *, ask: object())
++    monkeypatch.setattr(session_persistent, "_drop_deferred_level", slow_drop)
++
++    async def race():
++        on = asyncio.ensure_future(chats.connection.dispatch({'id': 1, 'method': 'config.set', 'params': {
++            'session_id': chats.a, 'key': 'persistent_reasoning', 'value': True}}))
++        await asyncio.to_thread(dropping.wait, 5)
++        started = time.monotonic()
++        off = await chats.connection.dispatch({'id': 2, 'method': 'config.set', 'params': {
++            'session_id': chats.a, 'key': 'persistent_reasoning', 'value': False}})
++        waited = time.monotonic() - started
++        gate.set()
++        return waited, off['result'], (await on)['result']
++
++    waited, off, late_on = chats.loop.run_until_complete(race())
++    assert waited < 2 and off['value'] is False
++    assert late_on['value'] is False and _value(chats, chats.a) is False
++
++
++def test_a_failed_storage_read_keeps_the_waiting_level_and_the_switch(chats, monkeypatch):
++    from gateway import session_persistence, session_persistent
++
++    live = chats.owner.sessions[chats.a]
++    live.pending_reasoning = ("owner", "high")  # a typed level waiting for the running turn
++
++    def unreadable(_session_id):
++        raise OSError("database is locked")
++
++    monkeypatch.setattr(session_persistent, "offered", lambda authority, live, *, ask: object())
++    monkeypatch.setattr(session_persistence, "authority_persistence",
++                        lambda authority: SimpleNamespace(runtime=SimpleNamespace(deferred_pick=unreadable)))
++
++    with pytest.raises(OSError):
++        session_persistent.switch_on_command(chats.owner.runner, live.route, False)
++
++    assert live.pending_reasoning == ("owner", "high") and not session_persistent.is_on(live)
 diff --git a/tests/gateway/test_relay_persistent_command.py b/tests/gateway/test_relay_persistent_command.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..fa5edca9d437be7371fa76fbe7648c520d936090

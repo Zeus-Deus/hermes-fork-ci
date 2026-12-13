@@ -2,7 +2,7 @@
   "build": "v0.0.7",
   "base": "0d1146454c1f98757ec420f14ab480c29dc8367e",
   "seed": "fb153ad4740ce1178781bc0e30936d3430a8e137",
-  "tip": "08a5c57893c487c0ef8874856bc57d195beaffd1",
+  "tip": "3456ead66ec5a9a3ab4e351156066cdb292831bb",
   "commits": [
     {
       "name": "01-desktop-plugin-dependency-approval",

@@ -36,9 +36,9 @@ endpoint's catalog once per cache lifetime, as the model picker's own lookup doe
 one catalog share one request.
 
 The switch lives in the running gateway's live chat, fenced by a generation so a slow switch-on never
-lands over a later change and a failing turn never turns off a newer selection; a switch-on that wins
-drops an ordinary level still waiting for a running turn, so its later commit cannot turn the switch
-off. Nothing of it is written to config.yaml or the session store (a gateway restart turns it off), and no effort value,
+lands over a later change and a failing turn never turns off a newer selection; a switch-on not yet
+overtaken by a newer change drops an ordinary level still waiting for a running turn, so its later
+commit cannot turn the switch off. Nothing of it is written to config.yaml or the session store (a gateway restart turns it off), and no effort value,
 generated contract or global effort list changes, so an official build reads everything this build
 writes; request dumps on a provider error and enabled hooks see the request as it was sent. Not
 included: messaging-platform chats, the standalone terminal-UI gateway, periodic time reminders and
