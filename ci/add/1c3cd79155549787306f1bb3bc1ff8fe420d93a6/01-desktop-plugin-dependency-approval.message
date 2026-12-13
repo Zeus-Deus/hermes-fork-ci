@@ -1,0 +1,9 @@
+fix(plugins): honor one Desktop review for catalog dependency changes
+
+Use the reviewed catalog commit and exact changes for each install. A batch
+shares one prompt, not one blanket approval. Keep package preparation in
+PM, reject stale reviews and leave unattended updates and scans gated.
+
+Fork-Patch: desktop-plugin-dependency-approval
+Fork-Source: #136525 bf1eba2ed00f3a99e0e11bbd8baf1b2d8505457c
+Fork-Test: red

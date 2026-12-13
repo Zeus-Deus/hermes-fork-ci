@@ -1,0 +1,921 @@
+diff --git a/apps/desktop/src/app/capabilities/plugins/fleet-update-dialog.test.tsx b/apps/desktop/src/app/capabilities/plugins/fleet-update-dialog.test.tsx
+index 2a843e4f0ed3312c6876a8de324029b62b58fcda..425120629ce355512cabcf60d5f8b8f8a4e8ae01 100644
+--- a/apps/desktop/src/app/capabilities/plugins/fleet-update-dialog.test.tsx
++++ b/apps/desktop/src/app/capabilities/plugins/fleet-update-dialog.test.tsx
+@@ -79,6 +79,35 @@ describe('FleetUpdateDialog', () => {
+     expect(screen.getAllByText('Not applied')).toHaveLength(2)
+   })
+ 
++  it('asks once but keeps each approved dependency change with its own install', async () => {
++    updateMock.mockImplementation(async ({ target }: FleetInstall, options) => {
++      if (options.acceptCapabilities || target.profile === 'coder') {
++        return { kind: 'applied' }
++      }
++
++      const spec = target.profile === 'work' ? 'sdk<2' : 'sdk<3'
++
++      return {
++        kind: 'consent',
++        sha: target.profile === 'work' ? 'b'.repeat(40) : 'a'.repeat(40),
++        delta: { python_dependencies: [spec] },
++        deltaLines: [`Python dependencies: ${spec}`]
++      }
++    })
++    confirmMock.mockResolvedValue(true)
++    await runDialog()
++
++    expect(confirmMock).toHaveBeenCalledTimes(1)
++    expect(confirmMock.mock.calls[0][0].description).toContain('Box · work')
++    expect(confirmMock.mock.calls[0][0].description).toContain('sdk<3')
++    expect(updateMock).toHaveBeenCalledTimes(5)
++    expect(updateMock).toHaveBeenCalledWith(installs[2], {
++      acceptCapabilities: true,
++      inspectedSha: 'b'.repeat(40),
++      approvedDelta: { python_dependencies: ['sdk<2'] }
++    })
++  })
++
+   it('asks once to override a caution scan for the batch, and retries only those rows with force', async () => {
+     const finding = { category: 'execution', description: 'eval', file: 'helper.py', line: 1, severity: 'high' }
+ 
+diff --git a/apps/desktop/src/app/capabilities/plugins/fleet-update-run.ts b/apps/desktop/src/app/capabilities/plugins/fleet-update-run.ts
+index 2946b77857ec91b78b393b9e94ac8e8faa7b81ef..ecdef8cc1ebc7c1adc055bb41180d59c5b9a3a3c 100644
+--- a/apps/desktop/src/app/capabilities/plugins/fleet-update-run.ts
++++ b/apps/desktop/src/app/capabilities/plugins/fleet-update-run.ts
+@@ -1,5 +1,10 @@
+ import type { Translations } from '@/i18n/types'
+-import type { AgentPluginScanFinding } from '@/store/agent-plugins'
++import {
++  type AgentPluginConsent,
++  type AgentPluginScanFinding,
++  type AgentPluginUpdateOptions,
++  approvedUpdate
++} from '@/store/agent-plugin-update'
+ import { confirm } from '@/store/confirm'
+ import { type FleetInstall, fleetInstallKey, updateFleetInstall } from '@/store/plugin-fleet-updates'
+ 
+@@ -9,14 +14,9 @@ type PluginsCopy = Translations['skills']['plugins']
+ 
+ export type FleetRowState = 'pending' | 'running' | 'done' | 'failed' | 'declined'
+ 
+-interface FleetOptions {
+-  acceptCapabilities?: boolean
+-  force?: boolean
+-}
+-
+ interface FleetJob {
+   install: FleetInstall
+-  options: FleetOptions
++  options: AgentPluginUpdateOptions
+ }
+ 
+ interface Gated<T> {
+@@ -57,7 +57,7 @@ export async function runFleetBatch(
+   let pending: FleetJob[] = installs.map(install => ({ install, options: {} }))
+ 
+   while (pending.length > 0) {
+-    const consent: Gated<string[]>[] = []
++    const consent: Gated<AgentPluginConsent>[] = []
+     const scan: Gated<AgentPluginScanFinding[]>[] = []
+ 
+     await drain(pending, async job => {
+@@ -66,7 +66,7 @@ export async function runFleetBatch(
+       const outcome = await updateFleetInstall(install, options)
+ 
+       if (outcome.kind === 'consent' && !options.acceptCapabilities) {
+-        consent.push({ job, detail: outcome.deltaLines })
++        consent.push({ job, detail: outcome })
+         setState(install, 'pending')
+       } else if (outcome.kind === 'scan' && outcome.verdict === 'caution' && !options.force) {
+         scan.push({ job, detail: outcome.findings })
+@@ -89,12 +89,15 @@ export async function runFleetBatch(
+         confirmLabel: p.updateConsentConfirm,
+         description: [
+           p.fleet.consentBody(names(consent), consent.length),
+-          ...new Set(consent.flatMap(e => e.detail))
++          ...consent.flatMap(({ job: { install }, detail }) => [
++            `${install.target.connectionLabel} · ${install.target.profile} · ${install.row.name} (${detail.sha.slice(0, 8)})`,
++            ...detail.deltaLines
++          ])
+         ].join('\n'),
+         title: p.updateConsentTitle(names(consent))
+       })
+ 
+-      pending.push(...retry(consent, ok, { acceptCapabilities: true }, setState))
++      pending.push(...retry(consent, ok, approvedUpdate, setState))
+     }
+ 
+     if (scan.length > 0) {
+@@ -115,7 +118,7 @@ export async function runFleetBatch(
+         title: p.updateScanTitle(names(scan))
+       })
+ 
+-      pending.push(...retry(scan, ok, { force: true }, setState))
++      pending.push(...retry(scan, ok, () => ({ force: true }), setState))
+     }
+   }
+ 
+@@ -123,10 +126,10 @@ export async function runFleetBatch(
+ }
+ 
+ /** The approved rows go round again with the new override; a declined question marks them. */
+-function retry(
+-  gated: Gated<unknown>[],
++function retry<T>(
++  gated: Gated<T>[],
+   ok: boolean,
+-  grant: FleetOptions,
++  grant: (detail: T) => AgentPluginUpdateOptions,
+   setState: (install: FleetInstall, state: FleetRowState) => void
+ ): FleetJob[] {
+   if (!ok) {
+@@ -135,5 +138,5 @@ function retry(
+     return []
+   }
+ 
+-  return gated.map(entry => ({ install: entry.job.install, options: { ...entry.job.options, ...grant } }))
++  return gated.map(({ job, detail }) => ({ install: job.install, options: { ...job.options, ...grant(detail) } }))
+ }
+diff --git a/apps/desktop/src/app/capabilities/plugins/plugin-update.test.ts b/apps/desktop/src/app/capabilities/plugins/plugin-update.test.ts
+index acde6a3d33d70b65b312d3d456628778db1454dd..69e14db74e3033dcadde34181a7d2b070dda3ee7 100644
+--- a/apps/desktop/src/app/capabilities/plugins/plugin-update.test.ts
++++ b/apps/desktop/src/app/capabilities/plugins/plugin-update.test.ts
+@@ -18,6 +18,46 @@ const caution = {
+ 
+ afterEach(() => settleConfirm(false))
+ 
++it('sends the full reviewed pin and dependency delta only after confirmation', async () => {
++  const sha = 'a'.repeat(40)
++  const delta = { python_dependencies: ['sdk>=1,<3'] }
++  const request = vi
++    .fn()
++    .mockResolvedValueOnce({
++      consent_required: true,
++      sha,
++      delta,
++      delta_lines: ['Python dependencies: sdk>=1,<3']
++    })
++    .mockResolvedValueOnce({ ok: true })
++    .mockResolvedValue({ plugins: [] })
++  const done = runPluginUpdate(request, { name: 'sample', catalog_name: 'sample' }, null, p)
++
++  await vi.waitFor(() => expect($confirmRequest.get()?.description).toContain('sdk>=1,<3'))
++  expect(request.mock.calls[0][1]).not.toHaveProperty('approved_delta')
++  settleConfirm(true)
++  await expect(done).resolves.toEqual({ kind: 'applied' })
++  expect(request.mock.calls[1][1]).toMatchObject({
++    accept_capabilities: true,
++    inspected_sha: sha,
++    approved_delta: delta
++  })
++})
++
++it('never approves a requirement the gateway omitted from the review', async () => {
++  const request = vi.fn().mockResolvedValueOnce({
++    consent_required: true,
++    sha: 'b'.repeat(40),
++    delta: { python_dependencies: ['hidden-sdk'] },
++    delta_lines: ['tools: weather']
++  })
++  const done = runPluginUpdate(request, { name: 'sample', catalog_name: 'sample' }, null, p)
++
++  await expect(done).resolves.toEqual({ kind: 'failed' })
++  expect(request).toHaveBeenCalledTimes(1)
++  expect($confirmRequest.get()).toBeNull()
++})
++
+ describe('runPluginUpdate scan override', () => {
+   it('shows a caution finding, and only "Update anyway" retries the update with force', async () => {
+     const request = vi.fn().mockResolvedValueOnce(caution).mockResolvedValueOnce({ ok: true, unchanged: false })
+diff --git a/apps/desktop/src/app/capabilities/plugins/plugin-update.ts b/apps/desktop/src/app/capabilities/plugins/plugin-update.ts
+index c481a112b10e2fd3bfc9125cf9d6ea92a25019de..4722ada292185d520ca98aac948386f2b36cd1c5 100644
+--- a/apps/desktop/src/app/capabilities/plugins/plugin-update.ts
++++ b/apps/desktop/src/app/capabilities/plugins/plugin-update.ts
+@@ -1,12 +1,11 @@
+ import type { Translations } from '@/i18n/types'
+ import {
+-  type AgentPluginRow,
+   type AgentPluginScanFinding,
+   type AgentPluginUpdateOptions,
+   type AgentPluginUpdateOutcome,
+-  type GatewayRequest,
+-  updateAgentPlugin
+-} from '@/store/agent-plugins'
++  approvedUpdate
++} from '@/store/agent-plugin-update'
++import { type AgentPluginRow, type GatewayRequest, updateAgentPlugin } from '@/store/agent-plugins'
+ import { confirm } from '@/store/confirm'
+ import { notify, notifyError } from '@/store/notifications'
+ 
+@@ -53,7 +52,7 @@ export async function runPluginUpdate(
+   // the name is for the user.
+   const id = row.key ?? name
+   const gitInstall = !row.catalog_name
+-  const options: AgentPluginUpdateOptions = {}
++  let options: AgentPluginUpdateOptions = {}
+ 
+   for (;;) {
+     const outcome = await updateAgentPlugin(request, id, p.updateFailed(name), scope, options)
+@@ -63,7 +62,7 @@ export async function runPluginUpdate(
+       // changed nothing until the user confirms the delta.
+       const ok = await confirm({
+         confirmLabel: p.updateConsentConfirm,
+-        description: [p.updateConsentBody(name, outcome.sha), ...outcome.deltaLines].join('\n'),
++        description: [p.updateConsentBody(name, outcome.sha.slice(0, 8)), ...outcome.deltaLines].join('\n'),
+         title: p.updateConsentTitle(name)
+       })
+ 
+@@ -71,7 +70,7 @@ export async function runPluginUpdate(
+         return outcome
+       }
+ 
+-      options.acceptCapabilities = true
++      options = { ...options, ...approvedUpdate(outcome) }
+ 
+       continue
+     }
+diff --git a/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx b/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
+index 5605b2f082b20549e105f59924d45868c8084687..1b5c5ddae30fa4d70ec0a6e3a8209ef60a23d396 100644
+--- a/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
++++ b/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
+@@ -1447,7 +1447,7 @@ export const PluginsTab = memo(function PluginsTab({
+       <FleetUpdateHost
+         onApplied={applied => {
+           notify({ kind: 'success', message: p.fleet.finished(applied) })
+-          void loadAgentPlugins(requestGateway, scope)
++          void rescanAll(requestGateway, scope, owner)
+         }}
+       />
+     </>
+diff --git a/apps/desktop/src/i18n/en_plugins_tab.ts b/apps/desktop/src/i18n/en_plugins_tab.ts
+index 992cce762ebf2bca959ef9ec3d6ffb3a0407ff79..cc1443cdc19b5848b99aba0a897061ce209f4efe 100644
+--- a/apps/desktop/src/i18n/en_plugins_tab.ts
++++ b/apps/desktop/src/i18n/en_plugins_tab.ts
+@@ -28,7 +28,7 @@ export const enPluginsTab: PluginsTabCopy = {
+     summary: (installs: number, gateways: number) =>
+       `${installs === 1 ? '1 profile' : `${installs} profiles`} on ${gateways === 1 ? '1 gateway' : `${gateways} gateways`} run an older version.`,
+     summaryDone: (installs: number) =>
+-      `Updated ${installs === 1 ? '1 profile' : `${installs} profiles`}. Restart those gateways to load the new version.`,
++      `Updated ${installs === 1 ? '1 profile' : `${installs} profiles`}. Restart the affected ${installs === 1 ? 'gateway' : 'gateways'} if needed.`,
+     summaryFailed: (ok: number, failed: number) => `${ok} updated, ${failed} failed. Hover a failure for the reason.`,
+     summaryDeclined: (ok: number, declined: number) =>
+       `${ok} updated. ${declined} not applied because the new permissions were declined.`,
+@@ -43,8 +43,8 @@ export const enPluginsTab: PluginsTabCopy = {
+     updating: 'Updating…',
+     done: 'Done',
+     consentBody: (names: string, installs: number) =>
+-      `The new catalog pin of ${names} adds surfaces the installed version does not have. Approving applies it to ${installs === 1 ? '1 profile' : `${installs} profiles`}:`,
++      `Review what ${names} adds before updating ${installs === 1 ? '1 profile' : `${installs} profiles`}:`,
+     finished: (installs: number) =>
+-      `Updated ${installs === 1 ? '1 profile' : `${installs} profiles`}. Restart those gateways to apply.`
++      `Updated ${installs === 1 ? '1 profile' : `${installs} profiles`}. Restart the affected ${installs === 1 ? 'gateway' : 'gateways'} if needed.`
+   }
+ }
+diff --git a/apps/desktop/src/store/agent-plugin-update.ts b/apps/desktop/src/store/agent-plugin-update.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..67c4146ab54cc3d29aef0d2b98d0e8482e4b5f8c
+--- /dev/null
++++ b/apps/desktop/src/store/agent-plugin-update.ts
+@@ -0,0 +1,102 @@
++import type { PluginsManageParams, PluginsManageResult } from '@hermes/shared'
++
++/** One security-scan finding on an update the scan blocked. */
++export interface AgentPluginScanFinding {
++  severity: string
++  category: string
++  file: string
++  line: number
++  description: string
++}
++
++/** Outcome of `updateAgentPlugin`: `applied` when the update landed, `unchanged`
++ *  when already current, `consent` when a new catalog pin widens the plugin
++ *  (retry with `acceptCapabilities`), `scan` when the security scan blocked the
++ *  new code (a `caution` verdict can be retried with `force`). The backend
++ *  changed nothing for `consent` and `scan`. */
++export type AgentPluginUpdateOutcome = AgentPluginUpdateReplyOutcome | { kind: 'failed' }
++
++/** What a `plugins.manage update` reply says, short of a failure. */
++export type AgentPluginUpdateReplyOutcome =
++  | { kind: 'applied' | 'unchanged' }
++  | AgentPluginConsent
++  | { kind: 'scan'; verdict: string; findings: AgentPluginScanFinding[] }
++
++export interface AgentPluginConsent {
++  kind: 'consent'
++  sha: string
++  delta?: Record<string, string[]>
++  deltaLines: string[]
++}
++
++export interface AgentPluginUpdateOptions {
++  inspectedSha?: string
++  approvedDelta?: Record<string, string[]>
++  /** Apply a catalog re-pin the user confirmed after a `consent` outcome. */
++  acceptCapabilities?: boolean
++  /** Apply an update whose scan returned caution, after the user saw the findings. */
++  force?: boolean
++}
++
++/** Never turn the capability flag into blanket permission to install packages. */
++export function approvedUpdate(review: AgentPluginConsent): AgentPluginUpdateOptions {
++  if (review.delta?.python_dependencies?.length) {
++    return { acceptCapabilities: true, inspectedSha: review.sha, approvedDelta: review.delta }
++  }
++
++  return { acceptCapabilities: true }
++}
++
++/** `plugins.manage update` params for one plugin, with the overrides the user approved. */
++export function agentPluginUpdateParams(name: string, options: AgentPluginUpdateOptions = {}): PluginsManageParams {
++  const params: PluginsManageParams = { action: 'update', name }
++
++  if (options.acceptCapabilities) {
++    params.accept_capabilities = true
++
++    if (options.approvedDelta && options.inspectedSha) {
++      params.inspected_sha = options.inspectedSha
++      params.approved_delta = options.approvedDelta
++    }
++  }
++
++  if (options.force) {
++    params.force = true
++  }
++
++  return params
++}
++
++/** Read an update reply: the override the backend asks for, or whether the update landed.
++ *  `null` when the backend refused without one (the caller reports the failure). Shared by
++ *  the single-profile update below and the fleet-wide one (`store/plugin-fleet-updates`). */
++export function readAgentPluginUpdateReply(
++  result: PluginsManageResult | null | undefined
++): AgentPluginUpdateReplyOutcome | null {
++  if (result?.consent_required) {
++    const deltaLines = result.delta_lines ?? []
++    const deps = result.delta?.python_dependencies
++
++    // The structured approval must not cover anything missing from the visible review.
++    if (deps?.length && (!result.sha || !deltaLines.some(line => line.endsWith(`: ${deps.join(', ')}`)))) {
++      return null
++    }
++
++    return {
++      kind: 'consent',
++      sha: result.sha ?? '',
++      delta: result.delta ?? undefined,
++      deltaLines
++    }
++  }
++
++  if (result?.scan_blocked) {
++    return { kind: 'scan', verdict: result.scan_verdict ?? 'dangerous', findings: result.scan_findings ?? [] }
++  }
++
++  if (!result?.ok) {
++    return null
++  }
++
++  return { kind: result.unchanged ? 'unchanged' : 'applied' }
++}
+diff --git a/apps/desktop/src/store/agent-plugins.ts b/apps/desktop/src/store/agent-plugins.ts
+index 453bf0ab19db79fc80bc10c860dde09995ff9003..8c468fcb9d263f5c1ff5e13f13750dd8503c1af6 100644
+--- a/apps/desktop/src/store/agent-plugins.ts
++++ b/apps/desktop/src/store/agent-plugins.ts
+@@ -1,4 +1,4 @@
+-import { jsonRpcErrorReason, JsonRpcGatewayError, type PluginCheckRow, type PluginsManageParams } from '@hermes/shared'
++import { jsonRpcErrorReason, JsonRpcGatewayError, type PluginCheckRow, type PluginsManageResult } from '@hermes/shared'
+ import { atom } from 'nanostores'
+ 
+ import {
+@@ -7,6 +7,12 @@ import {
+   prunePendingRestartForList,
+   settleAgentPluginToggleRestart
+ } from '@/store/agent-plugin-restart'
++import {
++  type AgentPluginUpdateOptions,
++  type AgentPluginUpdateOutcome,
++  agentPluginUpdateParams,
++  readAgentPluginUpdateReply
++} from '@/store/agent-plugin-update'
+ import { notifyError } from '@/store/notifications'
+ 
+ /**
+@@ -681,84 +687,6 @@ export async function removeDesktopPluginHalf(
+   }
+ }
+ 
+-/** One security-scan finding on an update the scan blocked. */
+-export interface AgentPluginScanFinding {
+-  severity: string
+-  category: string
+-  file: string
+-  line: number
+-  description: string
+-}
+-
+-/** Outcome of `updateAgentPlugin`: `applied` when the update landed, `unchanged`
+- *  when already current, `consent` when a new catalog pin widens the plugin
+- *  (retry with `acceptCapabilities`), `scan` when the security scan blocked the
+- *  new code (a `caution` verdict can be retried with `force`). The backend
+- *  changed nothing for `consent` and `scan`. */
+-export type AgentPluginUpdateOutcome = AgentPluginUpdateReplyOutcome | { kind: 'failed' }
+-
+-/** What a `plugins.manage update` reply says, short of a failure. */
+-export type AgentPluginUpdateReplyOutcome =
+-  | { kind: 'applied' | 'unchanged' }
+-  | { kind: 'consent'; sha: string; deltaLines: string[] }
+-  | { kind: 'scan'; verdict: string; findings: AgentPluginScanFinding[] }
+-
+-export interface AgentPluginUpdateOptions {
+-  /** Apply a catalog re-pin the user confirmed after a `consent` outcome. */
+-  acceptCapabilities?: boolean
+-  /** Apply an update whose scan returned caution, after the user saw the findings. */
+-  force?: boolean
+-}
+-
+-/** Wire reply of `plugins.manage update`. */
+-export interface AgentPluginUpdateReply {
+-  ok?: boolean
+-  unchanged?: boolean
+-  consent_required?: boolean
+-  sha?: string
+-  delta_lines?: string[]
+-  scan_blocked?: boolean
+-  scan_verdict?: string
+-  scan_findings?: AgentPluginScanFinding[]
+-  error?: string
+-}
+-
+-/** `plugins.manage update` params for one plugin, with the overrides the user approved. */
+-export function agentPluginUpdateParams(name: string, options: AgentPluginUpdateOptions = {}): PluginsManageParams {
+-  const params: PluginsManageParams = { action: 'update', name }
+-
+-  if (options.acceptCapabilities) {
+-    params.accept_capabilities = true
+-  }
+-
+-  if (options.force) {
+-    params.force = true
+-  }
+-
+-  return params
+-}
+-
+-/** Read an update reply: the override the backend asks for, or whether the update landed.
+- *  `null` when the backend refused without one (the caller reports the failure). Shared by
+- *  the single-profile update below and the fleet-wide one (`store/plugin-fleet-updates`). */
+-export function readAgentPluginUpdateReply(
+-  result: AgentPluginUpdateReply | null | undefined
+-): AgentPluginUpdateReplyOutcome | null {
+-  if (result?.consent_required) {
+-    return { kind: 'consent', sha: (result.sha ?? '').slice(0, 8), deltaLines: result.delta_lines ?? [] }
+-  }
+-
+-  if (result?.scan_blocked) {
+-    return { kind: 'scan', verdict: result.scan_verdict ?? 'dangerous', findings: result.scan_findings ?? [] }
+-  }
+-
+-  if (!result?.ok) {
+-    return null
+-  }
+-
+-  return { kind: result.unchanged ? 'unchanged' : 'applied' }
+-}
+-
+ /** Update an installed plugin (backend `plugins.manage update`): a catalog install
+  *  re-pins to the current catalog SHA, a git install pulls. Refreshes the list on
+  *  success. */
+@@ -773,7 +701,7 @@ export async function updateAgentPlugin(
+   const generation = loadGeneration
+ 
+   try {
+-    const result = await request<AgentPluginUpdateReply>(
++    const result = await request<PluginsManageResult>(
+       'plugins.manage',
+       withProfile({ ...agentPluginUpdateParams(name, options) }, profile),
+       PLUGIN_INSTALL_REQUEST_TIMEOUT_MS
+diff --git a/apps/desktop/src/store/plugin-fleet-updates.test.ts b/apps/desktop/src/store/plugin-fleet-updates.test.ts
+index 590baac9c7d877ad8bd3474220bd6d07dc840ca0..4e36a047e226833397ea19612db9cde4300ca72f 100644
+--- a/apps/desktop/src/store/plugin-fleet-updates.test.ts
++++ b/apps/desktop/src/store/plugin-fleet-updates.test.ts
+@@ -204,7 +204,7 @@ describe('updateFleetInstall', () => {
+ 
+     await expect(updateFleetInstall(install)).resolves.toEqual({
+       kind: 'consent',
+-      sha: 'cccccccc',
++      sha: 'c'.repeat(40),
+       deltaLines: ['+ tool x']
+     })
+ 
+diff --git a/apps/desktop/src/store/plugin-fleet-updates.ts b/apps/desktop/src/store/plugin-fleet-updates.ts
+index 5d59f534dcb6fd41bd2f27a9c0b0ccf64204ade3..2545ec3c910f47784ffe8169af8375fd2faaa8ef 100644
+--- a/apps/desktop/src/store/plugin-fleet-updates.ts
++++ b/apps/desktop/src/store/plugin-fleet-updates.ts
+@@ -1,3 +1,4 @@
++import type { PluginsManageResult } from '@hermes/shared'
+ import { atom, computed } from 'nanostores'
+ 
+ import { getProfiles } from '@/api/profiles'
+@@ -10,14 +11,12 @@ import {
+ } from '@/store/gateway'
+ 
+ import {
+-  type AgentPluginRow,
++  type AgentPluginUpdateOptions,
+   agentPluginUpdateParams,
+-  type AgentPluginUpdateReply,
+   type AgentPluginUpdateReplyOutcome,
+-  isDesktopRelevantPlugin,
+-  normalizeAgentPluginRow,
+   readAgentPluginUpdateReply
+-} from './agent-plugins'
++} from './agent-plugin-update'
++import { type AgentPluginRow, isDesktopRelevantPlugin, normalizeAgentPluginRow } from './agent-plugins'
+ 
+ /**
+  * Fleet view of agent-plugin updates: every profile on every registered
+@@ -82,7 +81,7 @@ export const fleetPluginKey = (row: Pick<AgentPluginRow, 'catalog_name' | 'name'
+   row.catalog_name || row.name
+ 
+ export const fleetInstallKey = (install: FleetInstall): string =>
+-  `${install.target.connectionId ?? 'local'}::${install.target.profile}::${install.row.name}`
++  `${install.target.connectionId ?? 'local'}::${install.target.profile}::${install.row.key ?? install.row.name}`
+ 
+ /** Outdated installs grouped by plugin key, in scan order. */
+ export const $pluginFleetByPlugin = computed($pluginFleet, scan => {
+@@ -356,14 +355,14 @@ export type FleetUpdateOutcome = AgentPluginUpdateReplyOutcome | { kind: 'failed
+  *  overrides the user approved for the batch: a widened pin, a caution scan verdict. */
+ export async function updateFleetInstall(
+   install: FleetInstall,
+-  options: { acceptCapabilities?: boolean; force?: boolean } = {}
++  options: AgentPluginUpdateOptions = {}
+ ): Promise<FleetUpdateOutcome> {
+   const { target, row } = install
+ 
+   try {
+-    const result = await fleetRequest<AgentPluginUpdateReply>(
++    const result = await fleetRequest<PluginsManageResult>(
+       target,
+-      { ...agentPluginUpdateParams(row.name, options) },
++      { ...agentPluginUpdateParams(row.key ?? row.name, options) },
+       UPDATE_TIMEOUT_MS,
+       'foreground'
+     )
+diff --git a/apps/shared/src/gateway-contract.generated.ts b/apps/shared/src/gateway-contract.generated.ts
+index 11627afeef468e6421d9dc7bcbc05a75908fd774..50012de3cf71df57df3177662267eb66dacfc4d6 100644
+--- a/apps/shared/src/gateway-contract.generated.ts
++++ b/apps/shared/src/gateway-contract.generated.ts
+@@ -4788,6 +4788,7 @@ export interface PluginsManageParams {
+   inspected_sha?: string | null
+   capability_consent?: PluginCapabilityConsent | null
+   accept_capabilities?: boolean | null
++  approved_delta?: Record<string, string[]> | null
+   values?: Record<string, unknown> | null
+   names?: string[] | null
+ }
+diff --git a/apps/shared/src/gateway-contract.openrpc.json b/apps/shared/src/gateway-contract.openrpc.json
+index b6da687eb7d7bf48f29754d6319d0ce9c013136d..ec24289eba297d09de7a302fb78043539b3783bf 100644
+--- a/apps/shared/src/gateway-contract.openrpc.json
++++ b/apps/shared/src/gateway-contract.openrpc.json
+@@ -31245,6 +31245,24 @@
+             "default": null,
+             "title": "Accept Capabilities"
+           },
++          "approved_delta": {
++            "anyOf": [
++              {
++                "additionalProperties": {
++                  "items": {
++                    "type": "string"
++                  },
++                  "type": "array"
++                },
++                "type": "object"
++              },
++              {
++                "type": "null"
++              }
++            ],
++            "default": null,
++            "title": "Approved Delta"
++          },
+           "values": {
+             "anyOf": [
+               {
+diff --git a/hermes_cli/plugins_cmd_catalog.py b/hermes_cli/plugins_cmd_catalog.py
+index 0a9b6aa2fc572d0fbbf06de539014c5df84f20ef..a2d0dd29393dd1251ddec7956141611f6943d4fd 100644
+--- a/hermes_cli/plugins_cmd_catalog.py
++++ b/hermes_cli/plugins_cmd_catalog.py
+@@ -14,7 +14,6 @@ import os
+ import shutil
+ import stat
+ import sys
+-import tempfile
+ from pathlib import Path
+ from typing import Any, Dict, List, NamedTuple, Optional
+ 
+@@ -582,7 +581,7 @@ class RepinResult(NamedTuple):
+ # Surfaces a re-pin can widen without the user seeing a diff: each is a list of identifiers the
+ # new manifest adds (``desktop`` = a Desktop half appeared). Compared as sets — removals are not consent events.
+ _SURFACE_LABELS = {"capabilities": "host capabilities", "tools": "tools", "hooks": "hooks",
+-                   "python_dependencies": "Python dependencies", "desktop": "Desktop UI half",
++                   "python_dependencies": "Python dependencies to install", "desktop": "Desktop UI half",
+                    "requires_auth": "your sign-in for", "oauth": "your OAuth sign-in for"}
+ 
+ 
+@@ -652,28 +651,20 @@ def repin_catalog_plugin(
+     *,
+     interactive: bool = False,
+     consent_cb=None,
++    inspected_sha: str | None = None,
++    approved_delta: dict[str, list[str]] | None = None,
+ ) -> RepinResult:
+     """Re-pin a catalog install to the current catalog SHA (never ``git pull``).
+ 
+-    Publication stays PM-owned and recoverable. Untracked/ignored user files are copied into the
+-    staged replacement before publication; tracked edits are backed up under
+-    ``<HERMES_HOME>/plugins-backup/<name>-<sha8>/``. A manifest rename moves the selection and removes
+-    the stale directory.
+-
+-    A pin that widens the plugin (new tools, hooks, Python deps, host capabilities or a Desktop half)
+-    is a new grant. ``consent_cb(delta) -> bool`` decides before publication; absent or declined raises
+-    :class:`RepinConsentRequired` with the installed tree untouched. The immutable catalog pin is
+-    previewed separately because the PM update transaction owns and publishes its own staged clone.
++    PM publishes the staged clone and user files atomically. Widening requires ``consent_cb``;
++    only an exact pin and delta reviewed by Desktop can also authorize dependency preparation.
++    CLI callers still confirm Python requirements separately.
+     """
+     from hermes_cli.plugins_cmd import (
+         PluginOperationError,
+-        _clone_plugin_repo,
+         _plugins_dir,
+         _read_install_metadata,
+         _read_manifest,
+-        _read_manifest_for_install,
+-        _resolve_git_url,
+-        _resolve_subdir_within,
+     )
+ 
+     catalog_name = str(sidecar["catalog_name"])
+@@ -698,24 +689,20 @@ def repin_catalog_plugin(
+     old_sha8 = str(sidecar.get("sha") or "old")[:8]
+     installed_surface = plugin_surface(_read_manifest(target), target)
+ 
+-    def _consent_gate(manifest: dict, tree: Path) -> None:
++    # Outside the plugins dir: the discovery scanners recurse into every subdirectory there.
++    backup = _plugins_dir().parent / "plugins-backup" / f"{target.name}-{old_sha8}"
++
++    def _consent_gate(manifest: dict, tree: Path) -> tuple[str, ...]:
++        # Runs on update_plugin's one staged clone, before scan and publication: a declined widening
++        # leaves the live tree untouched and writes no backup, without cloning the pin a second time.
+         delta = surface_delta(installed_surface, plugin_surface(manifest, tree))
++        if approved_delta is not None and (entry.sha != inspected_sha or delta != approved_delta):
++            raise PluginOperationError("The reviewed plugin update changed. Check for updates again.")
+         if delta and not (consent_cb is not None and consent_cb(delta)):
+             raise RepinConsentRequired(catalog_name, entry.sha, delta)
++        _stash_local_files(target, modified, backup)
++        return tuple(delta.get("python_dependencies", ())) if approved_delta is not None else ()
+ 
+-    # The catalog pin is immutable. Preview it before PM begins publication so a widened surface can
+-    # be declined without touching the live tree or writing a backup; update_plugin clones the same pin
+-    # again and owns validation, dependency preparation, metadata and code publication as one handoff.
+-    with tempfile.TemporaryDirectory(prefix=".repin-preview-", dir=_plugins_dir()) as preview_tmp:
+-        preview_root = Path(preview_tmp) / "plugin"
+-        git_url, subdir = _resolve_git_url(entry.install_identifier)
+-        _clone_plugin_repo(preview_root, git_url, entry.sha)
+-        preview_target = _resolve_subdir_within(preview_root, subdir) if subdir else preview_root
+-        _consent_gate(_read_manifest_for_install(preview_target), preview_target)
+-
+-    # Outside the plugins dir: the discovery scanners recurse into every subdirectory there.
+-    backup = _plugins_dir().parent / "plugins-backup" / f"{target.name}-{old_sha8}"
+-    _stash_local_files(target, modified, backup)
+     from hermes_cli.plugins_transaction import update_plugin
+ 
+     scan_notes: list[str] = []
+@@ -724,6 +711,7 @@ def repin_catalog_plugin(
+         catalog_entry=entry,
+         interactive=interactive,
+         carry_user_files=lambda staged: _carry_user_files(target, staged, local),
++        surface_gate=_consent_gate,
+         scan_notes=scan_notes,
+     )
+     matches = []
+diff --git a/hermes_cli/plugins_cmd_update.py b/hermes_cli/plugins_cmd_update.py
+index d3372a17cfaf6426c350e38a2b04d6003e127f12..44bee089fa8c4b923615dea97b1da0798ac45478 100644
+--- a/hermes_cli/plugins_cmd_update.py
++++ b/hermes_cli/plugins_cmd_update.py
+@@ -345,6 +345,7 @@ def cmd_check_updates(args: Any | None = None) -> None:
+ 
+ @refresh_catalog_once()
+ def dashboard_update_user_plugin(name: str, *, accept_capabilities: bool = False, force: bool = False,
++                                 inspected_sha: str | None = None, approved_delta: dict[str, list[str]] | None = None,
+                                  unattended: bool = False) -> dict[str, Any]:
+     """The one non-interactive update for the dashboard and Desktop: ``git pull`` inside
+     ``~/.hermes/plugins/<name>``; catalog installs re-pin instead. Nothing changes on a refusal:
+@@ -365,13 +366,15 @@ def dashboard_update_user_plugin(name: str, *, accept_capabilities: bool = False
+                 gate = unattended_gate(name, target) if unattended else None
+             except HeldWithRef as exc:
+                 return {"ok": False, "held": True, "error": str(exc), "name": name}
+-            return _dashboard_update_locked(name, target, accept_capabilities=accept_capabilities, force=force,
+-                                            surface_gate=gate)
++            return _dashboard_update_locked(
++                name, target, accept_capabilities=accept_capabilities and not unattended, force=force,
++                surface_gate=gate, inspected_sha=inspected_sha, approved_delta=approved_delta)
+     except _pc().PluginOperationError as exc:  # the lock is busy: another updater owns this plugin
+         return {"ok": False, "error": str(exc)}
+ 
+ 
+ def _dashboard_update_locked(name: str, target: Path, *, accept_capabilities: bool, force: bool,
++                             inspected_sha: str | None, approved_delta: dict[str, list[str]] | None,
+                              surface_gate=None) -> dict[str, Any]:
+     from hermes_cli import plugins_cmd_catalog as catalog
+     from hermes_cli.plugins_activation import activate_plugin_now
+@@ -380,13 +383,16 @@ def _dashboard_update_locked(name: str, target: Path, *, accept_capabilities: bo
+     try:
+         if sidecar:
+             result = catalog.repin_catalog_plugin(
+-                target, sidecar, consent_cb=(lambda _delta: True) if accept_capabilities else None)
++                target, sidecar, consent_cb=(lambda _delta: True) if accept_capabilities else None,
++                inspected_sha=inspected_sha, approved_delta=approved_delta if accept_capabilities else None)
+             warnings = list(result.warnings)
+             new_target = target.parent / result.installed_name
+             deps = _pc()._python_dependency_summary(new_target, warnings) if result.changed else []
+             activated = activate_plugin_now(result.installed_name) if result.changed else {}
+             return {"ok": True, "name": result.installed_name, "sha": result.sha, "unchanged": not result.changed,
+                     "python_dependencies": deps, "warnings": warnings, **activated}
++        if approved_delta is not None or inspected_sha is not None:
++            raise _pc().PluginOperationError("The reviewed catalog install changed. Check for updates again.")
+         msg = _pull_plugin_update(
+             target,
+             lambda rec: (
+diff --git a/hermes_cli/plugins_transaction.py b/hermes_cli/plugins_transaction.py
+index 54beb3ac499c8d2760f1d94cbc47cf83b0915dae..3a8dd83a0067774a013a180a2c6d62ecf71926f7 100644
+--- a/hermes_cli/plugins_transaction.py
++++ b/hermes_cli/plugins_transaction.py
+@@ -49,7 +49,8 @@ def publish_plugin(staged: Path, target: Path, old_metadata: dict, new_metadata:
+     }))
+ 
+ 
+-def _refresh_declared_dependencies(target: Path, staged: Path, manifest: dict, *, interactive: bool) -> None:
++def _refresh_declared_dependencies(target: Path, staged: Path, manifest: dict, *, interactive: bool,
++                                   approved_dependencies: tuple[str, ...] = ()) -> None:
+     """Dependency changes carried by an update clear the same gates as an install.
+ 
+     New Python requirements install packages into the shared environment: install and
+@@ -86,6 +87,10 @@ def _refresh_declared_dependencies(target: Path, staged: Path, manifest: dict, *
+     added = tuple(spec for spec in unsatisfied_requirements(after) if spec not in admitted)
+     if not added and before_needs:
+         return
++    # Only the manifest requirements shown for this staged pin. A packaging project or
++    # an undisclosed requirement (e.g. another dependency alias) still needs CLI review.
++    if added and after.pyproject is None and set(added).issubset(approved_dependencies):
++        return
+     if not interactive:
+         raise pc.PluginOperationError(
+             f"The update declares new Python dependencies ({', '.join(added) or 'in its pyproject.toml'}); "
+@@ -104,13 +109,13 @@ def update_plugin(
+     force: bool = False,
+     scan_decision_cb: Callable[[Any], bool] | None = None,
+     carry_user_files: Callable[[Path], list[str]] | None = None,
+-    surface_gate: Callable[[dict, Path], None] = lambda _manifest, _staged: None,
++    surface_gate: Callable[[dict, Path], tuple[str, ...] | None] = lambda _manifest, _staged: None,
+     scan_notes: list[str] | None = None,
+ ) -> str:
+     """Prepare a catalog re-pin or custom Git pull without changing the live tree.
+ 
+     *interactive*: a terminal user is present to consent to newly declared dependencies;
+-    the dashboard and the gateway's auto-apply pass False and get a refusal instead.
++    otherwise only the catalog gate may return explicitly reviewed requirement strings.
+     Every update is scanned: *force* accepts a caution verdict (the user already saw it), and
+     *scan_decision_cb(result)* may accept one by asking; a dangerous verdict always blocks.
+     *carry_user_files(staged)* may merge user-owned state into the staged tree before
+@@ -195,7 +200,7 @@ def update_plugin(
+                 revision = pc._git_head_revision(staged, pc._resolve_git_executable())
+             merged = carry_user_files(staged) if carry_user_files is not None else None
+             manifest = pc._read_manifest_for_install(staged)
+-            surface_gate(manifest, staged)
++            approved = surface_gate(manifest, staged)
+             installed_name = str(manifest.get("name") or target.name)
+             if catalog_entry is None and installed_name != target.name:
+                 raise pc.PluginOperationError("The updated plugin changed its installed name; reinstall it explicitly.")
+@@ -214,7 +219,8 @@ def update_plugin(
+                                  reviewed=catalog_entry.reviewed_scan_findings if catalog_entry else (),
+                                  notes=scan_notes)
+             pc._copy_example_files(staged, pc._console())
+-            _refresh_declared_dependencies(target, staged, manifest, interactive=interactive)
++            _refresh_declared_dependencies(target, staged, manifest, interactive=interactive,
++                                           approved_dependencies=approved if catalog_entry and approved else ())
+             if tree_digest(target) != before:
+                 raise pc.PluginOperationError("Plugin files changed while preparing the update; retry.")
+             record["revision"] = revision
+diff --git a/tests/hermes_cli/test_plugins_cmd_catalog.py b/tests/hermes_cli/test_plugins_cmd_catalog.py
+index f31ebe7b2ada407b9184f4c7a98dec0f2c301228..1eb1ce88bf10283517fbbec727b03fdc6a0f0706 100644
+--- a/tests/hermes_cli/test_plugins_cmd_catalog.py
++++ b/tests/hermes_cli/test_plugins_cmd_catalog.py
+@@ -683,6 +683,65 @@ def test_repin_that_widens_the_plugin_requires_consent_on_every_surface(world, m
+     assert _head(target) == wide
+ 
+ 
++def test_desktop_repin_only_prepares_the_reviewed_dependencies_for_that_pin(world, monkeypatch):
++    from tui_gateway import server
++
++    entry = pc_cat.get_live_catalog_entry("cat-plugin")
++    assert entry is not None
++    target, _, _ = cat.install_catalog_entry(entry, force=False)
++    monkeypatch.setattr("pm.workspace.staged_plugin_active", lambda *_: True)
++    repo = world["repo"]
++    spec = "example-sdk>=0.5,<0.8"
++    (repo / "plugin.yaml").write_text(
++        f'name: cat-plugin\nversion: 3.0.0\ndescription: d\npython_dependencies: ["{spec}"]\n')
++    world["state"]["pin"] = pin = _commit(repo, "new SDK range")
++
++    def update(**options):
++        params = {"action": "update", "name": "cat-plugin", **options}
++        # The dispatch functions are bound onto server at import time.
++        return vars(server)["handle_request"]({"id": "1", "method": "plugins.manage", "params": params})
++
++    review = update()["result"]
++    assert review["consent_required"] and review["delta"] == {"python_dependencies": [spec]}
++    assert spec in review["delta_lines"][0]
++    assert not pc.dashboard_update_user_plugin("cat-plugin", unattended=True)["ok"]
++    assert "new Python dependencies" in update(accept_capabilities=True, force=True)["error"]["message"]
++    approval = {"inspected_sha": review["sha"], "approved_delta": review["delta"]}
++    assert update(**approval)["result"]["consent_required"]
++    assert not pc.dashboard_update_user_plugin(
++        "cat-plugin", unattended=True, accept_capabilities=True, **approval)["ok"]
++    for mismatch in ({"inspected_sha": world["sha1"]}, {"approved_delta": {"tools": ["other"]}}):
++        refused = update(accept_capabilities=True, **{**approval, **mismatch})
++        assert not refused.get("result", {}).get("ok"), refused
++        assert _head(target) == world["sha1"]
++    reply = update(accept_capabilities=True, **approval)
++    assert reply.get("result", {}).get("ok"), reply
++    assert _head(target) == pin
++
++
++@pytest.mark.parametrize("packaging", ["alias", "project"])
++def test_approved_manifest_delta_cannot_admit_undisclosed_requirements(world, monkeypatch, packaging):
++    entry = pc_cat.get_live_catalog_entry("cat-plugin")
++    assert entry is not None
++    target, _, _ = cat.install_catalog_entry(entry, force=False)
++    monkeypatch.setattr("pm.workspace.staged_plugin_active", lambda *_: True)
++    repo = world["repo"]
++    manifest = "name: cat-plugin\nversion: 3.0.0\ndescription: d\npython_dependencies: [shown-sdk]\n"
++    if packaging == "alias":
++        manifest += "pip_dependencies: [other-sdk]\n"
++    else:
++        (repo / "pyproject.toml").write_text(
++            '[project]\nname="cat-plugin"\nversion="3.0.0"\ndependencies=["other-sdk"]\n')
++    (repo / "plugin.yaml").write_text(manifest)
++    world["state"]["pin"] = _commit(repo, "additional requirements")
++    review = pc.dashboard_update_user_plugin("cat-plugin")
++    assert review["delta"] == {"python_dependencies": ["shown-sdk"]}
++    result = pc.dashboard_update_user_plugin(
++        "cat-plugin", accept_capabilities=True, inspected_sha=review["sha"], approved_delta=review["delta"])
++    assert not result["ok"] and "other-sdk" in result["error"]
++    assert _head(target) == world["sha1"]
++
++
+ def test_catalog_rows_maps_resolves_the_live_catalog_once(monkeypatch):
+     """``_plugin_rows`` needs pins, versions and titles together; taking them via the three single-map
+     helpers pays the whole ``load_catalog_live()`` pass — git probe, ~300 catalog YAMLs, prefer-in-tree
+diff --git a/tui_gateway/contracts/tools_mcp_plugins.py b/tui_gateway/contracts/tools_mcp_plugins.py
+index a3e05632173db3d566d1d3b23694f47ea4834c81..65a4866c89caae2217ecf06ceb02150a8e6bf08a 100644
+--- a/tui_gateway/contracts/tools_mcp_plugins.py
++++ b/tui_gateway/contracts/tools_mcp_plugins.py
+@@ -684,6 +684,8 @@ class PluginsManageParams(ProfileParams):
+     inspected_sha: str | None = None
+     capability_consent: PluginCapabilityConsent | None = None
+     accept_capabilities: bool | None = None
++    # For dependency approval, echo the reviewed delta and full pin (inspected_sha) together.
++    approved_delta: dict[str, list[str]] | None = None
+     values: dict[str, JsonValue] | None = None
+     names: list[str] | None = None
+ 
+diff --git a/tui_gateway/methods_tools.py b/tui_gateway/methods_tools.py
+index 9c7c382dd151beb55ae55e9938006a12f6d0b945..3d5f7feb665b8404e662b270c496a7ca3222b101 100644
+--- a/tui_gateway/methods_tools.py
++++ b/tui_gateway/methods_tools.py
+@@ -1790,18 +1790,14 @@ def _plugins_remove_desktop(rid, params):
+ 
+ 
+ def _plugins_update(rid, params):
+-    """The same update as the dashboard and ``hermes plugins update``: a catalog install re-pins to the
+-    current catalog SHA, a git install pulls. Every update is scanned. A refusal changes nothing and
+-    answers ``ok: false`` with what the client must show before retrying: ``consent_required`` +
+-    ``delta``/``delta_lines`` for a re-pin that widens the plugin (retry with ``accept_capabilities``), or
+-    ``scan_blocked`` + ``scan_verdict``/``scan_findings`` for a scan block (retry a caution verdict with
+-    ``force``)."""
++    """Forward per-install approval separately from the scan override. Refusals publish nothing."""
+     name = (params.get("name") or "").strip()
+     if not name:
+         return _err(rid, 4019, "plugins.update requires a 'name'")
+     _ensure_plugin_activation_listener()
+     result = _tools_mod("hermes_cli.plugins_cmd").dashboard_update_user_plugin(
+-        name, accept_capabilities=bool(params.get("accept_capabilities")), force=bool(params.get("force")))
++        name, accept_capabilities=params.get("accept_capabilities") is True, force=bool(params.get("force")),
++        inspected_sha=params.get("inspected_sha"), approved_delta=params.get("approved_delta"))
+     if result.get("consent_required") or result.get("scan_blocked"):
+         keys = ("ok", "name", "sha", "error", "consent_required", "delta", "delta_lines",
+                 "scan_blocked", "scan_verdict", "scan_findings")

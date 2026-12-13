@@ -1,0 +1,51 @@
+feat(providers): Persistent mode on a custom Responses endpoint
+
+A providers: entry with transport codex_responses whose own /models catalog lists the persistent
+reasoning level for a model, with model_messages.persistent_instructions and a usable
+persistent_turn_budget, now offers a per-chat Persistent switch: the long-running mode Codex offers
+for such models. Desktop shows it with the effort levels of the chat's reasoning menu and on the
+current model's row of the model picker, and the pill reads "Persistent" while it is on. The terminal
+CLI and every app chat, the stock phone app included, can type /reasoning persistent. An ordinary
+level, a model pick or a reset turns it off.
+
+While it is on, each request of a person's turn in that chat (the first call, tool continuations,
+retries, after compaction) is sent with reasoning.effort "disabled" and two developer items built from
+the catalog at request time: the <persistent_mode> instructions, then the turn budget with the turn's
+start and the deadline from deadline_template (UTC), the same bytes for the whole turn. The catalog's
+clock.curr_time sentence becomes "run `date -u`" when the chat has a terminal and is dropped otherwise.
+The route is admitted at the turn's first request that is not on a fallback, with the key it sends
+with. A fallback request stays ordinary; any other change of route, an account whose own catalog does
+not offer the same specification, or a request changed after it was built (middleware, Relay
+intercepts, extra_body members the SDK merges over the request) ends the turn before anything is sent;
+the last check runs against the turn the request was built for.
+Subagents, background reviews, side questions, auxiliary calls, one-turn model picks and voice turns
+routed through auxiliary.voice_chat, notification,
+bot, unattended and Hermes-launched turns, chats run by a managed worker and the iteration-limit
+summary never get it. An explicit refusal of the reasoning setting (an HTTP 400/403/422, a stream
+error frame or a response.failed body that names "disabled" as a level or effort, the valid levels,
+reasoning.effort, "reasoning is mandatory ... cannot be disabled" or reasoning_effort_not_allowed)
+ends the turn after exactly one request and turns the switch off: no retry, no fallback, no reasoning
+recovery, no other effort. Any other failure takes the ordinary path and leaves the switch on.
+
+The gate is the catalog alone, with no model-name list: the exact slug (only -900k stripped), the
+level, both texts, a positive budget and a deadline template naming {{ deadline }}, identical across
+the entries sharing the URL, answered by the configured endpoint itself (not a redirect). Never on a
+row named as the subscription provider or a first-party host, never from an unreadable or expired
+catalog; capabilities.persistent_reasoning: false withholds it. Reading the switch may read the
+endpoint's catalog once per cache lifetime, as the model picker's own lookup does; concurrent reads of
+one catalog share one request.
+
+The switch lives in the running gateway's live chat, fenced by a generation so a slow switch-on never
+lands over a later change and a failing turn never turns off a newer selection; a switch-on that wins
+drops an ordinary level still waiting for a running turn, so its later commit cannot turn the switch
+off. Nothing of it is written to config.yaml or the session store (a gateway restart turns it off), and no effort value,
+generated contract or global effort list changes, so an official build reads everything this build
+writes; request dumps on a provider error and enabled hooks see the request as it was sent. Not
+included: messaging-platform chats, the standalone terminal-UI gateway, periodic time reminders and
+deadline renewal after 12 hours.
+
+Co-authored-by: Heazer13 <155463609+Heazer13@users.noreply.github.com>
+
+Fork-Patch: relay-persistent-mode
+Fork-Source: NousResearch/hermes-agent#168816 @0224dd593c
+Fork-Test: red
