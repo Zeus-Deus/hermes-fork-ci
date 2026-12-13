@@ -173,6 +173,30 @@ class TestFailureSignature(unittest.TestCase):
 
 
 class TestIsolatedRetry(unittest.TestCase):
+    def test_spool_diagnostic_reports_only_numeric_evidence(self):
+        from hqlib import hosted
+
+        text = ('E   AssertionError: recovery retained 4270000 bytes\n'
+                'E   assert 4270000 < 4194304\nsecret path\n'
+                'tests/gateway/test_shutdown_spool_limits.py:36: AssertionError')
+        self.assertEqual(hosted.spool_evidence(text), ([36], [4270000]))
+        self.assertEqual(hosted.spool_evidence('E   unrelated: recovery retained abc bytes'), ([], []))
+
+    def test_spool_logging_failure_preserves_result_without_git(self):
+        from hqlib import hosted
+
+        path = 'tests/gateway/test_shutdown_spool_limits.py'
+        run = subprocess.CompletedProcess([], 0, f'[100% 1/1] ✓ {path} (1✓, 0.1s)\n')
+        report = '=== Summary: 1 files, 1 tests passed, 0 failed (100% complete) in 0.1s (1 workers) ===\nHQ_COMPLETED 1\n'
+        for options, label in (({}, 'candidate'), ({'control': True}, 'official')):
+            with self.subTest(label=label), patch.object(hosted, 'Git') as git, \
+                    patch.object(hosted.sp, 'run', return_value=run), \
+                    patch.object(hosted.sp, 'check_output', return_value=report), \
+                    patch('builtins.print', side_effect=OSError('closed log')) as log:
+                self.assertEqual(hosted.python_files([path], **options), ({}, [path]))
+                git.assert_not_called()
+                self.assertIn(label, log.call_args.args)
+
     def test_a_file_is_only_cleared_when_it_passes_alone_every_time(self):
         from hqlib import hosted
 
