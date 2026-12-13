@@ -2,7 +2,7 @@
   "build": "v0.0.8",
   "base": "0d1146454c1f98757ec420f14ab480c29dc8367e",
   "seed": "3456ead66ec5a9a3ab4e351156066cdb292831bb",
-  "tip": "fe8cab58467980f8c3af9d5e08567a9b40f9fcd0",
+  "tip": "918be62001d6fdce085a6dc1e0f0b450a84cde84",
   "commits": [
     {
       "name": "01-relay-persistent-append-only",

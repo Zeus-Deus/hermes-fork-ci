@@ -1,5 +1,5 @@
 diff --git a/agent/persistent_mode.py b/agent/persistent_mode.py
-index 1f33e04ccc28180978e026675bd753ab14c66697..192e4cd0867752814c6d5fb13f5e18e17ba623a9 100644
+index 1f33e04ccc28180978e026675bd753ab14c66697..5f6bb9859cd88f3a79db4c0a0651216a2d25c8ae 100644
 --- a/agent/persistent_mode.py
 +++ b/agent/persistent_mode.py
 @@ -6,9 +6,12 @@ The endpoint's own Codex-shaped ``/models`` catalog decides whether a model offe
@@ -59,7 +59,7 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..192e4cd0867752814c6d5fb13f5e18e1
      started: datetime = field(default_factory=lambda: datetime.now(UTC).replace(microsecond=0))
      spec: Optional[PersistentSpec] = None
      route: Optional[tuple] = None
-@@ -222,18 +251,132 @@ def _admitted(agent: Any) -> Optional[PersistentTurn]:
+@@ -222,18 +251,138 @@ def _admitted(agent: Any) -> Optional[PersistentTurn]:
      return turn
  
  
@@ -146,7 +146,9 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..192e4cd0867752814c6d5fb13f5e18e1
 +    after the leading items, then each visible anchor's budget right before its user item, with the mode
 +    block before the earliest of them when there is no head. The turn's own opening message not visible
 +    (compaction or an adjacent-user merge absorbed it, no provenance) or a changed specification starts a clean
-+    segment: earlier anchors forgotten, this turn's budget the head, for the rest of the turn too."""
++    segment: earlier anchors forgotten, this turn's budget the head, for the rest of the turn too. An opening
++    message an earlier turn already anchored (a new message merged into an unanswered one, a resend) takes
++    this turn's budget in that anchor's place, so everything before it keeps its bytes."""
 +    ledger, uid, provenance = turn.ledger, turn.opening_uid, turn.provenance
 +    if ledger.spec != turn.spec:
 +        turn.rebased = turn.rebased or ledger.spec is not None
@@ -158,8 +160,12 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..192e4cd0867752814c6d5fb13f5e18e1
 +        turn.rebased = True
 +    if turn.rebased and ledger.head is not budget:
 +        ledger.head, ledger.anchors = budget, []
-+    elif not turn.rebased and all(known != uid for known, _ in ledger.anchors):
-+        ledger.anchors.append((uid, budget))
++    elif not turn.rebased:
++        at = next((n for n, (known, _item) in enumerate(ledger.anchors) if known == uid), None)
++        if at is None:
++            ledger.anchors.append((uid, budget))
++        elif ledger.anchors[at][1] is not budget:
++            ledger.anchors[at] = (uid, budget)
 +    placed = sorted((visible[u], item) for u, item in ledger.anchors if u in visible)
 +    head = _splice_at(items)
 +    layout = [(head, ledger.mode, "ours"), (head, ledger.head, "any")] if ledger.head is not None else []
@@ -194,7 +200,7 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..192e4cd0867752814c6d5fb13f5e18e1
  def decorate_request(agent: Any, api_kwargs: dict[str, Any]) -> None:
      """Make a main-loop request of an admitted turn a Persistent request (called before sanitization and
      preflight). Never touches ``agent.reasoning_config`` or ``request_overrides``."""
-@@ -250,12 +393,33 @@ def decorate_request(agent: Any, api_kwargs: dict[str, Any]) -> None:
+@@ -250,12 +399,33 @@ def decorate_request(agent: Any, api_kwargs: dict[str, Any]) -> None:
      include = [item for item in (api_kwargs.get("include") or ()) if item != _ENCRYPTED_REASONING]
      api_kwargs["include"] = [*include, _ENCRYPTED_REASONING]
      items = api_kwargs.get("input")
@@ -231,7 +237,7 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..192e4cd0867752814c6d5fb13f5e18e1
  def _request_problem(turn: PersistentTurn, api_kwargs: Any) -> str:
      """What makes *api_kwargs* not the Persistent request it was built as ('' when it still is)."""
      if not isinstance(api_kwargs, dict):
-@@ -269,11 +433,11 @@ def _request_problem(turn: PersistentTurn, api_kwargs: Any) -> str:
+@@ -269,11 +439,11 @@ def _request_problem(turn: PersistentTurn, api_kwargs: Any) -> str:
          return "reasoning"
      if _ENCRYPTED_REASONING not in (api_kwargs.get("include") or ()):
          return "include"
@@ -365,7 +371,7 @@ index ff1a95ac039b05bf2c72efa7b53d4cd2b96c0f76..987c403d80b09dcb8d27a91f58b48d27
      with running(agent, chosen):
          yield
 diff --git a/tests/agent/test_relay_persistent.py b/tests/agent/test_relay_persistent.py
-index 41c9d13dca436140debb5404b2b35d0b1efe5d65..99fefecbebe641ca42ff5b1d9ec9d6c152d24d3b 100644
+index 41c9d13dca436140debb5404b2b35d0b1efe5d65..fbae1eea791f1f09263f0ed74cddbc274986a2c2 100644
 --- a/tests/agent/test_relay_persistent.py
 +++ b/tests/agent/test_relay_persistent.py
 @@ -3,12 +3,14 @@
@@ -451,7 +457,7 @@ index 41c9d13dca436140debb5404b2b35d0b1efe5d65..99fefecbebe641ca42ff5b1d9ec9d6c1
          monkeypatch.setattr("hermes_cli.middleware.run_llm_execution_middleware", _middleware(change))
      elif case == "relay-intercept":
          from agent import relay_llm
-@@ -1209,3 +1227,467 @@ def test_a_failed_storage_read_keeps_the_waiting_level_and_the_switch(chats, mon
+@@ -1209,3 +1227,535 @@ def test_a_failed_storage_read_keeps_the_waiting_level_and_the_switch(chats, mon
          session_persistent.switch_on_command(chats.owner.runner, live.route, False)
  
      assert live.pending_reasoning == ("owner", "high") and not session_persistent.is_on(live)
@@ -919,3 +925,71 @@ index 41c9d13dca436140debb5404b2b35d0b1efe5d65..99fefecbebe641ca42ff5b1d9ec9d6c1
 +    assert _shape(hidden) == [("mode", "developer"), (_stamp(t2), "two")]
 +    assert _shape(back) == [("mode", "developer"), (_stamp(T0), "one"), (_stamp(t2), "two")]
 +    assert _added(back)[:2] == _added(one) and _extends(one, back)
++
++
++# ---- 10. fix pass 3 -------------------------------------------------------------------------------
++
++
++OVERFLOW = _error("This model's maximum context length is 272000 tokens. However, your messages resulted in "
++                  "300000 tokens.")
++
++
++def _deferred_on_overflow(agent, monkeypatch):
++    """An overflowing request's recovery compression is transiently blocked: the turn ends deferred, its user
++    row kept with no reply, and the switch stays on."""
++    monkeypatch.setattr(agent, "_compress_context", lambda messages, system, **_k: (messages, system))
++    monkeypatch.setattr("agent.turn_overflow.compression_blocked_transiently", lambda agent: True)
++
++
++def _before_budget(body, start):
++    """The items before the budget that names *start*."""
++    items = body["input"]
++    at = next(i for i, item in enumerate(items) if any(item is o for o in _added(body))
++              and f"started at {start} UTC" in item["content"][0]["text"])
++    return json.dumps(items[:at])
++
++
++def test_a_new_message_merged_into_an_unanswered_one_carries_its_own_budget(chat, server, monkeypatch):
++    """A Persistent opening request overflows and the turn is deferred, its message left unanswered; the next
++    message is merged into that row, which keeps the earlier uid. The new turn's own start and deadline sit
++    right before the merged message, the deferred turn's budget is gone, one mode block, everything before it
++    byte for byte as before, and the turn's tool round extends the request."""
++    from tests.fakes.providers.openai_responses import FunctionCall, Message, Turn
++
++    server._script[:] = [Turn([Message("zero done")]), (400, OVERFLOW), Turn([FunctionCall("terminal", {})]),
++                         Turn([Message("done")])]
++    agent = _agent(monkeypatch, base_url=server.base_url)
++    _tool_results(monkeypatch, agent)
++    _deferred_on_overflow(agent, monkeypatch)
++    t1, t2 = T0 + timedelta(hours=1), T0 + timedelta(hours=2)
++    history = chat.run(agent, "zero", T0)["messages"]
++    deferred = chat.run(agent, "one", t1, history)
++    assert deferred.get("compression_deferred") and deferred["messages"][-1]["role"] == "user"
++    chat.run(agent, "two", t2, deferred["messages"])
++
++    _zero, overflowed, merged, tool_round = server.main_requests()
++    assert _shape(merged) == [("mode", "developer"), (_stamp(T0), "zero"), (_stamp(t2), "one\n\ntwo")]
++    assert f"started at {_stamp(t1)}" not in json.dumps(merged) and chat.switch().on is True
++    assert _before_budget(merged, _stamp(t2)) == _before_budget(overflowed, _stamp(t1))
++    assert _extends(merged, tool_round)
++
++
++def test_each_new_turn_on_the_same_opening_message_takes_its_place(chat, server, monkeypatch):
++    """The same message resent by new turns at later times while it stays unanswered (each merged into the one
++    row, same uid): every turn's budget replaces the previous one at the same place, and the items before it
++    stay byte-identical."""
++    from tests.fakes.providers.openai_responses import Message, Turn
++
++    server._script[:] = [Turn([Message("zero done")]), (400, OVERFLOW), (400, OVERFLOW), Turn([Message("done")])]
++    agent = _agent(monkeypatch, base_url=server.base_url)
++    _deferred_on_overflow(agent, monkeypatch)
++    starts = [T0 + timedelta(hours=n) for n in range(4)]
++    history = chat.run(agent, "zero", starts[0])["messages"]
++    for start in starts[1:]:
++        history = chat.run(agent, "one", start, history)["messages"]
++
++    requests = server.main_requests()[1:]
++    for body, start in zip(requests, starts[1:]):
++        assert [kind for kind, _after in _shape(body)] == ["mode", _stamp(starts[0]), _stamp(start)]
++    assert len({_before_budget(body, _stamp(start)) for body, start in zip(requests, starts[1:])}) == 1
++    assert _shape(requests[-1])[-1] == (_stamp(starts[3]), "one\n\none\n\none")

@@ -12,8 +12,9 @@ once and replayed unchanged. Every request's input is a prefix of the
 next one's, across tool rounds, retries and turns.
 
 How: the chat's switch holds an in-memory ledger: the specification, the
-mode block, and one anchor per Persistent turn (the opening message's
-message_uid -> that turn's budget item). While a request is assembled,
+mode block, and one anchor per opening message (its message_uid -> the
+budget item of the latest Persistent turn it opened; a message merged
+into an unanswered one, or resent, gets the new turn's budget in place). While a request is assembled,
 each user row of its copy carries its uid; the marks come off inside the
 assembly, right after the last step that rewrites or merges rows and
 before MoA preparation, estimates or any observer reads it, so they are
@@ -44,5 +45,5 @@ out (about 180 tokens per Persistent turn plus about 1.3K once); the
 provider-reported usage it is anchored on includes them.
 
 Fork-Patch: relay-persistent-append-only
-Fork-Source: local 9d2ace86398e04b07b9260f82304f4389e63b5f8
+Fork-Source: local 254954d4ddcbc7af2eb460c782dfa61e8c292a66
 Fork-Test: red
