@@ -1,0 +1,724 @@
+diff --git a/agent/persistent_mode.py b/agent/persistent_mode.py
+index 1f33e04ccc28180978e026675bd753ab14c66697..5b8fadecfea502e59a33cf7edaf565077ced7d06 100644
+--- a/agent/persistent_mode.py
++++ b/agent/persistent_mode.py
+@@ -6,9 +6,12 @@ The endpoint's own Codex-shaped ``/models`` catalog decides whether a model offe
+ ``persistent_instructions`` and ``persistent_turn_budget`` (parsed into :class:`PersistentSpec` by
+ ``agent/codex_service_tiers.py``). A turn the gateway admits (``gateway/session_persistent.py``) runs under
+ :func:`running`; every main-loop request of that turn is sent with ``reasoning.effort = "disabled"``
+-(Codex's wire name for Persistent) and two developer items rendered once per turn, so every request of the
+-turn carries the same bytes. Nothing here is written to config or the session store; the requests carrying
+-the items are seen by whatever sees requests (request dumps on a terminal provider error, enabled hooks).
++(Codex's wire name for Persistent) and developer items laid out append-only, as Codex keeps them: the mode
++block once, and each Persistent turn's budget right before that turn's opening user message (anchored by
++its ``message_uid``), every item rendered once and replayed exactly, so a request's whole ``input`` stays a
++prefix of the next one's and the provider's prompt cache holds across turns. Nothing here is written to
++config or the session store; the requests carrying the items are seen by whatever sees requests (request
++dumps on a terminal provider error, enabled hooks).
+ """
+ from __future__ import annotations
+ 
+@@ -158,13 +161,36 @@ def _lookup(agent: Any) -> Optional[PersistentSpec]:
+                                    api_key=key if isinstance(key, str) else None)
+ 
+ 
++@dataclass
++class PersistentLedger:
++    """What a chat's Persistent requests replay, held with its switch (gateway/session_persistent.py) and in
++    memory only: the specification the mode block was rendered from, that block, the budget of the turn that
++    last started a clean segment (``head``: sent right after the request's leading items), and one anchor per
++    later Persistent turn, in turn order: the opening user message's ``message_uid`` -> the budget item that
++    turn rendered. No user text, no history. Any change of the switch replaces it with a fresh one, so a turn
++    admitted under an older selection only ever writes into a ledger nobody reads any more."""
++    spec: Optional[PersistentSpec] = None
++    mode: Optional[dict] = None
++    head: Optional[dict] = None
++    anchors: list = field(default_factory=list)
++
++
+ @dataclass
+ class PersistentTurn:
+     """One person's turn on a chat with the switch on. Its route is admitted at its first main-loop request
+     that is not on a fallback (the primary is restored by then); ``refusal`` set: that route does not offer
+     it, so the turn ends with that message. The items are rendered once and copied into each request, so
+-    every request of the turn carries the same bytes."""
++    every request of the turn carries the same bytes. ``opening_uid`` is the turn's own opening user message
++    (taken at its first request assembly); ``rebased``: that message left the request (compaction) or the
++    specification changed, so the turn's items sit at the head for the rest of the turn. ``plan``: the
++    current request's ``(position, item, neighbour)`` for each inserted item, what the guards verify."""
+     switch_off: Callable[[], None]
++    ledger: PersistentLedger = field(default_factory=PersistentLedger)
++    opening_uid: Optional[str] = None
++    opening_seen: bool = False
++    rebased: bool = False
++    plan: tuple = ()
++    _kinds: tuple = ()
+     started: datetime = field(default_factory=lambda: datetime.now(UTC).replace(microsecond=0))
+     spec: Optional[PersistentSpec] = None
+     route: Optional[tuple] = None
+@@ -222,21 +248,121 @@ def _admitted(agent: Any) -> Optional[PersistentTurn]:
+     return turn
+ 
+ 
+-def _splice_at(items: list, first: Any) -> int:
++def _splice_at(items: list) -> int:
+     """After any leading compaction checkpoints and Hermes' own developer prompt: before every conversation
+     item, so never between a tool call and its result."""
+     at = 0
+     while at < len(items) and isinstance(items[at], dict) and items[at].get("type") == "compaction":
+         at += 1
+-    if (at < len(items) and items[at] != first and isinstance(items[at], dict)
++    if (at < len(items) and isinstance(items[at], dict)
+             and items[at].get("role") == "developer" and items[at].get("type") in (None, "message")):
+         at += 1
+     return at
+ 
+ 
+-def decorate_request(agent: Any, api_kwargs: dict[str, Any]) -> None:
++# Request-local provenance: a Persistent turn's request copy marks each user row with its canonical
++# ``message_uid`` (``build_api_messages``); the marks are taken off before the payload is built, so never sent
++# and never stored.
++_ANCHOR = "_persistent_anchor"
++
++
++def mark_user_rows(agent: Any, canonical: list, api_messages: list, current: Any) -> None:
++    """For a bound Persistent turn: take its opening message's uid once, and mark each user row of the request
++    copy (one per canonical row) with its uid. A row a later step absorbs (an adjacent-user merge keeps the
++    first row's keys) or replaces (a context engine) loses its mark: that anchor is not visible in this
++    request, never guessed."""
++    turn = getattr(agent, "_persistent_turn", None)
++    if turn is None:
++        return
++    from agent.message_metadata import MESSAGE_UID
++    if not turn.opening_seen:
++        turn.opening_seen = True
++        turn.opening_uid = current.get(MESSAGE_UID) if isinstance(current, dict) else None
++    for msg, api_msg in zip(canonical, api_messages):
++        if isinstance(msg, dict) and msg.get("role") == "user" and msg.get(MESSAGE_UID) and isinstance(api_msg, dict):
++            api_msg[_ANCHOR] = msg[MESSAGE_UID]
++
++
++def take_provenance(agent: Any, api_messages: list) -> tuple[list, Optional[list]]:
++    """``(api_messages without the marks, each user row's uid in order or None)``; the messages unchanged and
++    None when no Persistent turn is bound. The marked list itself stays as it was, for the turn's retries."""
++    if getattr(agent, "_persistent_turn", None) is None:
++        return api_messages, None
++    wire, uids = [], []
++    for msg in api_messages:
++        if isinstance(msg, dict) and msg.get("role") == "user":
++            uids.append(msg.get(_ANCHOR))
++        if isinstance(msg, dict) and _ANCHOR in msg:
++            msg = {k: v for k, v in msg.items() if k != _ANCHOR}
++        wire.append(msg)
++    return wire, uids
++
++
++def _is_user_item(item: Any) -> bool:
++    return isinstance(item, dict) and item.get("role") == "user" and item.get("type") in (None, "message")
++
++
++def _is_ours(item: Any) -> bool:
++    """A developer item this module inserts (developer items only: user, assistant and tool text may quote
++    the markers freely)."""
++    if not isinstance(item, dict) or item.get("role") != "developer" or item.get("type") not in (None, "message"):
++        return False
++    content = item.get("content")
++    first = content[0] if isinstance(content, list) and content else content
++    text = first.get("text") if isinstance(first, dict) else first
++    return isinstance(text, str) and text.startswith(("<persistent_mode>", "<developer_instructions>"))
++
++
++def _layout(turn: PersistentTurn, items: list, provenance: Optional[list], mode: dict, budget: dict) -> list:
++    """``[(position in items, item, what must follow it)]`` in order: the segment head (mode block, head budget)
++    after the leading items, then each visible anchor's budget right before its user item, with the mode
++    block before the earliest of them when there is no head. The turn's own opening message not visible
++    (compaction or an adjacent-user merge absorbed it, no provenance) or a changed specification starts a clean
++    segment: earlier anchors forgotten, this turn's budget the head, for the rest of the turn too."""
++    ledger, uid = turn.ledger, turn.opening_uid
++    if ledger.spec != turn.spec:
++        turn.rebased = turn.rebased or ledger.spec is not None
++        ledger.spec, ledger.mode, ledger.head, ledger.anchors = turn.spec, mode, None, []
++    users = [i for i, item in enumerate(items) if _is_user_item(item)]
++    visible = ({u: i for u, i in zip(provenance, users) if u}
++               if provenance is not None and len(provenance) == len(users) else {})
++    if not turn.rebased and (not uid or uid not in visible):
++        turn.rebased = True
++    if turn.rebased and ledger.head is not budget:
++        ledger.head, ledger.anchors = budget, []
++    elif not turn.rebased and all(known != uid for known, _ in ledger.anchors):
++        ledger.anchors.append((uid, budget))
++    placed = sorted((visible[u], item) for u, item in ledger.anchors if u in visible)
++    head = _splice_at(items)
++    layout = [(head, ledger.mode, "ours"), (head, ledger.head, "any")] if ledger.head is not None else []
++    for at, item in placed:
++        if not layout:
++            layout.append((at, ledger.mode, "ours"))
++        layout.append((at, item, "user"))
++    return layout
++
++
++def _record_plan(turn: PersistentTurn, items: list, kinds: list) -> str:
++    """Verify every inserted item is where the layout put it in *items* (in order, nothing extra of ours, each
++    followed by what it must precede) and record that as the plan the guards compare; '' when it holds."""
++    ours = [i for i, item in enumerate(items) if _is_ours(item)]
++    if [items[i] for i in ours] != [item for item, _kind in kinds]:
++        return "items"
++    plan = []
++    for n, (i, (_item, kind)) in enumerate(zip(ours, kinds)):
++        follower = items[i + 1] if i + 1 < len(items) else None
++        if kind == "user" and not _is_user_item(follower) or kind == "ours" and (n + 1 >= len(ours)
++                                                                                    or ours[n + 1] != i + 1):
++            return "neighbour"
++        plan.append((i, items[i], follower))
++    turn.plan = tuple(plan)
++    return ""
++
++
++def decorate_request(agent: Any, api_kwargs: dict[str, Any], provenance: Optional[list] = None) -> None:
+     """Make a main-loop request of an admitted turn a Persistent request (called before sanitization and
+-    preflight). Never touches ``agent.reasoning_config`` or ``request_overrides``."""
++    preflight; *provenance* from :func:`take_provenance`). Never touches ``agent.reasoning_config`` or
++    ``request_overrides``."""
+     bound = getattr(agent, "_persistent_turn", None)
+     if bound is not None:
+         bound.sending = False
+@@ -250,12 +376,33 @@ def decorate_request(agent: Any, api_kwargs: dict[str, Any]) -> None:
+     include = [item for item in (api_kwargs.get("include") or ()) if item != _ENCRYPTED_REASONING]
+     api_kwargs["include"] = [*include, _ENCRYPTED_REASONING]
+     items = api_kwargs.get("input")
+-    if isinstance(items, list):
+-        at = _splice_at(items, None)
+-        api_kwargs["input"] = [*items[:at], *copy.deepcopy(turn.items(agent)), *items[at:]]
++    if not isinstance(items, list):
++        raise PersistentModeError(_CHANGED)
++    mode, budget = turn.items(agent)
++    layout = _layout(turn, items, provenance, mode, budget)
++    decorated, at = [], 0
++    for position, item, _kind in layout:
++        decorated += [*items[at:position], copy.deepcopy(item)]
++        at = position
++    api_kwargs["input"] = decorated + items[at:]
++    turn._kinds = tuple((item, kind) for _at, item, kind in layout)
++    if _record_plan(turn, api_kwargs["input"], list(turn._kinds)):
++        raise PersistentModeError(_CHANGED)
+     turn.sending = True
+ 
+ 
++def settle_plan(agent: Any, api_kwargs: Any) -> None:
++    """After sanitization and preflight, before any middleware: the inserted items survived exactly and in
++    place; record their positions in this normalized layout, the one both guards compare against."""
++    turn = getattr(agent, "_persistent_turn", None)
++    if turn is None or not turn.sending:
++        return
++    items = api_kwargs.get("input") if isinstance(api_kwargs, dict) else None
++    if not isinstance(items, list) or _record_plan(turn, items, list(turn._kinds)):
++        turn.sending = False
++        raise PersistentModeError(_CHANGED)
++
++
+ def _request_problem(turn: PersistentTurn, api_kwargs: Any) -> str:
+     """What makes *api_kwargs* not the Persistent request it was built as ('' when it still is)."""
+     if not isinstance(api_kwargs, dict):
+@@ -269,11 +416,11 @@ def _request_problem(turn: PersistentTurn, api_kwargs: Any) -> str:
+         return "reasoning"
+     if _ENCRYPTED_REASONING not in (api_kwargs.get("include") or ()):
+         return "include"
+-    items, expected = api_kwargs.get("input"), list(turn._items)
+-    if not isinstance(items, list) or len(expected) != 2:
++    items = api_kwargs.get("input")
++    if not isinstance(items, list) or not turn.plan:
+         return "input"
+-    at = _splice_at(items, expected[0])
+-    if items[at:at + 2] != expected or sum(item in expected for item in items) != 2:
++    ours = [i for i, item in enumerate(items) if _is_ours(item)]
++    if [(i, items[i], items[i + 1] if i + 1 < len(items) else None) for i in ours] != list(turn.plan):
+         return "items"
+     return ""
+ 
+diff --git a/agent/turn_api_request.py b/agent/turn_api_request.py
+index 2d0206208f7c020db1630469456055fd9d66f97c..03e730cc02b58076f95dda5beb6b0043c9eb9523 100644
+--- a/agent/turn_api_request.py
++++ b/agent/turn_api_request.py
+@@ -14,7 +14,7 @@ import time
+ from typing import Any
+ 
+ from agent.message_sanitization import sanitize_outbound_kwargs, strip_images_for_rejecting_model
+-from agent.persistent_mode import decorate_request
++from agent.persistent_mode import decorate_request, settle_plan, take_provenance
+ from agent.prompt_cache_lifecycle import cancel_prompt_cache_warming, start_in_flight_prompt_cache_warming
+ from hermes_cli.observability.shared_metrics_efficiency import observe_request_prefix, observe_request_tools
+ from utils import env_var_enabled
+@@ -142,12 +142,13 @@ def build_request_payload(
+     # A model that rejected image content gets text only; history keeps the images.
+     strip_images_for_rejecting_model(agent, api_messages)
+     observe_request_tools(agent, tools_for_api)
++    wire_messages, provenance = take_provenance(agent, api_messages)
+     if tools_for_api == agent.tools:
+-        api_kwargs = agent._build_api_kwargs(api_messages)
++        api_kwargs = agent._build_api_kwargs(wire_messages)
+     else:
+-        api_kwargs = agent._build_api_kwargs(api_messages, tools_for_api=tools_for_api)
++        api_kwargs = agent._build_api_kwargs(wire_messages, tools_for_api=tools_for_api)
+     if main_turn:
+-        decorate_request(agent, api_kwargs)
++        decorate_request(agent, api_kwargs, provenance)
+     # Messages were scrubbed above; this walk covers the rest of the payload (tool descriptions,
+     # extra_body, kwargs strings) — see sanitize_outbound_kwargs for the #50959 rationale.
+     sanitize_outbound_kwargs(agent, api_kwargs)
+@@ -158,6 +159,8 @@ def build_request_payload(
+             api_kwargs, allow_stream=False, drop_replay_item_ids=drops_replay_item_ids(agent.base_url),
+             sanitize_harmony_tokens=agent._is_codex_backend(),
+         )
++    if main_turn:
++        settle_plan(agent, api_kwargs)
+     # OpenRouter caching replays identical responses, even empty ones; an empty-response
+     # retry must bypass the cache.
+     if agent._empty_content_retries > 0 and agent._is_openrouter_url():
+diff --git a/agent/turn_context.py b/agent/turn_context.py
+index ad3692624005917516ddb8cd2f79846caa76952b..35fed7e82c85bc7c14e8b43b6217453f5b361c68 100644
+--- a/agent/turn_context.py
++++ b/agent/turn_context.py
+@@ -1564,6 +1564,7 @@ def build_api_messages(
+     replayed verbatim."""
+     from agent.agent_runtime_helpers import fill_empty_non_final_wire_payload
+     from agent.conversation_loop import _clone_message_for_send
++    from agent.persistent_mode import mark_user_rows
+     from agent.replay_cleanup import canonicalize_replay_history
+ 
+     has_current = isinstance(current_turn_user_idx, int) and 0 <= current_turn_user_idx < len(messages)
+@@ -1657,6 +1658,7 @@ def build_api_messages(
+     # survives fresh request construction / process resume via session model_config.
+     from agent.anthropic_thinking_replay import apply_rejected_thinking_suppression
+     apply_rejected_thinking_suppression(agent, api_messages)
++    mark_user_rows(agent, canonical_messages, api_messages, current_turn_message)
+ 
+     # Final system message = cached prompt + ephemeral additions (API-time only).
+     # Plugin/recall context goes into the user message, never the system prompt: the
+diff --git a/gateway/session_persistent.py b/gateway/session_persistent.py
+index ff1a95ac039b05bf2c72efa7b53d4cd2b96c0f76..9cd8c78b4a4c4bb7ecc982dc8e358a6d59fd4fa1 100644
+--- a/gateway/session_persistent.py
++++ b/gateway/session_persistent.py
+@@ -7,7 +7,9 @@ messaging handler run by ``slash.exec``); an ordinary level, an applied model pi
+ it off (``session_mutations``, ``slash_commands_model``). Every change bumps the switch's generation, so a
+ slow switch-on never lands over a later change and a failing turn turns off only the selection it ran under.
+ Never written to config.yaml or the session store: an official build has nothing to read back, and a
+-gateway restart turns it off. The chat's ordinary effort stays underneath, unchanged.
++gateway restart turns it off. The chat's ordinary effort stays underneath, unchanged. While it stays on, the
++switch also holds the chat's ledger (what its Persistent requests replay, agent/persistent_mode.py); every
++change replaces the ledger, so nothing of it outlives the selection it was built under.
+ """
+ import asyncio
+ from contextlib import contextmanager
+@@ -15,6 +17,7 @@ from dataclasses import dataclass, field
+ from pathlib import Path
+ import threading
+ 
++from agent.persistent_mode import PersistentLedger
+ from persistence.core.errors import AuthorityRefusal
+ 
+ KEY = 'persistent_reasoning'
+@@ -33,6 +36,7 @@ SUPERSEDED = 'Persistent mode was changed again while this request ran; that lat
+ class PersistentSwitch:
+     on: bool = False
+     generation: int = 0
++    ledger: PersistentLedger = field(default_factory=PersistentLedger, repr=False, compare=False)
+     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+ 
+     def set(self, on, *, unless_changed_since=None):
+@@ -41,7 +45,7 @@ class PersistentSwitch:
+         with self._lock:
+             if unless_changed_since is not None and self.generation != unless_changed_since:
+                 return False
+-            self.on, self.generation = bool(on), self.generation + 1
++            self.on, self.generation, self.ledger = bool(on), self.generation + 1, PersistentLedger()
+             return True
+ 
+ 
+@@ -231,7 +235,9 @@ def persistent_turn(turn, agent):
+     chosen = None
+     if is_on(live) and not getattr(agent, '_pre_agent_fallback', False) and _persons_turn(turn):
+         switch = switch_of(live)
+-        generation = switch.generation
+-        chosen = PersistentTurn(switch_off=lambda: switch.set(False, unless_changed_since=generation))
++        with switch._lock:  # the ledger of exactly the selection this turn is admitted under
++            generation, ledger = switch.generation, switch.ledger
++        chosen = PersistentTurn(switch_off=lambda: switch.set(False, unless_changed_since=generation),
++                                ledger=ledger)
+     with running(agent, chosen):
+         yield
+diff --git a/tests/agent/test_relay_persistent.py b/tests/agent/test_relay_persistent.py
+index 41c9d13dca436140debb5404b2b35d0b1efe5d65..f8d64e1b13acc5c4a127eb4ab057d4608d6a7e34 100644
+--- a/tests/agent/test_relay_persistent.py
++++ b/tests/agent/test_relay_persistent.py
+@@ -3,12 +3,14 @@
+ A ``providers:`` entry with ``transport: codex_responses`` whose ``/models`` catalog lists the
+ ``persistent`` reasoning level and publishes ``model_messages.persistent_instructions`` and
+ ``model_messages.persistent_turn_budget`` offers a per-chat switch. The switch lives in the live chat only.
+-While it is on, every request of a person's turn goes out with ``reasoning.effort = "disabled"`` and two
+-developer items (the mode, then the turn budget with its deadline); nothing is stored anywhere.
++While it is on, every request of a person's turn goes out with ``reasoning.effort = "disabled"`` and the
++developer items laid out append-only: the mode block once, and each Persistent turn's budget (its start and
++deadline) right before that turn's opening message, so each request extends the one before; nothing is stored.
+ """
+ import asyncio
+ import copy
+ from datetime import datetime, timedelta
++import itertools
+ import json
+ from pathlib import Path
+ import re
+@@ -441,14 +443,15 @@ def _patch_tools(monkeypatch):
+     monkeypatch.setattr("agent.retry_utils.jittered_backoff", lambda *a, **k: 0.0)
+ 
+ 
+-def _agent(monkeypatch, base_url=RELAY, model="gpt-7-relay", **extra):
++def _agent(monkeypatch, base_url=RELAY, model="gpt-7-relay", *, persist=False, **extra):
+     import run_agent
+     _patch_tools(monkeypatch)
+     agent = run_agent.AIAgent(model=model, provider="custom", api_mode="codex_responses", base_url=base_url,
+-                              api_key="sk-relay", quiet_mode=True, max_iterations=6, skip_context_files=True,
+-                              skip_memory=True, reasoning_config={"enabled": True, "effort": "high"}, **extra)
++                              api_key="sk-relay", quiet_mode=True, skip_context_files=True, skip_memory=True,
++                              reasoning_config={"enabled": True, "effort": "high"}, **{"max_iterations": 6, **extra})
+     agent._cleanup_task_resources = lambda task_id: None
+-    agent._persist_session = lambda messages, history=None: None
++    if not persist:
++        agent._persist_session = lambda messages, history=None: None
+     agent._save_trajectory = lambda messages, user_message, completed: None
+     return agent
+ 
+@@ -1010,7 +1013,7 @@ def test_an_ordinary_turn_sends_what_it_sends_without_the_persistent_hooks(serve
+         return json.loads(re.sub(r'"call_[0-9a-f]+"', '"call"', json.dumps(_responses(server)[-2:])))
+ 
+     with_hooks = run()
+-    monkeypatch.setattr("agent.turn_api_request.decorate_request", lambda agent, api_kwargs: None)
++    monkeypatch.setattr("agent.turn_api_request.decorate_request", lambda agent, api_kwargs, provenance=None: None)
+     monkeypatch.setattr("agent.turn_api_call.check_final", lambda agent, api_kwargs: None)
+     monkeypatch.setattr("agent.turn_api_call.request_done", lambda agent: None)
+     monkeypatch.setattr("agent.codex_runtime.provider_guard", lambda agent: lambda api_kwargs: None)
+@@ -1209,3 +1212,325 @@ def test_a_failed_storage_read_keeps_the_waiting_level_and_the_switch(chats, mon
+         session_persistent.switch_on_command(chats.owner.runner, live.route, False)
+ 
+     assert live.pending_reasoning == ("owner", "high") and not session_persistent.is_on(live)
++
++
++# ---- 8. append-only across turns ----------------------------------------------------------------
++
++
++T0 = datetime(2026, 3, 1, 9, 0, 0)
++
++
++@pytest.fixture
++def chat(chats, server, monkeypatch):
++    """Chat A on the relay with its switch on; ``run`` is one person's turn of an agent, admitted by the gateway
++    (gateway/session_persistent.py) and started at the given moment."""
++    from gateway.session_persistent import persistent_turn, switch_of
++
++    live = chats.owner.sessions[chats.a]
++    chats.route.model, chats.route.base_url = "gpt-7-relay", server.base_url
++    ctx = SimpleNamespace(source=live.source, mute_notification_reply=False, persist_user_display_kind=None,
++                          inbound_message_id=None)
++    chats.call('config.set', session_id=chats.a, key='persistent_reasoning', value=True)
++    starts = []
++
++    class Clock(datetime):
++        @classmethod
++        def now(cls, tz=None):
++            return starts.pop(0) if starts else datetime.now(tz)
++
++    monkeypatch.setattr("agent.persistent_mode.datetime", Clock)
++
++    def run(agent, text, started, history=None):
++        starts[:] = [started]
++        with persistent_turn(SimpleNamespace(_ctx=ctx, _runner=chats.owner.runner), agent):
++            return agent.run_conversation(text, conversation_history=history)
++
++    return SimpleNamespace(run=run, switch=lambda: switch_of(live))
++
++
++def _user_text(item):
++    content = item.get("content")
++    return content if isinstance(content, str) else "".join(p.get("text", "") for p in content or ())
++
++
++def _shape(body):
++    """Each Persistent item in order, with what directly follows it: ``("mode", next)`` or ``(start, next)``,
++    ``next`` being the following user item's text or the following item's role / type."""
++    items, ours, out = body["input"], _added(body), []
++    for i, item in enumerate(items):
++        if any(item is o for o in ours):
++            text, after = item["content"][0]["text"], items[i + 1] if i + 1 < len(items) else {}
++            start = re.search(r"The task started at (.+?) UTC", text)
++            out.append(("mode" if text.startswith("<persistent_mode>") else start.group(1),
++                        _user_text(after) if after.get("role") == "user" else after.get("role") or after.get("type")))
++    return out
++
++
++def _stamp(moment):
++    return moment.strftime("%Y-%m-%d %H:%M:%S")
++
++
++def _extends(earlier, later):
++    """*later* re-sends *earlier* unchanged as its prefix: the whole input, the tools and the cache key."""
++    n = len(earlier["input"])
++    return (later["input"][:n] == earlier["input"] and later.get("tools") == earlier.get("tools")
++            and later.get("prompt_cache_key") == earlier.get("prompt_cache_key")
++            and later.get("instructions") == earlier.get("instructions"))
++
++
++def test_turn_two_re_sends_turn_one_as_its_prefix(chat, server, monkeypatch, tmp_path):
++    """(a) Two Persistent turns with different starts: turn 1's last request is the exact prefix of turn 2's
++    first, with the same tools and cache key; and again on an agent rebuilt from the stored history while the
++    switch stays on (the same ledger)."""
++    from hermes_state import SessionDB
++    from tests.fakes.providers.openai_responses import Message, Turn
++
++    (tmp_path / "turns").mkdir()
++    db = SessionDB(tmp_path / "turns" / "state.db")  # its own store, apart from the chat owner's
++    try:
++        server._script[:] = [Turn([Message("one")]), Turn([Message("two")]), Turn([Message("three")])]
++        agent = _agent(monkeypatch, base_url=server.base_url, persist=True, session_db=db, session_id="cache-a")
++        first = chat.run(agent, "build it", T0)
++        chat.run(agent, "and the tests", T0 + timedelta(hours=2), first["messages"])
++        one, two = server.main_requests()
++        assert _extends(one, two)
++        assert _shape(two) == [("mode", "developer"), (_stamp(T0), "build it"),
++                               (_stamp(T0 + timedelta(hours=2)), "and the tests")]
++
++        rebuilt = _agent(monkeypatch, base_url=server.base_url, persist=True, session_db=db, session_id="cache-a")
++        chat.run(rebuilt, "now ship it", T0 + timedelta(hours=5),
++                    db.get_messages_as_conversation("cache-a"))
++        three = server.main_requests()[-1]
++        assert _extends(two, three) and len(_shape(three)) == 4
++    finally:
++        db.close()
++
++
++def test_tool_rounds_and_retries_extend_the_previous_request(chat, server, monkeypatch):
++    """(b) Across two turns with a tool continuation and a retried attempt, every request's whole input is the
++    prefix of the next one's."""
++    from tests.fakes.providers.openai_responses import FunctionCall, HttpError, Message, Turn
++
++    server._script[:] = [Turn([FunctionCall("terminal", {})]), Turn([Message("first done")]),
++                         Turn([FunctionCall("terminal", {})]), HttpError(503, "upstream hiccup"),
++                         Turn([Message("second done")])]
++    agent = _agent(monkeypatch, base_url=server.base_url)
++    _tool_results(monkeypatch, agent)
++    first = chat.run(agent, "build it", T0)
++    second = chat.run(agent, "keep going", T0 + timedelta(minutes=30), first["messages"])
++
++    bodies = server.main_requests()
++    assert second["completed"] is True and len(bodies) == 5 and bodies[3] == bodies[4]
++    assert all(_extends(a, b) for a, b in itertools.pairwise(bodies))
++
++
++def test_keep_going_twice_and_an_undone_resend(chat, server, monkeypatch):
++    """(c) "keep going" twice, the second within the same second as the first: two anchors with two budgets
++    and one mode block. Undo and resend: the resent message is a new anchor with its own deadline, not the
++    undone one's."""
++    from tests.fakes.providers.openai_responses import Message, Turn
++
++    server._script[:] = [Turn([Message(f"reply {n}")]) for n in range(4)]
++    agent = _agent(monkeypatch, base_url=server.base_url)
++    t1, t2, t3 = T0, T0 + timedelta(minutes=10), T0 + timedelta(minutes=10, microseconds=500)
++    history = chat.run(agent, "build it", t1)["messages"]
++    history = chat.run(agent, "keep going", t2, history)["messages"]
++    undone = chat.run(agent, "keep going", t3, history)["messages"]
++    same_second = server.main_requests()[-1]
++    assert _shape(same_second) == [("mode", "developer"), (_stamp(t1), "build it"), (_stamp(t2), "keep going"),
++                                   (_stamp(t3), "keep going")]
++    assert _stamp(t2) == _stamp(t3) and len(_added(same_second)) == 4
++
++    t4 = T0 + timedelta(hours=1)
++    chat.run(agent, "keep going", t4, undone[:-2])  # the last exchange undone, the message resent
++    resent = server.main_requests()[-1]
++    assert _shape(resent) == [("mode", "developer"), (_stamp(t1), "build it"), (_stamp(t2), "keep going"),
++                              (_stamp(t4), "keep going")]
++
++
++def _summary(history, keep_from=None):
++    """A compaction of *history*: a summary exchange, then the rows from *keep_from* on."""
++    kept = history[keep_from:] if keep_from is not None else []
++    return [{"role": "user", "content": "[summary of earlier work]"},
++            {"role": "assistant", "content": "Noted."}, *kept]
++
++
++@pytest.mark.parametrize("case", ["all-anchors-gone", "some-surviving"])
++def test_compaction_between_turns_keeps_one_mode_block(chat, server, monkeypatch, case):
++    """(d) After a compaction dropped every earlier anchor, or only some: exactly one mode block, the current
++    turn's deadline before its message, and the next request extends it."""
++    from tests.fakes.providers.openai_responses import Message, Turn
++
++    server._script[:] = [Turn([Message(f"reply {n}")]) for n in range(4)]
++    agent = _agent(monkeypatch, base_url=server.base_url)
++    starts = [T0 + timedelta(hours=n) for n in range(4)]
++    history = chat.run(agent, "one", starts[0])["messages"]
++    history = chat.run(agent, "two", starts[1], history)["messages"]
++    second_user = max(i for i, m in enumerate(history) if m["role"] == "user")
++    compacted = _summary(history, None if case == "all-anchors-gone" else second_user)
++    history = chat.run(agent, "three", starts[2], compacted)["messages"]
++    after = server.main_requests()[-1]
++    chat.run(agent, "four", starts[3], history)
++    following = server.main_requests()[-1]
++
++    expected = [("mode", "developer"), (_stamp(starts[2]), "three")]
++    if case == "some-surviving":
++        expected = [("mode", "developer"), (_stamp(starts[1]), "two"), (_stamp(starts[2]), "three")]
++    assert _shape(after) == expected
++    assert _extends(after, following) and _shape(following) == [*expected, (_stamp(starts[3]), "four")]
++
++
++def test_compaction_that_absorbs_the_opening_message_rebases_once(chat, server, monkeypatch):
++    """(d) A mid-turn compaction that absorbs the turn's own opening message: one clean segment, the mode block
++    and this turn's budget right after the leading items, kept there for the rest of the turn and replayed
++    by the next turn, which extends it."""
++    from tests.fakes.providers.openai_responses import FunctionCall, Message, Turn
++
++    server._script[:] = [Turn([Message("first")]), Turn([FunctionCall("terminal", {})], input_tokens=18_000),
++                         Turn([FunctionCall("terminal", {})]), Turn([Message("done")]), Turn([Message("next")])]
++    agent = _agent(monkeypatch, base_url=server.base_url)
++    agent.context_compressor.context_length = 20_000
++    agent.context_compressor.threshold_tokens = 20_000
++    compactions = []
++
++    def big_tool_result(assistant_message, messages, effective_task_id, *_args, **_kwargs):
++        for tool_call in assistant_message.tool_calls:
++            messages.append({"role": "tool", "tool_call_id": tool_call.id,
++                             "content": "x" * (80_000 if not compactions else 10)})
++
++    monkeypatch.setattr(agent, "_execute_tool_calls", big_tool_result)
++    monkeypatch.setattr(agent, "_compress_context", lambda messages, system, **_k: compactions.append(1) or (
++        [{"role": "user", "content": "[summary of earlier work]"}], agent._cached_system_prompt))
++    history = chat.run(agent, "one", T0)["messages"]
++    t2 = T0 + timedelta(hours=1)
++    history = chat.run(agent, "long task", t2, history)["messages"]
++    chat.run(agent, "next", T0 + timedelta(hours=2), history)
++
++    _one, before, after, last, following = server.main_requests()
++    assert compactions and _shape(before)[-1] == (_stamp(t2), "long task")
++    head = [("mode", "developer"), (_stamp(t2), "[summary of earlier work]")]
++    assert _shape(after) == _shape(last) == head and _extends(after, last) and _extends(last, following)
++    assert _shape(following) == [*head, (_stamp(T0 + timedelta(hours=2)), "next")]
++
++
++def test_switching_off_drops_the_ledger_and_on_starts_a_fresh_one(chat, chats, server, monkeypatch):
++    """(e) After several Persistent turns, switching off drops the ledger: the next turn's request equals the
++    same request with every Persistent hook bypassed and nothing of the ledger is in the messages; switching
++    on again starts a fresh ledger (one budget)."""
++    from tests.fakes.providers.openai_responses import Message, Turn
++
++    agent = _agent(monkeypatch, base_url=server.base_url, session_id="switch-e")
++
++    def turn(text, history, started=T0):
++        server._script[:] = [Turn([Message(f"re: {text}")])]
++        return chat.run(agent, text, started, history)["messages"]
++
++    history = turn("one", None)
++    history = turn("two", history, T0 + timedelta(hours=1))
++    assert len(_added(server.main_requests()[-1])) == 3 and len(chat.switch().ledger.anchors) == 2
++    chats.call('config.set', session_id=chats.a, key='persistent_reasoning', value=False)
++    assert chat.switch().ledger.anchors == []
++    off = turn("three", history)
++    ordinary = server.main_requests()[-1]
++    with monkeypatch.context() as bypass:  # the same turn with every Persistent hook out of the way
++        for name in ("decorate_request", "settle_plan"):
++            bypass.setattr(f"agent.turn_api_request.{name}", lambda *a, **k: None)
++        bypass.setattr("agent.turn_api_request.take_provenance", lambda agent, messages: (messages, None))
++        bypass.setattr("agent.persistent_mode.mark_user_rows", lambda *a, **k: None)
++        turn("three", history)
++    assert server.main_requests()[-1] == ordinary and not _added(ordinary)
++    assert "_persistent_anchor" not in json.dumps(off) and "<persistent_mode>" not in json.dumps(off)
++
++    chats.call('config.set', session_id=chats.a, key='persistent_reasoning', value=True)
++    turn("four", off)
++    assert [(kind == "mode", after) for kind, after in _shape(server.main_requests()[-1])] == [
++        (True, "developer"), (False, "four")]
++
++
++def test_anchors_survive_a_notification_turn_a_fallback_and_the_iteration_summary(chat, server, monkeypatch):
++    """(f) An ordinary turn in between (a notification turn is never admitted), a mid-turn fallback request and
++    an iteration-limit summary are sent exactly as without Persistent, and the anchors survive all three."""
++    from tests.fakes.providers.openai_responses import FunctionCall, Message, Turn
++
++    agent = _agent(monkeypatch, base_url=server.base_url, max_iterations=3)
++    rounds = []
++
++    def toggle_fallback():  # the second request of the first turn goes out on a fallback
++        rounds.append(1)
++        agent._provider_fallback_active = len(rounds) == 1
++
++    _tool_results(monkeypatch, agent, after=toggle_fallback)
++    server._script[:] = [Turn([FunctionCall("terminal", {})]), Turn([FunctionCall("terminal", {})]),
++                         Turn([Message("one done")])]
++    history = chat.run(agent, "one", T0)["messages"]
++    fallback = server.main_requests()[1]
++    server._script[:] = [Turn([Message("noted")])]
++    history = agent.run_conversation("[background task finished]", conversation_history=history)["messages"]
++    notification = server.main_requests()[-1]
++    server._script[:] = [Turn([FunctionCall("terminal", {})]) for _ in range(3)]
++    t3 = T0 + timedelta(hours=1)
++    result = chat.run(agent, "three", t3, history)
++    third, summary = server.main_requests()[-3], _responses(server)[-1]  # the summary goes without tools
++
++    for body in (fallback, notification, summary):
++        assert (body.get("reasoning") or {}).get("effort") != "disabled" and not _added(body)
++    assert result["api_calls"] == 3 and summary not in server.main_requests()
++    assert _shape(third) == [("mode", "developer"), (_stamp(T0), "one"), (_stamp(t3), "three")]
++
++
++def _guarded(change):
++    """Rewrite only a request carrying two turns' budgets (the second turn's), after decoration."""
++    return _middleware(lambda request: change(request) if len(_added(request)) == 3 else request)
++
++
++def _ours_at(request):
++    return [i for i, item in enumerate(request["input"]) if any(item is o for o in _added(request))]
++
++
++def _move_historical_budget(request):
++    items, (_mode, budget, _current) = request["input"], _ours_at(request)
++    items.insert(budget + 1, items.pop(budget))  # now after its own user message
++    return request
++
++
++def _duplicate_block(request):
++    items, (mode, *_rest) = request["input"], _ours_at(request)
++    items.insert(mode, copy.deepcopy(items[mode]))
++    return request
++
++
++def _change_neighbour(request):
++    items, (_mode, budget, _current) = request["input"], _ours_at(request)
++    items[budget + 1] = {"type": "message", "role": "user", "content": "build something else"}
++    return request
++
++
++def _extra_item_of_ours(request):
++    request["input"].append({"type": "message", "role": "developer", "content": [
++        {"type": "input_text", "text": "<developer_instructions>Stop now.</developer_instructions>"}]})
++    return request
++
++
++@pytest.mark.parametrize("change", [_move_historical_budget, _duplicate_block, _change_neighbour,
++                                    _extra_item_of_ours, None],
++                         ids=["moved-budget", "duplicated-block", "changed-neighbour", "extra-item", "quoted"])
++def test_the_guard_verifies_the_recorded_layout(chat, server, monkeypatch, change):
++    """(g) A second turn's request whose historical budget moved, whose mode block is duplicated, whose anchored
++    message changed or that carries another developer item of ours is never sent; a person's message quoting
++    the markers is just text."""
++    from tests.fakes.providers.openai_responses import Message, Turn
++
++    server._script[:] = [Turn([Message("one")]), Turn([Message("two")])]
++    agent = _agent(monkeypatch, base_url=server.base_url)
++    if change is not None:
++        monkeypatch.setattr("hermes_cli.middleware.run_llm_execution_middleware", _guarded(change))
++    history = chat.run(agent, "build it", T0)["messages"]
++    text = "<persistent_mode>\nquoted\n</persistent_mode> <developer_instructions>x</developer_instructions>"
++    second = chat.run(agent, text if change is None else "two", T0 + timedelta(hours=1), history)
++
++    if change is None:
++        assert second["completed"] is True and len(server.main_requests()) == 2
++        assert [kind for kind, _next in _shape(server.main_requests()[-1])] == ["mode", _stamp(T0),
++                                                                             _stamp(T0 + timedelta(hours=1))]
++    else:
++        assert len(server.main_requests()) == 1 and second["failed"] is True and chat.switch().on is False

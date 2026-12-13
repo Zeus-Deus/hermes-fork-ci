@@ -1,0 +1,45 @@
+perf(providers): keep the prompt cache across Persistent turns
+
+Persistent mode put the mode block and the current turn's budget at the
+head of every request. Each new turn rendered a new budget there, so the
+provider's prompt cache missed on the whole conversation at every turn
+boundary: a long chat re-read its entire history on each message.
+
+Requests are now laid out append-only, as Codex keeps them. The mode
+block is sent once, and each Persistent turn's budget sits right before
+that turn's opening message, with its own start and deadline, rendered
+once and replayed unchanged. Every request's input is a prefix of the
+next one's, across tool rounds, retries and turns.
+
+How: the chat's switch holds an in-memory ledger: the specification, the
+mode block, and one anchor per Persistent turn (the opening message's
+message_uid -> that turn's budget item). The request copy marks each
+user row with its uid; the marks come off before the payload is built,
+so they are never sent or stored. An anchor whose message is not in the
+request (undone, compacted away, merged at request time) is skipped. When
+the turn's own opening message is gone, or the specification changed,
+the turn starts a clean segment: the mode block and its budget at the
+head, for the rest of the turn and for later turns. Both guards now
+check the request's recorded layout: each item at its recorded position,
+followed by its recorded neighbour, and no other item of ours. Message
+text is never scanned, so a message that quotes the markers is fine.
+
+What stays: nothing is stored, ordinary requests are unchanged, and an
+ordinary turn, a notification turn, a fallback request, a side question
+or the iteration-limit summary carries no Persistent items. Any change
+of the switch (off, a model pick, a reset, a refusal) drops the ledger,
+so switching off costs one cache re-read and switching on again starts
+fresh.
+
+Limits: a compaction still re-reads the conversation once, as it always
+did; when it absorbed the current turn's opening message, that turn's
+items move to the head. A changed catalog text, or an opening message
+merged into the one before it at request time (a previous message that
+never got a reply), also starts a clean segment and costs one re-read.
+Hermes' request-size estimate between provider counts leaves the items
+out (about 180 tokens per Persistent turn plus about 1.3K once); the
+provider-reported usage it is anchored on includes them.
+
+Fork-Patch: relay-persistent-append-only
+Fork-Source: local 975b1920636cd3cf45f6edfb455aef3d2caa6cfa
+Fork-Test: red

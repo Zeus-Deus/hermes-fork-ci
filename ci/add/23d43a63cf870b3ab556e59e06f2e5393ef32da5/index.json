@@ -1,0 +1,14 @@
+{
+  "build": "v0.0.8",
+  "base": "0d1146454c1f98757ec420f14ab480c29dc8367e",
+  "seed": "3456ead66ec5a9a3ab4e351156066cdb292831bb",
+  "tip": "6e4cc46928135484044adf905eeab24b4747c6bd",
+  "commits": [
+    {
+      "name": "01-relay-persistent-append-only",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-13T20:30:39+01:00"
+    }
+  ]
+}
