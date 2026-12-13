@@ -1,5 +1,5 @@
 diff --git a/agent/persistent_mode.py b/agent/persistent_mode.py
-index 1f33e04ccc28180978e026675bd753ab14c66697..5b8fadecfea502e59a33cf7edaf565077ced7d06 100644
+index 1f33e04ccc28180978e026675bd753ab14c66697..192e4cd0867752814c6d5fb13f5e18e17ba623a9 100644
 --- a/agent/persistent_mode.py
 +++ b/agent/persistent_mode.py
 @@ -6,9 +6,12 @@ The endpoint's own Codex-shaped ``/models`` catalog decides whether a model offe
@@ -18,7 +18,7 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5b8fadecfea502e59a33cf7edaf56507
  """
  from __future__ import annotations
  
-@@ -158,13 +161,36 @@ def _lookup(agent: Any) -> Optional[PersistentSpec]:
+@@ -158,13 +161,39 @@ def _lookup(agent: Any) -> Optional[PersistentSpec]:
                                     api_key=key if isinstance(key, str) else None)
  
  
@@ -43,20 +43,23 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5b8fadecfea502e59a33cf7edaf56507
      it, so the turn ends with that message. The items are rendered once and copied into each request, so
 -    every request of the turn carries the same bytes."""
 +    every request of the turn carries the same bytes. ``opening_uid`` is the turn's own opening user message
-+    (taken at its first request assembly); ``rebased``: that message left the request (compaction) or the
-+    specification changed, so the turn's items sit at the head for the rest of the turn. ``plan``: the
-+    current request's ``(position, item, neighbour)`` for each inserted item, what the guards verify."""
++    (taken at its first request assembly); ``provenance``: the uid of each user row of the latest assembled
++    request (None: no mark); ``rebased``: that message left the request (compaction) or the specification
++    changed, so the turn's items sit at the head for the rest of the turn. ``plan``: the current request's
++    ``(position, item as rendered, digest of the item after it)`` for each inserted item, what the guards
++    verify; nothing in it is reachable from the request."""
      switch_off: Callable[[], None]
 +    ledger: PersistentLedger = field(default_factory=PersistentLedger)
 +    opening_uid: Optional[str] = None
 +    opening_seen: bool = False
 +    rebased: bool = False
 +    plan: tuple = ()
++    provenance: Optional[list] = None
 +    _kinds: tuple = ()
      started: datetime = field(default_factory=lambda: datetime.now(UTC).replace(microsecond=0))
      spec: Optional[PersistentSpec] = None
      route: Optional[tuple] = None
-@@ -222,21 +248,121 @@ def _admitted(agent: Any) -> Optional[PersistentTurn]:
+@@ -222,18 +251,132 @@ def _admitted(agent: Any) -> Optional[PersistentTurn]:
      return turn
  
  
@@ -74,14 +77,22 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5b8fadecfea502e59a33cf7edaf56507
      return at
  
  
--def decorate_request(agent: Any, api_kwargs: dict[str, Any]) -> None:
-+# Request-local provenance: a Persistent turn's request copy marks each user row with its canonical
-+# ``message_uid`` (``build_api_messages``); the marks are taken off before the payload is built, so never sent
-+# and never stored.
++# Request-local provenance: while a request is assembled, each user row of its copy carries its canonical
++# ``message_uid`` (``build_api_messages``) until :func:`take_provenance` takes the marks off, inside the assembly
++# right after the last step that rewrites or merges rows; never sent, never stored, never seen by MoA, hooks or
++# estimates.
 +_ANCHOR = "_persistent_anchor"
 +
 +
-+def mark_user_rows(agent: Any, canonical: list, api_messages: list, current: Any) -> None:
++def _may_decorate(agent: Any, moa_config: Any) -> bool:
++    """Whether this request can be a Persistent one: the primary Responses route, not a fallback, a voice route
++    or an inline MoA turn. Only such a request carries marks at all."""
++    return (not moa_config and getattr(agent, "api_mode", None) == "codex_responses"
++            and not getattr(agent, "_provider_fallback_active", False)
++            and getattr(agent, "_voice_route_state", None) is None)
++
++
++def mark_user_rows(agent: Any, canonical: list, api_messages: list, current: Any, moa_config: Any = None) -> None:
 +    """For a bound Persistent turn: take its opening message's uid once, and mark each user row of the request
 +    copy (one per canonical row) with its uid. A row a later step absorbs (an adjacent-user merge keeps the
 +    first row's keys) or replaces (a context engine) loses its mark: that anchor is not visible in this
@@ -93,24 +104,26 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5b8fadecfea502e59a33cf7edaf56507
 +    if not turn.opening_seen:
 +        turn.opening_seen = True
 +        turn.opening_uid = current.get(MESSAGE_UID) if isinstance(current, dict) else None
++    if not _may_decorate(agent, moa_config):
++        return
 +    for msg, api_msg in zip(canonical, api_messages):
 +        if isinstance(msg, dict) and msg.get("role") == "user" and msg.get(MESSAGE_UID) and isinstance(api_msg, dict):
 +            api_msg[_ANCHOR] = msg[MESSAGE_UID]
 +
 +
-+def take_provenance(agent: Any, api_messages: list) -> tuple[list, Optional[list]]:
-+    """``(api_messages without the marks, each user row's uid in order or None)``; the messages unchanged and
-+    None when no Persistent turn is bound. The marked list itself stays as it was, for the turn's retries."""
-+    if getattr(agent, "_persistent_turn", None) is None:
-+        return api_messages, None
-+    wire, uids = [], []
++def take_provenance(agent: Any, api_messages: list) -> None:
++    """Take the marks off *api_messages* in place and keep each user row's uid, in order, on the bound turn
++    for every request built from this assembly (its retries included)."""
++    turn = getattr(agent, "_persistent_turn", None)
++    if turn is None:
++        return
++    uids = []
 +    for msg in api_messages:
-+        if isinstance(msg, dict) and msg.get("role") == "user":
-+            uids.append(msg.get(_ANCHOR))
-+        if isinstance(msg, dict) and _ANCHOR in msg:
-+            msg = {k: v for k, v in msg.items() if k != _ANCHOR}
-+        wire.append(msg)
-+    return wire, uids
++        if isinstance(msg, dict):
++            uid = msg.pop(_ANCHOR, None)
++            if msg.get("role") == "user":
++                uids.append(uid)
++    turn.provenance = uids
 +
 +
 +def _is_user_item(item: Any) -> bool:
@@ -128,13 +141,13 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5b8fadecfea502e59a33cf7edaf56507
 +    return isinstance(text, str) and text.startswith(("<persistent_mode>", "<developer_instructions>"))
 +
 +
-+def _layout(turn: PersistentTurn, items: list, provenance: Optional[list], mode: dict, budget: dict) -> list:
++def _layout(turn: PersistentTurn, items: list, mode: dict, budget: dict) -> list:
 +    """``[(position in items, item, what must follow it)]`` in order: the segment head (mode block, head budget)
 +    after the leading items, then each visible anchor's budget right before its user item, with the mode
 +    block before the earliest of them when there is no head. The turn's own opening message not visible
 +    (compaction or an adjacent-user merge absorbed it, no provenance) or a changed specification starts a clean
 +    segment: earlier anchors forgotten, this turn's budget the head, for the rest of the turn too."""
-+    ledger, uid = turn.ledger, turn.opening_uid
++    ledger, uid, provenance = turn.ledger, turn.opening_uid, turn.provenance
 +    if ledger.spec != turn.spec:
 +        turn.rebased = turn.rebased or ledger.spec is not None
 +        ledger.spec, ledger.mode, ledger.head, ledger.anchors = turn.spec, mode, None, []
@@ -157,6 +170,10 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5b8fadecfea502e59a33cf7edaf56507
 +    return layout
 +
 +
++def _digest(item: Any) -> str:
++    return hashlib.sha256(json.dumps(item, sort_keys=True, default=str).encode("utf-8", "surrogatepass")).hexdigest()
++
++
 +def _record_plan(turn: PersistentTurn, items: list, kinds: list) -> str:
 +    """Verify every inserted item is where the layout put it in *items* (in order, nothing extra of ours, each
 +    followed by what it must precede) and record that as the plan the guards compare; '' when it holds."""
@@ -164,25 +181,20 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5b8fadecfea502e59a33cf7edaf56507
 +    if [items[i] for i in ours] != [item for item, _kind in kinds]:
 +        return "items"
 +    plan = []
-+    for n, (i, (_item, kind)) in enumerate(zip(ours, kinds)):
++    for n, (i, (item, kind)) in enumerate(zip(ours, kinds)):
 +        follower = items[i + 1] if i + 1 < len(items) else None
 +        if kind == "user" and not _is_user_item(follower) or kind == "ours" and (n + 1 >= len(ours)
 +                                                                                    or ours[n + 1] != i + 1):
 +            return "neighbour"
-+        plan.append((i, items[i], follower))
++        plan.append((i, item, _digest(follower)))
 +    turn.plan = tuple(plan)
 +    return ""
 +
 +
-+def decorate_request(agent: Any, api_kwargs: dict[str, Any], provenance: Optional[list] = None) -> None:
+ def decorate_request(agent: Any, api_kwargs: dict[str, Any]) -> None:
      """Make a main-loop request of an admitted turn a Persistent request (called before sanitization and
--    preflight). Never touches ``agent.reasoning_config`` or ``request_overrides``."""
-+    preflight; *provenance* from :func:`take_provenance`). Never touches ``agent.reasoning_config`` or
-+    ``request_overrides``."""
-     bound = getattr(agent, "_persistent_turn", None)
-     if bound is not None:
-         bound.sending = False
-@@ -250,12 +376,33 @@ def decorate_request(agent: Any, api_kwargs: dict[str, Any]) -> None:
+     preflight). Never touches ``agent.reasoning_config`` or ``request_overrides``."""
+@@ -250,12 +393,33 @@ def decorate_request(agent: Any, api_kwargs: dict[str, Any]) -> None:
      include = [item for item in (api_kwargs.get("include") or ()) if item != _ENCRYPTED_REASONING]
      api_kwargs["include"] = [*include, _ENCRYPTED_REASONING]
      items = api_kwargs.get("input")
@@ -192,7 +204,7 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5b8fadecfea502e59a33cf7edaf56507
 +    if not isinstance(items, list):
 +        raise PersistentModeError(_CHANGED)
 +    mode, budget = turn.items(agent)
-+    layout = _layout(turn, items, provenance, mode, budget)
++    layout = _layout(turn, items, mode, budget)
 +    decorated, at = [], 0
 +    for position, item, _kind in layout:
 +        decorated += [*items[at:position], copy.deepcopy(item)]
@@ -219,7 +231,7 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5b8fadecfea502e59a33cf7edaf56507
  def _request_problem(turn: PersistentTurn, api_kwargs: Any) -> str:
      """What makes *api_kwargs* not the Persistent request it was built as ('' when it still is)."""
      if not isinstance(api_kwargs, dict):
-@@ -269,11 +416,11 @@ def _request_problem(turn: PersistentTurn, api_kwargs: Any) -> str:
+@@ -269,11 +433,11 @@ def _request_problem(turn: PersistentTurn, api_kwargs: Any) -> str:
          return "reasoning"
      if _ENCRYPTED_REASONING not in (api_kwargs.get("include") or ()):
          return "include"
@@ -231,12 +243,12 @@ index 1f33e04ccc28180978e026675bd753ab14c66697..5b8fadecfea502e59a33cf7edaf56507
 -    at = _splice_at(items, expected[0])
 -    if items[at:at + 2] != expected or sum(item in expected for item in items) != 2:
 +    ours = [i for i, item in enumerate(items) if _is_ours(item)]
-+    if [(i, items[i], items[i + 1] if i + 1 < len(items) else None) for i in ours] != list(turn.plan):
++    if [(i, items[i], _digest(items[i + 1] if i + 1 < len(items) else None)) for i in ours] != list(turn.plan):
          return "items"
      return ""
  
 diff --git a/agent/turn_api_request.py b/agent/turn_api_request.py
-index 2d0206208f7c020db1630469456055fd9d66f97c..03e730cc02b58076f95dda5beb6b0043c9eb9523 100644
+index 2d0206208f7c020db1630469456055fd9d66f97c..695d6d6a295a2cb6287dff84fa746a7b4a2e0a18 100644
 --- a/agent/turn_api_request.py
 +++ b/agent/turn_api_request.py
 @@ -14,7 +14,7 @@ import time
@@ -244,28 +256,11 @@ index 2d0206208f7c020db1630469456055fd9d66f97c..03e730cc02b58076f95dda5beb6b0043
  
  from agent.message_sanitization import sanitize_outbound_kwargs, strip_images_for_rejecting_model
 -from agent.persistent_mode import decorate_request
-+from agent.persistent_mode import decorate_request, settle_plan, take_provenance
++from agent.persistent_mode import decorate_request, settle_plan
  from agent.prompt_cache_lifecycle import cancel_prompt_cache_warming, start_in_flight_prompt_cache_warming
  from hermes_cli.observability.shared_metrics_efficiency import observe_request_prefix, observe_request_tools
  from utils import env_var_enabled
-@@ -142,12 +142,13 @@ def build_request_payload(
-     # A model that rejected image content gets text only; history keeps the images.
-     strip_images_for_rejecting_model(agent, api_messages)
-     observe_request_tools(agent, tools_for_api)
-+    wire_messages, provenance = take_provenance(agent, api_messages)
-     if tools_for_api == agent.tools:
--        api_kwargs = agent._build_api_kwargs(api_messages)
-+        api_kwargs = agent._build_api_kwargs(wire_messages)
-     else:
--        api_kwargs = agent._build_api_kwargs(api_messages, tools_for_api=tools_for_api)
-+        api_kwargs = agent._build_api_kwargs(wire_messages, tools_for_api=tools_for_api)
-     if main_turn:
--        decorate_request(agent, api_kwargs)
-+        decorate_request(agent, api_kwargs, provenance)
-     # Messages were scrubbed above; this walk covers the rest of the payload (tool descriptions,
-     # extra_body, kwargs strings) — see sanitize_outbound_kwargs for the #50959 rationale.
-     sanitize_outbound_kwargs(agent, api_kwargs)
-@@ -158,6 +159,8 @@ def build_request_payload(
+@@ -158,6 +158,8 @@ def build_request_payload(
              api_kwargs, allow_stream=False, drop_replay_item_ids=drops_replay_item_ids(agent.base_url),
              sanitize_harmony_tokens=agent._is_codex_backend(),
          )
@@ -275,7 +270,7 @@ index 2d0206208f7c020db1630469456055fd9d66f97c..03e730cc02b58076f95dda5beb6b0043
      # retry must bypass the cache.
      if agent._empty_content_retries > 0 and agent._is_openrouter_url():
 diff --git a/agent/turn_context.py b/agent/turn_context.py
-index ad3692624005917516ddb8cd2f79846caa76952b..35fed7e82c85bc7c14e8b43b6217453f5b361c68 100644
+index ad3692624005917516ddb8cd2f79846caa76952b..e0ca77a5f42f4f06946bbc86d8186ad89cda62e3 100644
 --- a/agent/turn_context.py
 +++ b/agent/turn_context.py
 @@ -1564,6 +1564,7 @@ def build_api_messages(
@@ -290,12 +285,34 @@ index ad3692624005917516ddb8cd2f79846caa76952b..35fed7e82c85bc7c14e8b43b6217453f
      # survives fresh request construction / process resume via session model_config.
      from agent.anthropic_thinking_replay import apply_rejected_thinking_suppression
      apply_rejected_thinking_suppression(agent, api_messages)
-+    mark_user_rows(agent, canonical_messages, api_messages, current_turn_message)
++    mark_user_rows(agent, canonical_messages, api_messages, current_turn_message, moa_config)
  
      # Final system message = cached prompt + ephemeral additions (API-time only).
      # Plugin/recall context goes into the user message, never the system prompt: the
+diff --git a/agent/turn_request_assembly.py b/agent/turn_request_assembly.py
+index 22a45760fba3abeedd9662b68f836fcd13ac8452..b3f7ba44a797834b51ed847b134242646586040d 100644
+--- a/agent/turn_request_assembly.py
++++ b/agent/turn_request_assembly.py
+@@ -14,6 +14,7 @@ import logging
+ from typing import Any
+ 
+ from agent.message_sanitization import _sanitize_messages_surrogates
++from agent.persistent_mode import take_provenance
+ from agent.usage_anchor import anchored_context_tokens
+ from agent.prompt_caching import build_prompt_cache_plan, effective_cache_ttl
+ from agent.turn_context import build_api_messages
+@@ -226,6 +227,9 @@ def assemble_api_request(
+     _sanitize_messages_surrogates(api_messages)
+ 
+     _empty_retry_suffix = add_empty_response_retry_hint(agent, api_messages)
++    # Every row rewrite and merge is done: a Persistent turn's request-local marks come off here, before
++    # the cache plan, MoA preparation, estimates or any observer reads the copy.
++    take_provenance(agent, api_messages)
+ 
+     # No send-time pad loop here: ``repair_empty_non_final_messages`` (inside
+     # ``_sanitize_api_messages``) is the single owner of empty-turn repair.
 diff --git a/gateway/session_persistent.py b/gateway/session_persistent.py
-index ff1a95ac039b05bf2c72efa7b53d4cd2b96c0f76..9cd8c78b4a4c4bb7ecc982dc8e358a6d59fd4fa1 100644
+index ff1a95ac039b05bf2c72efa7b53d4cd2b96c0f76..987c403d80b09dcb8d27a91f58b48d27881c278e 100644
 --- a/gateway/session_persistent.py
 +++ b/gateway/session_persistent.py
 @@ -7,7 +7,9 @@ messaging handler run by ``slash.exec``); an ordinary level, an applied model pi
@@ -334,20 +351,21 @@ index ff1a95ac039b05bf2c72efa7b53d4cd2b96c0f76..9cd8c78b4a4c4bb7ecc982dc8e358a6d
              return True
  
  
-@@ -231,7 +235,9 @@ def persistent_turn(turn, agent):
+@@ -231,7 +235,10 @@ def persistent_turn(turn, agent):
      chosen = None
      if is_on(live) and not getattr(agent, '_pre_agent_fallback', False) and _persons_turn(turn):
          switch = switch_of(live)
 -        generation = switch.generation
 -        chosen = PersistentTurn(switch_off=lambda: switch.set(False, unless_changed_since=generation))
-+        with switch._lock:  # the ledger of exactly the selection this turn is admitted under
-+            generation, ledger = switch.generation, switch.ledger
-+        chosen = PersistentTurn(switch_off=lambda: switch.set(False, unless_changed_since=generation),
-+                                ledger=ledger)
++        with switch._lock:  # admitted only under a selection that is on, with exactly that selection's ledger
++            on, generation, ledger = switch.on, switch.generation, switch.ledger
++        if on:
++            chosen = PersistentTurn(switch_off=lambda: switch.set(False, unless_changed_since=generation),
++                                    ledger=ledger)
      with running(agent, chosen):
          yield
 diff --git a/tests/agent/test_relay_persistent.py b/tests/agent/test_relay_persistent.py
-index 41c9d13dca436140debb5404b2b35d0b1efe5d65..f8d64e1b13acc5c4a127eb4ab057d4608d6a7e34 100644
+index 41c9d13dca436140debb5404b2b35d0b1efe5d65..99fefecbebe641ca42ff5b1d9ec9d6c152d24d3b 100644
 --- a/tests/agent/test_relay_persistent.py
 +++ b/tests/agent/test_relay_persistent.py
 @@ -3,12 +3,14 @@
@@ -387,16 +405,53 @@ index 41c9d13dca436140debb5404b2b35d0b1efe5d65..f8d64e1b13acc5c4a127eb4ab057d460
      agent._save_trajectory = lambda messages, user_message, completed: None
      return agent
  
-@@ -1010,7 +1013,7 @@ def test_an_ordinary_turn_sends_what_it_sends_without_the_persistent_hooks(serve
-         return json.loads(re.sub(r'"call_[0-9a-f]+"', '"call"', json.dumps(_responses(server)[-2:])))
+@@ -666,8 +669,9 @@ def test_without_a_terminal_the_clock_sentence_is_dropped():
  
-     with_hooks = run()
--    monkeypatch.setattr("agent.turn_api_request.decorate_request", lambda agent, api_kwargs: None)
-+    monkeypatch.setattr("agent.turn_api_request.decorate_request", lambda agent, api_kwargs, provenance=None: None)
-     monkeypatch.setattr("agent.turn_api_call.check_final", lambda agent, api_kwargs: None)
-     monkeypatch.setattr("agent.turn_api_call.request_done", lambda agent: None)
-     monkeypatch.setattr("agent.codex_runtime.provider_guard", lambda agent: lambda api_kwargs: None)
-@@ -1209,3 +1212,325 @@ def test_a_failed_storage_read_keeps_the_waiting_level_and_the_switch(chats, mon
+ 
+ def _middleware(change):
++    """Execution middleware that corrupts the very request it is handed (no copy), as a plugin may."""
+     def rewrite(request, next_call, **_context):
+-        return next_call(change(copy.deepcopy(request)))
++        return next_call(change(request))
+     return lambda payload, call, **context: rewrite(payload, call, **context)
+ 
+ 
+@@ -694,10 +698,23 @@ def _drop_include(request):
+     return request
+ 
+ 
++def _later_deadline(request):
++    budget = _added(request)[1]["content"][0]  # edited in place, its marker kept
++    budget["text"] = re.sub(r"deadline is .+ UTC", "deadline is 2099-01-01 00:00:00 UTC", budget["text"])
++    return request
++
++
++def _other_user_text(request):
++    items = request["input"]
++    anchored = items[next(i for i, item in enumerate(items) if item is _added(request)[1]) + 1]
++    anchored["content"] = "do something else entirely"  # the anchored message, edited in place
++    return request
++
++
+ @pytest.mark.parametrize("case", [
+     "not-offered", "override-model", "extra-body-model", "extra-body-input", "extra-body-reasoning", "extra-body-include",
+     "middleware-model", "middleware-swap", "middleware-move", "middleware-merge", "middleware-include",
+-    "relay-intercept"])
++    "middleware-deadline", "middleware-user-text", "relay-intercept"])
+ def test_a_request_that_is_not_the_persistent_request_is_never_sent(server, monkeypatch, case):
+     """Fail closed at every mutable boundary, through the real streaming path: nothing reaches the relay."""
+     from agent.persistent_mode import running
+@@ -714,7 +731,8 @@ def test_a_request_that_is_not_the_persistent_request_is_never_sent(server, monk
+     elif case.startswith("middleware"):
+         change = {"middleware-model": lambda r: {**r, "model": "gpt-other"}, "middleware-swap": _swap,
+                   "middleware-move": _move_after_user, "middleware-merge": _merge,
+-                  "middleware-include": _drop_include}[case]
++                  "middleware-include": _drop_include, "middleware-deadline": _later_deadline,
++                  "middleware-user-text": _other_user_text}[case]
+         monkeypatch.setattr("hermes_cli.middleware.run_llm_execution_middleware", _middleware(change))
+     elif case == "relay-intercept":
+         from agent import relay_llm
+@@ -1209,3 +1227,467 @@ def test_a_failed_storage_read_keeps_the_waiting_level_and_the_switch(chats, mon
          session_persistent.switch_on_command(chats.owner.runner, live.route, False)
  
      assert live.pending_reasoning == ("owner", "high") and not session_persistent.is_on(live)
@@ -623,7 +678,7 @@ index 41c9d13dca436140debb5404b2b35d0b1efe5d65..f8d64e1b13acc5c4a127eb4ab057d460
 +    with monkeypatch.context() as bypass:  # the same turn with every Persistent hook out of the way
 +        for name in ("decorate_request", "settle_plan"):
 +            bypass.setattr(f"agent.turn_api_request.{name}", lambda *a, **k: None)
-+        bypass.setattr("agent.turn_api_request.take_provenance", lambda agent, messages: (messages, None))
++        bypass.setattr("agent.turn_request_assembly.take_provenance", lambda *a, **k: None)
 +        bypass.setattr("agent.persistent_mode.mark_user_rows", lambda *a, **k: None)
 +        turn("three", history)
 +    assert server.main_requests()[-1] == ordinary and not _added(ordinary)
@@ -722,3 +777,145 @@ index 41c9d13dca436140debb5404b2b35d0b1efe5d65..f8d64e1b13acc5c4a127eb4ab057d460
 +                                                                             _stamp(T0 + timedelta(hours=1))]
 +    else:
 +        assert len(server.main_requests()) == 1 and second["failed"] is True and chat.switch().on is False
++
++
++# ---- 9. fix pass 2 --------------------------------------------------------------------------------
++
++
++def _marked(value):
++    return "_persistent_anchor" in json.dumps(value, default=str)
++
++
++MOA = ("moa:\n  save_traces: true\n  default_preset: review\n  presets:\n    review:\n"
++       "      reference_models:\n        - provider: relay\n          model: gpt-a\n"
++       "      aggregator:\n        provider: relay\n        model: gpt-plain\n")
++
++
++@pytest.mark.parametrize("outcome", ["answered", "terminal-error"])
++def test_a_turn_failing_over_to_an_moa_preset_never_carries_the_mark(server, write_config, monkeypatch, tmp_path,
++                                                                    outcome):
++    """A Persistent turn whose primary is rate limited fails over to an MoA preset: the prepared aggregator
++    request, the saved MoA trace and a terminal-error request dump carry no request-local mark."""
++    from agent import moa_loop
++    from agent.persistent_mode import running
++
++    write_config(_config(_entry(url=server.base_url), model="gpt-7-relay") + MOA)
++    server._script[:] = [(429, _error("Rate limit reached for requests", "rate_limit_error"))]
++    monkeypatch.setattr(moa_loop, "get_transport", lambda *_a, **_k: None)
++
++    class Refused(Exception):
++        status_code = 400
++
++    def call_llm(**kwargs):
++        if kwargs.get("task") == "moa_aggregator" and outcome == "terminal-error":
++            raise Refused("Invalid request: unsupported parameter")
++        usage = SimpleNamespace(prompt_tokens=100, completion_tokens=5, output_tokens_details=None,
++                                prompt_tokens_details=SimpleNamespace(cached_tokens=0, cache_write_tokens=0))
++        message = SimpleNamespace(content="advice", tool_calls=[])
++        return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")], usage=usage,
++                               model="agg-model")
++
++    monkeypatch.setattr(moa_loop, "call_llm", call_llm)
++    prepared = []
++    from agent import turn_request_assembly
++    original = turn_request_assembly._prepare_moa_request
++    monkeypatch.setattr(turn_request_assembly, "_prepare_moa_request",
++                        lambda *a: prepared.append(original(*a)) or prepared[-1])
++    agent = _agent(monkeypatch, base_url=server.base_url, session_id="moa-failover",
++                   fallback_model={"provider": "moa", "model": "review"})
++    turn, _switch = _turn()
++    with running(agent, turn):
++        agent.run_conversation("go")
++
++    assert _responses(server)[0]["reasoning"]["effort"] == "disabled" and agent.provider == "moa"
++    assert prepared and not _marked(prepared)
++    written = [path for path in tmp_path.rglob("*") if path.is_file() and (
++        "moa-traces" in path.parts or path.name.startswith("request_dump_"))]
++    assert written and not any("_persistent_anchor" in path.read_text(errors="replace") for path in written)
++
++
++def test_observers_estimates_and_the_payload_builder_never_see_the_mark(server, monkeypatch):
++    """On the primary and on a fallback request of another transport: the message list handed to the
++    ``pre_api_request`` observers, to the rough estimate and to ``_build_api_kwargs`` carries no mark, while the
++    primary's requests are still Persistent with the anchored layout."""
++    from agent import model_metadata, turn_api_request
++    from agent.persistent_mode import running
++    from tests.fakes.providers.openai_responses import FakeResponsesServer, FunctionCall, Turn
++
++    seen = []
++    hook, estimate = turn_api_request._fire_pre_api_request_hook, model_metadata.estimate_messages_tokens_rough
++    monkeypatch.setattr(turn_api_request, "_fire_pre_api_request_hook",
++                        lambda agent, kwargs, api_messages, *a, **k: seen.append(("hook", api_messages)) or hook(
++                            agent, kwargs, api_messages, *a, **k))
++    monkeypatch.setattr(model_metadata, "estimate_messages_tokens_rough",
++                        lambda messages, *a, **k: seen.append(("estimate", messages)) or estimate(messages, *a, **k))
++    server._script[:] = [Turn([FunctionCall("terminal", {})]),
++                         (429, _error("Rate limit reached for requests", "rate_limit_error"))]
++    with FakeResponsesServer() as fallback:
++        agent = _agent(monkeypatch, base_url=server.base_url, fallback_model={
++            "provider": "custom", "model": "fallback-model", "base_url": fallback.base_url, "api_key": "sk-fb"})
++        _tool_results(monkeypatch, agent)
++        build = agent._build_api_kwargs
++        monkeypatch.setattr(agent, "_build_api_kwargs",
++                            lambda *a, **k: seen.append(("build", (a, k))) or build(*a, **k))
++        turn, _switch = _turn()
++        with running(agent, turn):
++            result = agent.run_conversation("go")
++        on_fallback = [r for r in fallback.requests if r["path"].rstrip("/").endswith("/chat/completions")]
++
++    first = _responses(server)[0]
++    assert result["completed"] is True and on_fallback and agent.api_mode == "chat_completions"
++    assert first["reasoning"]["effort"] == "disabled" and _shape(first)[-1][1] == "go"
++    assert {kind for kind, _messages in seen} == {"hook", "estimate", "build"}
++    assert not [kind for kind, messages in seen if _marked(messages)]
++
++
++def test_switching_on_over_ordinary_history_keeps_the_ordinary_prefix(chat, chats, server, monkeypatch):
++    """Two ordinary turns, then the switch goes on: the first Persistent request repeats the last ordinary
++    request byte for byte, and the mode block and budget come only before the new message."""
++    from tests.fakes.providers.openai_responses import Message, Turn
++
++    server._script[:] = [Turn([Message(f"reply {n}")]) for n in range(3)]
++    agent = _agent(monkeypatch, base_url=server.base_url, session_id="switch-on-late")
++    chats.call('config.set', session_id=chats.a, key='persistent_reasoning', value=False)
++    history = chat.run(agent, "one", T0)["messages"]
++    history = chat.run(agent, "two", T0, history)["messages"]
++    ordinary = server.main_requests()[-1]
++    chats.call('config.set', session_id=chats.a, key='persistent_reasoning', value=True)
++    chat.run(agent, "three", T0 + timedelta(hours=1), history)
++    first = server.main_requests()[-1]
++
++    n = len(ordinary["input"])
++    assert not _added(ordinary)
++    assert json.dumps(first["input"][:n]) == json.dumps(ordinary["input"])
++    assert first["input"][n]["role"] == "assistant"  # the ordinary reply, then this turn's items
++    assert _shape(first) == [("mode", "developer"), (_stamp(T0 + timedelta(hours=1)), "three")]
++
++
++def test_an_anchor_hidden_from_one_request_is_replayed_unchanged_in_the_next(chat, server, monkeypatch):
++    """A request-only selection leaves the first turn out of one request: its budget is skipped there, not
++    dropped, and the next request carries it again exactly as before."""
++    from agent import conversation_loop
++    from tests.fakes.providers.openai_responses import FunctionCall, Message, Turn
++
++    server._script[:] = [Turn([Message("one done")]), Turn([FunctionCall("terminal", {})]), Turn([Message("done")])]
++    agent = _agent(monkeypatch, base_url=server.base_url)
++    _tool_results(monkeypatch, agent)
++    history = chat.run(agent, "one", T0)["messages"]
++    select, hide = conversation_loop._apply_context_engine_selection, [True]
++
++    def without_turn_one(agent, api_messages, messages, incoming, **kwargs):
++        selected = select(agent, api_messages, messages, incoming, **kwargs)
++        if hide and hide.pop():
++            first = next(i for i, m in enumerate(selected) if m.get("role") == "user")
++            return [*selected[:first], *selected[first + 2:]]  # turn one's message and reply, this request only
++        return selected
++
++    monkeypatch.setattr(conversation_loop, "_apply_context_engine_selection", without_turn_one)
++    t2 = T0 + timedelta(hours=1)
++    chat.run(agent, "two", t2, history)
++    one, hidden, back = server.main_requests()
++
++    assert _shape(hidden) == [("mode", "developer"), (_stamp(t2), "two")]
++    assert _shape(back) == [("mode", "developer"), (_stamp(T0), "one"), (_stamp(t2), "two")]
++    assert _added(back)[:2] == _added(one) and _extends(one, back)

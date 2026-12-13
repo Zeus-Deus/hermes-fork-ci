@@ -13,15 +13,18 @@ next one's, across tool rounds, retries and turns.
 
 How: the chat's switch holds an in-memory ledger: the specification, the
 mode block, and one anchor per Persistent turn (the opening message's
-message_uid -> that turn's budget item). The request copy marks each
-user row with its uid; the marks come off before the payload is built,
-so they are never sent or stored. An anchor whose message is not in the
+message_uid -> that turn's budget item). While a request is assembled,
+each user row of its copy carries its uid; the marks come off inside the
+assembly, right after the last step that rewrites or merges rows and
+before MoA preparation, estimates or any observer reads it, so they are
+never sent or stored. An anchor whose message is not in the
 request (undone, compacted away, merged at request time) is skipped. When
 the turn's own opening message is gone, or the specification changed,
 the turn starts a clean segment: the mode block and its budget at the
 head, for the rest of the turn and for later turns. Both guards now
 check the request's recorded layout: each item at its recorded position,
-followed by its recorded neighbour, and no other item of ours. Message
+equal to the item as rendered and followed by an unchanged neighbour
+(compared by digest), and no other item of ours. Message
 text is never scanned, so a message that quotes the markers is fine.
 
 What stays: nothing is stored, ordinary requests are unchanged, and an
@@ -41,5 +44,5 @@ out (about 180 tokens per Persistent turn plus about 1.3K once); the
 provider-reported usage it is anchored on includes them.
 
 Fork-Patch: relay-persistent-append-only
-Fork-Source: local 975b1920636cd3cf45f6edfb455aef3d2caa6cfa
+Fork-Source: local 9d2ace86398e04b07b9260f82304f4389e63b5f8
 Fork-Test: red
