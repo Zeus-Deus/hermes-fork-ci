@@ -257,24 +257,7 @@ def verify_union(tip, expected, reports):
         raise ValueError('completed Python files differ from the candidate manifest')
 
 
-def spool_evidence(text):
-    """Only source locations and measured bytes; no runner paths or transcript payloads."""
-    lines = re.findall(r'tests/gateway/test_shutdown_spool_limits\.py:(\d{1,5})\b', text)
-    peaks = re.findall(r'recovery retained (\d{1,12}) bytes', text)
-    return sorted(set(map(int, lines)))[:8], sorted(set(map(int, peaks)))[:8]
-
-
-def _log_spool(text, *, slice_id, control, failed):
-    try:
-        lines, peaks = spool_evidence(text)
-        print('Shutdown spool:', 'suite' if slice_id else 'isolated',
-              'official' if control else 'candidate',
-              'failed' if failed else 'passed', 'lines', lines, 'peak bytes', peaks, flush=True)
-    except Exception:
-        pass  # Diagnostics must not change the test verdict.
-
-
-def python_files(paths, slice_id=None, *, control=False):
+def python_files(paths, slice_id=None):
     env = os.environ.copy(); env.pop('HERMES_TEST_PATHS', None); env.pop('HERMES_TEST_SLICE', None)
     if slice_id:
         env['HERMES_TEST_SLICE'] = f'{slice_id}/{SLICES}'
@@ -301,9 +284,6 @@ def python_files(paths, slice_id=None, *, control=False):
         body = p.stdout.rpartition(start)[2].split('\n--- ',1)[0].split('\n=== ',1)[0]
         signature[block] = sorted({ADDRESS.sub('0x', line.strip()) for line in body.splitlines() if re.match(r'^(FAILED |ERROR |E +\S)',line)})
     # Report source locations, never daemon logs or user-controlled assertion text.
-    spool = 'tests/gateway/test_shutdown_spool_limits.py'
-    if spool in failed or spool in paths:
-        _log_spool(p.stdout, slice_id=slice_id, control=control, failed=spool in failed)
     if failed and 'tests/gateway/test_journey_compress_restart_fifo.py' in failed:
         print('FIFO traceback source lines:', sorted(set(re.findall(
             r'tests/gateway/test_journey_compress_restart_fifo\.py:(\d+)\b', p.stdout))))
@@ -445,7 +425,7 @@ def lane(kind):
         if failed:
             switch(git, base)
             existing = [p for p in failed if Path(p).is_file()]
-            bare = python_files(existing, control=True)[0] if existing else {}
+            bare = python_files(existing)[0] if existing else {}
             switch(git, tip)
             for path, cause in failed.items():
                 if cause[1] and bare.get(path) == cause:

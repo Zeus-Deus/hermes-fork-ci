@@ -80,7 +80,8 @@ jobs:
       BASE_OBJECT: ${{ needs.prepare.outputs.base_object }}
       LANE: ${{ matrix.lane }}
       HERMES_TEST_WORKERS: '4'
-      HERMES_TEST_FORKSERVER: '1'
+      # Use upstream's default fresh interpreter per file. With the fork server, import
+      # allocations alone can exceed the shutdown spool test's limit on both builds.
       HERMES_TEST_FILE_TIMEOUT: '600'
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a

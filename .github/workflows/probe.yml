@@ -80,40 +80,9 @@ jobs:
         run: |
           site=$("$HERMES_PYTHON" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
           install -m 644 "$RUNNER_TEMP/controller/ci/shadow_temproot.py" "$site/shadow_temproot.py"
-          rc=0; HERMES_TEST_FORKSERVER=1 HERMES_TEST_FILE_RETRIES=0 scripts/run_tests.sh -q -p no:cacheprovider -p shadow_temproot $PY > "$RUNNER_TEMP/py.log" 2>&1 || rc=$?
+          rc=0; HERMES_TEST_FILE_RETRIES=0 scripts/run_tests.sh -q -p no:cacheprovider -p shadow_temproot $PY > "$RUNNER_TEMP/py.log" 2>&1 || rc=$?
           tail -n 400 "$RUNNER_TEMP/py.log"
           echo "::notice title=python on $SIDE::exit $rc"
-      - name: Compare shutdown recovery peaks in fresh processes
-        if: inputs.python == 'tests/gateway/test_shutdown_spool_limits.py'
-        run: |
-          set -eu
-          # Diagnostic only, after the unchanged run. Capture byte counts, never payloads.
-          test "$(git hash-object "$PY")" = 7df6bb3c825338b2ca2a3e4d76b08015083aca3c
-          trap 'git restore --worktree -- "$PY"' EXIT
-          python3 - "$PY" <<'PY'
-          import sys
-          from pathlib import Path
-          path = Path(sys.argv[1])
-          text = path.read_text().replace('    tracemalloc.start()', """    import sys
-              before = set(sys.modules)
-              samples = []
-              tracemalloc.start()""").replace('            assert message.content == content', """            if len(samples) < 2:
-                          samples.append(tracemalloc.get_traced_memory())
-                      assert message.content == content""").replace('        _, peak = tracemalloc.get_traced_memory()', """        current, peak = tracemalloc.get_traced_memory()
-                  counts = tracemalloc.take_snapshot().statistics('lineno')[:8]
-                  mods = set(sys.modules) - before
-                  summary = [(Path(s.traceback[0].filename).name, s.traceback[0].lineno, s.size) for s in counts]
-                  with open('.spool-metrics', 'a') as f:
-                      print('trace:', current, peak, samples, len(mods), 'agent.turn_context' in mods, summary, file=f)""")
-          compile(text, str(path), 'exec')
-          path.write_text(text)
-          PY
-          for mode in 1 1 1 0 1 0 1 0 1 0 1 0 1 0; do
-            rc=0; HERMES_TEST_FORKSERVER=$mode HERMES_TEST_FILE_RETRIES=0 scripts/run_tests.sh -q -p no:cacheprovider -p shadow_temproot "$PY" > "$RUNNER_TEMP/trace.log" 2>&1 || rc=$?
-            echo "Forkserver $mode exit $rc"
-            test -s .spool-metrics || { tail -n 25 "$RUNNER_TEMP/trace.log"; exit 1; }
-            tail -n 1 .spool-metrics
-          done
       - name: Desktop vitest files
         if: inputs.desktop != ''
         run: |
