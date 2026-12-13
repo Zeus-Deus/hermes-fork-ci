@@ -108,9 +108,9 @@ jobs:
           compile(text, str(path), 'exec')
           path.write_text(text)
           PY
-          for i in {1..6}; do
-            rc=0; HERMES_TEST_FORKSERVER=1 HERMES_TEST_FILE_RETRIES=0 scripts/run_tests.sh -q -p no:cacheprovider -p shadow_temproot "$PY" > "$RUNNER_TEMP/trace.log" 2>&1 || rc=$?
-            echo "Trace $i exit $rc"
+          for mode in 1 1 1 0 1 0 1 0 1 0 1 0 1 0; do
+            rc=0; HERMES_TEST_FORKSERVER=$mode HERMES_TEST_FILE_RETRIES=0 scripts/run_tests.sh -q -p no:cacheprovider -p shadow_temproot "$PY" > "$RUNNER_TEMP/trace.log" 2>&1 || rc=$?
+            echo "Forkserver $mode exit $rc"
             test -s .spool-metrics || { tail -n 25 "$RUNNER_TEMP/trace.log"; exit 1; }
             tail -n 1 .spool-metrics
           done
