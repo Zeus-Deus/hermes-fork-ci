@@ -1,0 +1,10 @@
+diff --git a/apps/desktop/src/app/chat/composer/index.tsx b/apps/desktop/src/app/chat/composer/index.tsx
+index 69abce5ca86324fc05cb4c2244a67dc9d7ecff19..ac749d5359d87b4b1075a4f2b8a39404fc470878 100644
+--- a/apps/desktop/src/app/chat/composer/index.tsx
++++ b/apps/desktop/src/app/chat/composer/index.tsx
+@@ -13 +12,0 @@ import {
+-<<<<<<< ours
+@@ -15 +13,0 @@ import { clipboardMediaDrops } from '@/app/chat/hooks/use-composer-actions'
+-=======
+@@ -17 +14,0 @@ import { useSessionView } from '@/app/chat/session-view'
+->>>>>>> theirs

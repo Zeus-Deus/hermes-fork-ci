@@ -1,0 +1,122 @@
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/goal-display-state.ts b/apps/desktop/src/app/chat/composer/status-stack/goal-display-state.ts
+index 0daac0e7cf88bab968d31e8c0a3eed888e29a83f..5ca45d55c6b205fab34efe70329b0bee48509417 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/goal-display-state.ts
++++ b/apps/desktop/src/app/chat/composer/status-stack/goal-display-state.ts
+@@ -8 +8 @@ const NEEDS_USER_PAUSE_PREFIX = 'waiting on you:'
+-<<<<<<< ours
++const INTERRUPTED_PAUSE_PREFIX = 'interrupted: '
+@@ -16,3 +15,0 @@ export function goalBudgetSpent(goal: SessionControlGoal): boolean {
+-=======
+-const INTERRUPTED_PAUSE_PREFIX = 'interrupted: '
+->>>>>>> theirs
+@@ -50 +46,0 @@ export function goalDisplayState(goal: SessionControlGoal): GoalDisplayState {
+-<<<<<<< ours
+@@ -73,4 +68,0 @@ export function goalIsDismissable(goal: SessionControlGoal, idleMs: null | numbe
+-/** The actions a state offers: blocked and waiting-on-you goals are paused ones (resume, clear). */
+-export function goalActionState(state: GoalDisplayState): Exclude<GoalDisplayState, 'blocked' | 'needsYou'> {
+-  return state === 'blocked' || state === 'needsYou' ? 'paused' : state
+-=======
+@@ -80 +71,0 @@ export function goalActionState(state: GoalDisplayState): Exclude<GoalDisplaySta
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
+index 2c1aa2d4d155851526d6cbf33be070d4329ee0cd..4c2e8afab8b96cc8521aea32c1a6df852d088e3a 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
+@@ -87,6 +86,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-<<<<<<< ours
+-
+-  // A goal can cross the stale line while the card sits open; a minute clock is plenty for it.
+-  useViewedInterval(() => setNowMs(Date.now()), 60_000, goal.status !== 'done')
+-=======
+->>>>>>> theirs
+@@ -96 +90,2 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-  useViewedInterval(() => setNowMs(Date.now()), 1_000, goal.created_at != null && goal.status !== 'done')
++  // Keep the idle check even for snapshots without an elapsed-time clock.
++  useViewedInterval(() => setNowMs(Date.now()), goal.created_at == null ? 60_000 : 1_000, goal.status !== 'done')
+@@ -195,6 +190,2 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-  const headerLabel = [stateLabel, turnsLabel, elapsedLabel].filter(Boolean).join(' · ')
+-
+-  const headerLabel =
+-    dismissable && visibleState !== 'done' && idleMs !== null
+-      ? `${turnsLabel} · ${goalIdleLabel(idleMs, ctrl)}`
+-      : turnsLabel
++  const idleLabel = dismissable && visibleState !== 'done' && idleMs !== null ? goalIdleLabel(idleMs, ctrl) : ''
++  const headerLabel = [stateLabel, turnsLabel, idleLabel, elapsedLabel].filter(Boolean).join(' · ')
+@@ -321 +311,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-<<<<<<< ours
+@@ -344,2 +334 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-=======
+-                <>
++                  )}
+@@ -357 +345,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+->>>>>>> theirs
+@@ -392 +379,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-<<<<<<< ours
+@@ -394,3 +380,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-=======
+-                </>
+->>>>>>> theirs
+diff --git a/hermes_cli/goal_command.py b/hermes_cli/goal_command.py
+index 5226ada9bbc9123c6b38b2ecd64eec66ed4cb78c..c85a0dcf27e046b0716f0125f43e0a633c775259 100644
+--- a/hermes_cli/goal_command.py
++++ b/hermes_cli/goal_command.py
+@@ -62 +62 @@ def _resume(mgr, arg, render):
+-    budget = render("gateway.goal.round_budget", "{turns} more turns before it pauses again.", turns=state.max_turns)
++    budget = render("gateway.goal.round_budget", "{turns} more turns before it pauses again.", turns=state.max_turns - state.turns_used)
+diff --git a/hermes_cli/goals/manager.py b/hermes_cli/goals/manager.py
+index d1a590c5a781c36945536e67da5b449aa36ddc94..fb63739111ef5e28c15f9745a1740520165cd441 100644
+--- a/hermes_cli/goals/manager.py
++++ b/hermes_cli/goals/manager.py
+@@ -1381,8 +1380,0 @@ class GoalManager:
+-<<<<<<< ours
+-    def resume(self, *, reset_budget: bool = True, max_turns: Optional[int] = None) -> Optional[GoalState]:
+-        """Reactivate the goal. A reset starts a fresh round of ``max_turns`` (the goal's own budget by default)."""
+-        if not self._state:
+-            return None
+-        if max_turns:
+-            self._state.max_turns = int(max_turns)
+-=======
+@@ -1406 +1398,2 @@ class GoalManager:
+-    def resume(self, *, reset_budget: bool = True) -> Optional[GoalState]:
++    def resume(self, *, reset_budget: bool = True, max_turns: Optional[int] = None) -> Optional[GoalState]:
++        """Reactivate the goal. A reset starts a fresh round of ``max_turns`` (the goal's own budget by default)."""
+@@ -1409,3 +1402,4 @@ class GoalManager:
+-        # An interruption is not a pause anyone chose and no turn completed since: the goal picks up
+-        # with the turns it had already spent. An exhausted budget still resets, or it could not run.
+-        if self.is_interrupted() and self._state.turns_used < self._state.max_turns:
++        if max_turns:
++            self._state.max_turns = int(max_turns)
++        elif self.is_interrupted() and self._state.turns_used < self._state.max_turns:
++            # Keep any remaining turns. If exhausted, honor the caller's reset_budget.
+@@ -1413 +1406,0 @@ class GoalManager:
+->>>>>>> theirs
+diff --git a/tests/hermes_cli/test_goal_interrupted_pause.py b/tests/hermes_cli/test_goal_interrupted_pause.py
+index 707c27f6d4c54051a57e61c4a0340b0280d18c83..bdff0d87626768f3be579457a191d06f040e837e 100644
+--- a/tests/hermes_cli/test_goal_interrupted_pause.py
++++ b/tests/hermes_cli/test_goal_interrupted_pause.py
+@@ -93,0 +94 @@ def test_resume_after_an_interruption_keeps_the_turns_already_spent(hermes_home)
++    assert f"{mgr.state.max_turns - 7} more turns" in result.output
+@@ -97,0 +99,12 @@ def test_resume_after_an_interruption_keeps_the_turns_already_spent(hermes_home)
++def test_explicit_continue_after_interruption_starts_the_requested_round(hermes_home):
++    from hermes_cli.goal_command import dispatch_goal_command
++
++    mgr = _manager("interrupt-new-round")
++    mgr.state.turns_used = 7
++    previous_round = mgr.state.round
++    mgr.mark_interrupted()
++    result = dispatch_goal_command(mgr, "continue 12", authorize_gate=lambda: None)
++    assert not result.error and result.prompt
++    assert (mgr.state.max_turns, mgr.state.turns_used, mgr.state.round) == (12, 0, previous_round + 1)
++
++
+@@ -138,0 +152,10 @@ def test_user_message_picks_an_interrupted_goal_back_up(hermes_home):
++def test_user_message_preserves_an_exhausted_interrupted_round(hermes_home):
++    mgr = _manager("interrupt-user-input-exhausted")
++    mgr.state.turns_used = mgr.state.max_turns
++    before = (mgr.state.turns_used, mgr.state.round)
++    mgr.mark_interrupted()
++
++    assert mgr.resume_for_user_input() is True
++    assert (mgr.state.turns_used, mgr.state.round) == before
++
++

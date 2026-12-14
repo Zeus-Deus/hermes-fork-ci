@@ -1,0 +1,12 @@
+diff --git a/apps/desktop/src/store/gateway-primary-route.ts b/apps/desktop/src/store/gateway-primary-route.ts
+index 4485fc3c51122d050eaa4ef3afcbd6bdb4881341..43255e4ac3f2ae3c56fa25727de0926969d3baa7 100644
+--- a/apps/desktop/src/store/gateway-primary-route.ts
++++ b/apps/desktop/src/store/gateway-primary-route.ts
+@@ -49 +48,0 @@ export const $primaryGatewayRoute = routeAtom()
+-<<<<<<< ours
+@@ -67 +66,2 @@ export function notePrimaryGatewaySwap(gatewayChanged: boolean, profileChanged:
+-=======
++}
++
+@@ -99 +98,0 @@ export function namedPickConnectionId(activeConnectionId: null | string): null |
+->>>>>>> theirs

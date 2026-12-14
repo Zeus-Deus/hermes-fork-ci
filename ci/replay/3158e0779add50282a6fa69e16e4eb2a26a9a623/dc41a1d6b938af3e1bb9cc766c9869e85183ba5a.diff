@@ -1,0 +1,24 @@
+diff --git a/hermes_cli/plugins_cmd_catalog.py b/hermes_cli/plugins_cmd_catalog.py
+index ecf780c1f442fd2c3a04e7c3e946f46b3ca48141..d5a7e1a548d89969007db5e91ff81a9075a5bbcb 100644
+--- a/hermes_cli/plugins_cmd_catalog.py
++++ b/hermes_cli/plugins_cmd_catalog.py
+@@ -684 +683,0 @@ def repin_catalog_plugin(
+-<<<<<<< ours
+@@ -695,3 +694 @@ def repin_catalog_plugin(
+-=======
+-    PM publishes the staged clone and user files atomically. Widening requires ``consent_cb``;
+-    only an exact pin and delta reviewed by Desktop can also authorize dependency preparation.
++    Only an exact pin and delta reviewed by Desktop can also authorize dependency preparation.
+@@ -699 +695,0 @@ def repin_catalog_plugin(
+->>>>>>> theirs
+@@ -736,3 +731,0 @@ def repin_catalog_plugin(
+-<<<<<<< ours
+-    def _consent_gate(manifest: dict, tree: Path) -> None:
+-=======
+@@ -740 +732,0 @@ def repin_catalog_plugin(
+->>>>>>> theirs
+@@ -749,2 +740,0 @@ def repin_catalog_plugin(
+-<<<<<<< ours
+-=======
+@@ -752 +741,0 @@ def repin_catalog_plugin(
+->>>>>>> theirs
