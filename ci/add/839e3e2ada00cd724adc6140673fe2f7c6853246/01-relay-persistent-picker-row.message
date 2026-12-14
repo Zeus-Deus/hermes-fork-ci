@@ -8,24 +8,29 @@ been picked and the picker reopened.
 
 The backend now publishes which models offer it: each provider row of
 the model list gains `persistent_models`, the models whose endpoint
-catalog lists the `persistent` level with both texts for that exact
-id. It is read the way the 900K label is, from the catalog the route's
-speed tiers already come from, so the list makes no new catalog
-request. Never on a route that sets `persistent_reasoning: false`, never
-on the subscription provider's row, absent when no model offers it.
-The field sits on the provider row, which producers may extend, so
-the closed per-model capability shape and its generated contract
-stay as they are; clients that do not know it ignore it.
+catalog lists the `persistent` level with both texts for that exact id,
+limited to ids the row still lists after its final filtering. It is read
+the way the 900K label is, from the catalog the route's speed tiers
+already come from, so the list makes no new catalog request. Never on a
+route that sets `persistent_reasoning: false`, never on the subscription
+provider's row, absent when no model offers it. The field sits on the
+provider row, which producers may extend, so the closed per-model
+capability shape and its generated contract stay as they are; clients
+that do not know it ignore it.
 
 On a row that offers it but is not the chat's model, the Options
 panel shows the switch off. Turning it on picks that model for the
-chat with the ordinary pick, and only once the owner has accepted the
-pick turns Persistent on (a pick turns it off by design). A refused
-pick, or an owner that does not offer it there, ends with the switch
-off and nothing pending; a busy chat, whose pick would only wait for
-its next turn, sends nothing. Nothing is stored: the switch stays a
-property of the running chat. The current model's row and the effort
-pill still show exactly what the owner reports.
+chat with the ordinary pick, and turns Persistent on only once that
+pick's final word is "applied" and it is still the surface's newest
+pick (a pick turns the mode off by design): a guarded pick waits for
+its confirmation dialog, a pick queued for the next turn or a busy
+chat ends off with the notice, and a declined or overtaken pick ends
+off quietly. Nothing is stored: the switch stays a property of the
+running chat. The current model's row and the effort pill still show
+exactly what the owner reports, and every Persistent read and write
+now goes to the chat's own owner (its connection and backend
+profile), the way a typed /reasoning persistent does, instead of the
+window's gateway.
 
 A new chat before its first message has no session, so no owner to
 ask. There, every row that offers Persistent shows the switch off, and
@@ -35,9 +40,11 @@ command on the draft uses (the same session.create a first message
 makes, carrying the draft's model, window, Fast and effort), picks the
 row's model on it when it is not the draft's own, and turns Persistent
 on last. From then on it is an ordinary chat, and its first message
-runs as a Persistent turn. A session that cannot be created ends off
-like a refused pick, with the same notice.
+runs as a Persistent turn: a message sent while that is still in
+flight waits for it, for at most 15 seconds, after which the mode is
+turned off, the notice says so and the message goes as an ordinary
+one. A session that cannot be created ends off with the same notice.
 
 Fork-Patch: relay-persistent-picker-row
-Fork-Source: local db1f1ccc649dab325a1728443558ab736635ccda
+Fork-Source: local b1741321693f8fefbf2167fb1b3d247d5b3186f9
 Fork-Test: red

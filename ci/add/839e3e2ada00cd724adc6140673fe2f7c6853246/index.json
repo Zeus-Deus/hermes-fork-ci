@@ -2,7 +2,7 @@
   "build": "v0.0.9",
   "base": "0d1146454c1f98757ec420f14ab480c29dc8367e",
   "seed": "dc52d242b31bfc0b3ef38adce79e5d570179e9db",
-  "tip": "0869c979384fb0ef3b02cb21bccda7e5b23a29b4",
+  "tip": "baf18ebaea88c94959ee246776b32019c5c3825e",
   "commits": [
     {
       "name": "01-relay-persistent-picker-row",
