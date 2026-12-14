@@ -496,9 +496,11 @@ def shapediff(args) -> int:
     say = lines.append
 
     official_entries = {state_entry(p) for p in official["files"]}
+    per_home: dict = {}  # an excepted profile copy -> official's default-home file it is compared with
     for path in sorted(set(fork["files"]) - set(official["files"])):
         entry = state_entry(path)
         if entry not in official_entries and official_writes_per_home(path, fork, official):
+            per_home[path] = ".hermes/" + path[len(PROFILE_HOME):]
             say(f"NOTE: {path}: official wrote the same file in its default home, not yet in a profile")
         elif entry not in official_entries:
             say(f"FAIL: top-level state entry only the fork writes: {entry} (file {path})")
@@ -555,6 +557,11 @@ def shapediff(args) -> int:
             say(f"NOTE: only official writes {name}:{path}")
     for where in sorted(set(fork["enums"]) | set(official["enums"])):
         x, y = set(fork["enums"].get(where, [])), set(official["enums"].get(where, []))
+        for path, twin in per_home.items():
+            if where.startswith(path + ":"):
+                # Official has no profile copy to compare with in this run: its default-home copy of the
+                # same file is the reference, as for the keys. A value that one lacks is still a REVIEW.
+                y = set(official["enums"].get(twin + where[len(path):], []))
         for value in sorted(x - y):
             say(f"REVIEW: fork stores {where} = {value!r}, a value official never stored in this run")
         for value in sorted(y - x):

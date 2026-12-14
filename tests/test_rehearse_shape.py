@@ -109,7 +109,7 @@ class ShapeDiffTest(unittest.TestCase):
 class CapturedHomesTest(unittest.TestCase):
     """The same rule through the real capture: two homes on disk, shape() on each, then shapediff()."""
 
-    def run_drill(self, profile_results, second_profile_results=None):
+    def run_drill(self, profile_results, second_profile_results=None, default_results='[]\n'):
         with TemporaryDirectory() as tmp:
             reports = []
             for side in ('fork', 'official'):
@@ -117,7 +117,7 @@ class CapturedHomesTest(unittest.TestCase):
                 checks = home / '.hermes' / 'plugin-update-checks'
                 checks.mkdir(parents=True)
                 (checks / 'last-run').write_text('')
-                (checks / 'results.json').write_text('[]\n')
+                (checks / 'results.json').write_text(default_results)
                 for name, results in (('work', profile_results), ('notes', second_profile_results)):
                     profile = home / '.hermes' / 'profiles' / name
                     profile.mkdir(parents=True)
@@ -151,6 +151,20 @@ class CapturedHomesTest(unittest.TestCase):
 
     def test_two_profiles_that_both_got_their_check_pass(self):
         self.assertEqual(self.run_drill('[]\n', '[]\n')[0], 0)
+
+    def test_a_profile_listing_the_plugins_the_default_home_lists_passes_without_review(self):
+        # What the failed drills held: results rows for the installed plugins, in a cloned profile.
+        rows = '[{"name": "google", "class": "catalog"}, {"name": "weixin", "class": "catalog"}]\n'
+        code, lines = self.run_drill(rows, default_results=rows)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(marked(lines, 'FAIL', 'REVIEW'), [])
+
+    def test_a_profile_value_the_default_home_copy_lacks_still_needs_review(self):
+        code, lines = self.run_drill('[{"name": "other", "class": "catalog"}]\n',
+                                     default_results='[{"name": "google", "class": "catalog"}]\n')
+        self.assertEqual(code, 3, lines)
+        self.assertEqual(len(marked(lines, 'REVIEW')), 1, lines)
+        self.assertIn("= 'other'", marked(lines, 'REVIEW')[0])
 
     def test_a_results_file_with_a_key_official_did_not_write_fails(self):
         code, lines = self.run_drill('[{"name": "x", "made_up": 1}]\n')
