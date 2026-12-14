@@ -1,0 +1,43 @@
+feat(desktop): offer Persistent on any model row that supports it
+
+The Options panel of a model row showed Thinking, Fast and the larger
+context for every model, from the catalog, but the Persistent switch
+only on the chat's current model, because only the chat's owner was
+asked. A model that offers Persistent showed no switch until it had
+been picked and the picker reopened.
+
+The backend now publishes which models offer it: each provider row of
+the model list gains `persistent_models`, the models whose endpoint
+catalog lists the `persistent` level with both texts for that exact
+id. It is read the way the 900K label is, from the catalog the route's
+speed tiers already come from, so the list makes no new catalog
+request. Never on a route that sets `persistent_reasoning: false`, never
+on the subscription provider's row, absent when no model offers it.
+The field sits on the provider row, which producers may extend, so
+the closed per-model capability shape and its generated contract
+stay as they are; clients that do not know it ignore it.
+
+On a row that offers it but is not the chat's model, the Options
+panel shows the switch off. Turning it on picks that model for the
+chat with the ordinary pick, and only once the owner has accepted the
+pick turns Persistent on (a pick turns it off by design). A refused
+pick, or an owner that does not offer it there, ends with the switch
+off and nothing pending; a busy chat, whose pick would only wait for
+its next turn, sends nothing. Nothing is stored: the switch stays a
+property of the running chat. The current model's row and the effort
+pill still show exactly what the owner reports.
+
+A new chat before its first message has no session, so no owner to
+ask. There, every row that offers Persistent shows the switch off, and
+so does the effort pill's menu when the draft's model offers it.
+Turning it on creates the chat's session through the door a slash
+command on the draft uses (the same session.create a first message
+makes, carrying the draft's model, window, Fast and effort), picks the
+row's model on it when it is not the draft's own, and turns Persistent
+on last. From then on it is an ordinary chat, and its first message
+runs as a Persistent turn. A session that cannot be created ends off
+like a refused pick, with the same notice.
+
+Fork-Patch: relay-persistent-picker-row
+Fork-Source: local db1f1ccc649dab325a1728443558ab736635ccda
+Fork-Test: red

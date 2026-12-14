@@ -1,0 +1,14 @@
+{
+  "build": "v0.0.9",
+  "base": "0d1146454c1f98757ec420f14ab480c29dc8367e",
+  "seed": "dc52d242b31bfc0b3ef38adce79e5d570179e9db",
+  "tip": "0869c979384fb0ef3b02cb21bccda7e5b23a29b4",
+  "commits": [
+    {
+      "name": "01-relay-persistent-picker-row",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-14T01:57:54+01:00"
+    }
+  ]
+}

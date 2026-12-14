@@ -1,0 +1,1074 @@
+diff --git a/apps/desktop/src/app/chat/composer/reasoning-pill.test.tsx b/apps/desktop/src/app/chat/composer/reasoning-pill.test.tsx
+index 9bf1365f0447cdf6c0ac16904ff5bb4e79e7c854..1349a75e72bdc2829df4d479cca05a718d4627b9 100644
+--- a/apps/desktop/src/app/chat/composer/reasoning-pill.test.tsx
++++ b/apps/desktop/src/app/chat/composer/reasoning-pill.test.tsx
+@@ -410,4 +410,83 @@ describe('ReasoningPill', () => {
+     await waitFor(() => expect(screen.getByTestId('reasoning-pill').textContent).toBe('High'))
+     expect(screen.queryByRole('switch', { name: 'Persistent' })).toBeNull()
+   })
++
++  it("offers Persistent in a fresh draft's pill menu where its model has it, and makes the chat with it on", async () => {
++    const runtime = atom<null | string>(null)
++    const calls: string[] = []
++    const requestSpy = vi.fn(async (method: string, params?: Record<string, unknown>) => {
++      if (method === 'model.options') {
++        return {
++          providers: [
++            {
++              capabilities: { 'gpt-a': { reasoning: true }, 'gpt-b': { reasoning: true } },
++              models: ['gpt-a', 'gpt-b'],
++              name: 'Relay',
++              persistent_models: ['gpt-a'],
++              slug: 'relay'
++            }
++          ]
++        }
++      }
++
++      if (params?.key === 'persistent_reasoning') {
++        if (method === 'config.set') {
++          calls.push(`persistent=${String(params.value)} ${String(params.session_id)}`)
++        }
++
++        return { key: 'persistent_reasoning', value: method === 'config.set' ? params.value : true }
++      }
++
++      return {}
++    })
++    const requestGateway = <T,>(method: string, params?: Record<string, unknown>) =>
++      requestSpy(method, params) as Promise<T>
++
++    const onEnsureSession = vi.fn(async () => {
++      calls.push('session')
++      runtime.set('rt-new') // the composer is the created chat from here on
++
++      return 'rt-new'
++    })
++
++    const draftView: SessionView = {
++      ...tileView('high'),
++      $provider: atom('relay'),
++      $runtimeId: runtime,
++      $storedId: atom(null)
++    }
++
++    const mount = (model: string) =>
++      render(
++        <QueryClientProvider client={queryClient}>
++          <I18nProvider configClient={null} initialLocale="en">
++            <SessionViewProvider value={{ ...draftView, $model: atom(model) }}>
++              <ReasoningPill disabled={false} model={modelState({ model, provider: 'relay' })} />
++              <DropdownMenu modal={false} open>
++                <DropdownMenuContent>
++                  <ReasoningMenuPanel
++                    onEnsureSession={onEnsureSession}
++                    onSelectModel={vi.fn()}
++                    requestGateway={requestGateway}
++                  />
++                </DropdownMenuContent>
++              </DropdownMenu>
++            </SessionViewProvider>
++          </I18nProvider>
++        </QueryClientProvider>
++      )
++
++    const offered = mount('gpt-b')
++    await screen.findByRole('menuitemradio', { name: 'High' })
++    expect(screen.queryByRole('switch', { name: 'Persistent' })).toBeNull() // gpt-b does not offer it
++    offered.unmount()
++
++    mount('gpt-a')
++    const toggle = await screen.findByRole('switch', { name: 'Persistent' })
++
++    expect(toggle.getAttribute('aria-checked')).toBe('false')
++    fireEvent.click(toggle)
++    await waitFor(() => expect(calls).toEqual(['session', 'persistent=true rt-new']))
++    await waitFor(() => expect(screen.getByTestId('reasoning-pill').textContent).toBe('Persistent'))
++  })
+ })
+diff --git a/apps/desktop/src/app/contrib/surfaces.tsx b/apps/desktop/src/app/contrib/surfaces.tsx
+index b862f57317742e9cabcbb12985c5c8efb77abf74..e35cf2f6e39337d6faefeaf184ffed33f0de26be 100644
+--- a/apps/desktop/src/app/contrib/surfaces.tsx
++++ b/apps/desktop/src/app/contrib/surfaces.tsx
+@@ -236,6 +236,7 @@ export const ChatRoutesSurface = memo(function ChatRoutesSurface({ actions }: {
+       gatewayState === 'open' ? (
+         <ModelMenuPanel
+           gateway={gateway || undefined}
++          onEnsureSession={actions.ensureChatSession}
+           onFollowDefaultModel={actions.followDefaultModel}
+           onSelectModel={actions.selectModel}
+           ownerConnectionId={activeConnectionId || undefined}
+@@ -251,6 +252,7 @@ export const ChatRoutesSurface = memo(function ChatRoutesSurface({ actions }: {
+       gatewayState === 'open' ? (
+         <ReasoningMenuPanel
+           gateway={gateway || undefined}
++          onEnsureSession={actions.ensureChatSession}
+           onSelectModel={actions.selectModel}
+           ownerConnectionId={activeConnectionId || undefined}
+           profile={activeGatewayProfile}
+diff --git a/apps/desktop/src/app/contrib/types.ts b/apps/desktop/src/app/contrib/types.ts
+index 8a544ccb9290429ca9488b4b4f1486583bdf1403..02387fce99b37ab80e9a332c107cf9d75d1c2e35 100644
+--- a/apps/desktop/src/app/contrib/types.ts
++++ b/apps/desktop/src/app/contrib/types.ts
+@@ -64,6 +64,8 @@ export type ChatActions = Pick<
+ export interface WiringActions extends SidebarActions, ChatActions {
+   /** Re-home a chat's workspace: the primary's, or `sessionId` (a focused tile's runtime id). */
+   changeSessionCwd: (cwd: string, sessionId?: string) => Promise<void>
++  /** The chat's session, created for a fresh draft as a slash command creates it (the picker's Persistent switch). */
++  ensureChatSession?: () => Promise<null | string>
+   followDefaultModel: () => void
+   /** Imperative access to the live gateway for controller-owned callbacks.
+    *  Rendered surfaces subscribe to the active `$gateway` atom directly. */
+diff --git a/apps/desktop/src/app/contrib/wiring.tsx b/apps/desktop/src/app/contrib/wiring.tsx
+index 9eb2ff644845516134a865ffdc3290f5cdf79cbf..bea0cf488423bec41db49983e02630661546ca83 100644
+--- a/apps/desktop/src/app/contrib/wiring.tsx
++++ b/apps/desktop/src/app/contrib/wiring.tsx
+@@ -484,7 +484,6 @@ export function ContribWiring({ children }: { children: ReactNode }) {
+   const routeTokenRef = useRef(routeToken)
+   routeTokenRef.current = routeToken
+   const getRouteToken = useCallback(() => routeTokenRef.current, [])
+-
+   const getRoutedStoredSessionId = useCallback(() => routedSessionIdRef.current, [])
+ 
+   const clearRoutedSessionIntent = useCallback(() => {
+@@ -785,7 +784,6 @@ export function ContribWiring({ children }: { children: ReactNode }) {
+ 
+   useFirstRunOnboarding(requestGateway, adoptSessionRoute, gatewayState === 'open')
+   useWakeWordAutoArm(gatewayState)
+-
+   useNewProjectSessionRequest(openNewSessionTile)
+ 
+   const composer = useComposerActions({ activeSessionId, currentCwd, requestGateway })
+@@ -808,6 +806,7 @@ export function ContribWiring({ children }: { children: ReactNode }) {
+   const {
+     cancelRun,
+     editMessage,
++    ensureChatSession,
+     executeSlashCommand,
+     handleThreadMessagesChange,
+     reloadFromMessage,
+@@ -1187,6 +1186,7 @@ export function ContribWiring({ children }: { children: ReactNode }) {
+         .then(() => undefined)
+         .catch(() => undefined),
+     followDefaultModel,
++    ensureChatSession,
+     changeSessionCwd,
+     getGateway: () => gatewayRef.current,
+     openAgents,
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/draft-persistent-session.test.tsx b/apps/desktop/src/app/session/hooks/use-prompt-actions/draft-persistent-session.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed18eed3c7b1b7a5e1da8f714ccbf4ae7a259157
+--- /dev/null
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/draft-persistent-session.test.tsx
+@@ -0,0 +1,91 @@
++import { cleanup } from '@testing-library/react'
++import { afterEach, describe, expect, it, vi } from 'vitest'
++
++import { desktopSessionCreateParams } from '@/app/session/hooks/use-session-actions/session-create-request'
++import {
++  $activeSessionId,
++  markComposerSelectionManual,
++  setConnection,
++  setCurrentFastMode,
++  setCurrentModel,
++  setCurrentModelSource,
++  setCurrentProvider,
++  setCurrentReasoningEffort
++} from '@/store/session'
++
++import { actRender, Harness, type HarnessHandle } from './prompt-actions-harness'
++
++// The picker's Persistent switch on a fresh draft makes the chat's session through the door a slash command on
++// that draft uses (`ensureCommandSession`), i.e. the same `createBackendSessionForSend` a first message calls.
++
++vi.mock('@/hermes', () => ({
++  getLatestSessionMessages: vi.fn(async () => ({ messages: [], session_id: 'session' })),
++  getProfiles: vi.fn(async () => ({ profiles: [] })),
++  getSession: vi.fn(),
++  PROMPT_SUBMIT_REQUEST_TIMEOUT_MS: 1_800_000,
++  setApiRequestProfile: vi.fn(),
++  transcribeAudio: vi.fn()
++}))
++vi.mock('@/store/profile', async original => ({
++  ...(await original<Record<string, unknown>>()),
++  ensureGatewayAgent: vi.fn(async () => undefined),
++  ensureGatewayProfile: vi.fn(async () => undefined)
++}))
++
++afterEach(() => {
++  cleanup()
++  $activeSessionId.set(null)
++  setCurrentModelSource('')
++  setCurrentFastMode(false)
++  setCurrentReasoningEffort('')
++  setConnection(null)
++})
++
++async function mount(activeSessionId: null | string, create: (preview?: null | string) => Promise<null | string>) {
++  let handle: HarnessHandle | null = null
++  await actRender(
++    <Harness
++      activeSessionId={activeSessionId}
++      createBackendSessionForSend={create}
++      onReady={h => (handle = h)}
++      refreshSessions={async () => undefined}
++      requestGateway={vi.fn(async () => ({})) as never}
++      storedSessionId={activeSessionId ? 'stored-live' : null} // a fresh draft has no stored chat yet
++    />
++  )
++
++  return handle!
++}
++
++describe("a draft's Persistent switch makes the chat's session", () => {
++  it('through the slash door: one create on a fresh draft, none on a chat that has its session', async () => {
++    const create = vi.fn(async () => 'rt-new')
++
++    expect(await (await mount(null, create)).ensureChatSession()).toBe('rt-new')
++    expect(create).toHaveBeenCalledTimes(1)
++    cleanup()
++
++    expect(await (await mount('rt-live', create)).ensureChatSession()).toBe('rt-live')
++    expect(create).toHaveBeenCalledTimes(1)
++  })
++
++  it('reports a session that could not be made', async () => {
++    expect(await (await mount(null, vi.fn(async () => null))).ensureChatSession()).toBeNull()
++  })
++
++  it("with the draft's picked model, its larger window and its Fast and effort, as a first message would", async () => {
++    setConnection({ baseUrl: '', mode: 'local' } as never)
++    setCurrentModel('gpt-a-900k') // the 872K toggle on a draft picks the window's own id
++    setCurrentProvider('relay')
++    markComposerSelectionManual()
++    setCurrentFastMode(true)
++    setCurrentReasoningEffort('high')
++
++    await expect(desktopSessionCreateParams('')).resolves.toMatchObject({
++      fast: true,
++      model: 'gpt-a-900k',
++      provider: 'relay',
++      reasoning_effort: 'high'
++    })
++  })
++})
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/index.ts b/apps/desktop/src/app/session/hooks/use-prompt-actions/index.ts
+index 53b5bed77a954fb6b9a0407b54617582b98741a6..8de12f45533edbc87194e3452cb77abecf69cda4 100644
+--- a/apps/desktop/src/app/session/hooks/use-prompt-actions/index.ts
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/index.ts
+@@ -79,7 +79,7 @@ import {
+   sealAcceptedCorrection,
+   type SurvivorUserRowIds
+ } from './rewind'
+-import { useSlashCommand } from './slash'
++import { ensureCommandSession, useSlashCommand } from './slash'
+ import { captureSteeringSession } from './steering-session'
+ import {
+   beginStop,
+@@ -765,6 +765,28 @@ export function usePromptActions({
+     updateSessionState
+   })
+ 
++  // The session a slash command on this chat would run against, created for a fresh draft exactly as that
++  // command creates it: the picker's Persistent switch on a draft (store/persistent-mode).
++  const ensureChatSession = useCallback(() => {
++    const runtimeId = activeSessionIdRef.current
++    const routedId = getRoutedStoredSessionId()
++    const selectedId = selectedStoredSessionIdRef.current
++    const destination = captureSubmissionDestination(routedId ?? selectedId ?? runtimeId, requestGateway)
++
++    return ensureCommandSession(
++      { createBackendSessionForSend, getRuntimeIdForStoredSession },
++      destination.requestGateway,
++      { routedId, runtimeId, selectedId }
++    )
++  }, [
++    activeSessionIdRef,
++    createBackendSessionForSend,
++    getRoutedStoredSessionId,
++    getRuntimeIdForStoredSession,
++    requestGateway,
++    selectedStoredSessionIdRef
++  ])
++
+   const submitText = useCallback(
+     async (rawText: string, options?: SubmitTextOptions) => {
+       const visibleText = sanitizeComposerInput(rawText).trim()
+@@ -1695,6 +1717,7 @@ export function usePromptActions({
+   return {
+     cancelRun,
+     editMessage,
++    ensureChatSession,
+     // Session tiles route their slash input here; every command, /branch and
+     // /handoff included, targets THEIR session via options.sessionId.
+     executeSlashCommand,
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/prompt-actions-harness.tsx b/apps/desktop/src/app/session/hooks/use-prompt-actions/prompt-actions-harness.tsx
+index 7acf1eb0264173a2603779e10c7febda1f0ad504..6820cbcf9163afc99031818e3e78997fdfbbfcdd 100644
+--- a/apps/desktop/src/app/session/hooks/use-prompt-actions/prompt-actions-harness.tsx
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/prompt-actions-harness.tsx
+@@ -26,6 +26,7 @@ export interface HarnessHandle {
+   activeSessionIdRef: MutableRefObject<string | null>
+   cancelRun: () => Promise<void>
+   editMessage: (edited: Parameters<ReturnType<typeof usePromptActions>['editMessage']>[0]) => Promise<void>
++  ensureChatSession: () => Promise<null | string>
+   reloadFromMessage: (parentId: null | string) => Promise<void>
+   restoreToMessage: (messageId: string, target?: { text?: string; userOrdinal?: number | null }) => Promise<void>
+   redirectPrompt: (text: string) => Promise<boolean>
+@@ -158,6 +159,7 @@ export function Harness({
+         act(async () => actions.cancelRun(...args)) as Promise<void>,
+       editMessage: (...args: Parameters<typeof actions.editMessage>) =>
+         act(async () => actions.editMessage(...args)) as Promise<void>,
++      ensureChatSession: actions.ensureChatSession,
+       reloadFromMessage: (...args: Parameters<typeof actions.reloadFromMessage>) =>
+         act(async () => actions.reloadFromMessage(...args)) as Promise<void>,
+       restoreToMessage: (...args: Parameters<typeof actions.restoreToMessage>) =>
+@@ -174,6 +176,7 @@ export function Harness({
+   }, [
+     actions.cancelRun,
+     actions.editMessage,
++    actions.ensureChatSession,
+     actions.reloadFromMessage,
+     actions.restoreToMessage,
+     actions.redirectPrompt,
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
+index 54ba2eeafea523f8dd854db6c048ca00c799bdd9..2a98aef51d5b9605444245001186c448d856a650 100644
+--- a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
+@@ -193,6 +193,26 @@ interface SlashCommandDeps {
+   ) => ClientSessionState
+ }
+ 
++/** The runtime session a command targets, created for a fresh draft, through the ladder submit.ts uses (see
++ *  `ensureSessionId` below). The picker's Persistent switch on a draft takes this same door. */
++export function ensureCommandSession(
++  deps: Pick<SlashCommandDeps, 'createBackendSessionForSend' | 'getRuntimeIdForStoredSession'>,
++  requestGateway: GatewayRequest,
++  start: { routedId: null | string; runtimeId: null | string; selectedId: null | string },
++  sessionHint?: string,
++  preview?: null | string
++): Promise<null | string> {
++  return resolveTargetSessionId({
++    activeRuntimeId: start.runtimeId,
++    createSession: () => deps.createBackendSessionForSend(preview),
++    explicitRuntimeId: sessionHint,
++    getRuntimeIdForStoredSession: deps.getRuntimeIdForStoredSession,
++    requestGateway,
++    routedStoredSessionId: start.routedId,
++    selectedStoredSessionId: start.selectedId
++  })
++}
++
+ /** Local rows kept only for backends that predate a retirement (`/hatch` is now `/pet hatch`). */
+ const OLDER_BACKEND_ACTIONS: ReadonlySet<string> = new Set(['hatch'])
+ 
+@@ -317,15 +337,13 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+       // timeout) it minted a NEW session, so `/goal status` reported "No active
+       // goal" for a goal that was live on the real chat.
+       const ensureSessionId = async (sessionHint?: string, preview?: null | string) =>
+-        resolveTargetSessionId({
+-          activeRuntimeId: initialRuntimeId,
+-          createSession: () => createBackendSessionForSend(preview),
+-          explicitRuntimeId: sessionHint,
+-          getRuntimeIdForStoredSession,
++        ensureCommandSession(
++          { createBackendSessionForSend, getRuntimeIdForStoredSession },
+           requestGateway,
+-          routedStoredSessionId: initialRoutedId,
+-          selectedStoredSessionId: initialSelectedId
+-        })
++          { routedId: initialRoutedId, runtimeId: initialRuntimeId, selectedId: initialSelectedId },
++          sessionHint,
++          preview
++        )
+ 
+       // Resolve the target session plus a writer for inline slash output, or
+       // notify + return null when none can be created. Folds the ensure / bail /
+diff --git a/apps/desktop/src/app/shell/model-catalog-menu.test.tsx b/apps/desktop/src/app/shell/model-catalog-menu.test.tsx
+index e5c378e919bebb36552fa6e6e7ffb2686baf6228..d873671841de1bb18e7a6534fcf9409e1f60ba79 100644
+--- a/apps/desktop/src/app/shell/model-catalog-menu.test.tsx
++++ b/apps/desktop/src/app/shell/model-catalog-menu.test.tsx
+@@ -1258,3 +1258,106 @@ describe('large-context (-900k) siblings', () => {
+     expect($favoriteModels.get()).toEqual([])
+   })
+ })
++
++// Persistent is offered on any row whose endpoint catalog lists it (`persistent_models` on the provider row,
++// hermes_cli/inventory.py), like Fast and the 900K toggle; on the chat's current row the owner's word decides.
++describe('Persistent on a model row', () => {
++  const relay = {
++    capabilities: { 'gpt-a': { fast: false, reasoning: true }, 'gpt-b': { fast: false, reasoning: true } },
++    models: ['gpt-a', 'gpt-b'],
++    name: 'Relay',
++    persistent_models: ['gpt-a'],
++    slug: 'relay'
++  }
++
++  const optionsSwitch = async (model: string) => {
++    const name = modelDisplayParts(model).name
++    await screen.findByText(name)
++    const row = screen.getByText(name).closest('[data-slot="dropdown-menu-sub-trigger"]')!
++
++    fireEvent.pointerMove(row, { pointerType: 'mouse' })
++    await waitFor(() => expect(row.getAttribute('data-state')).toBe('open'))
++    await screen.findByText('Effort')
++
++    return screen.queryByRole('switch', { name: 'Persistent' })
++  }
++
++  it('shows an off switch on another model that offers it, and ON picks that model with Persistent', async () => {
++    getGlobalModelOptions.mockResolvedValue({ providers: [relay] })
++    const selectWithPersistent = vi.fn()
++    const select = renderMenu({ model: 'gpt-b', provider: 'relay' }, { selectWithPersistent })
++
++    const toggle = (await optionsSwitch('gpt-a'))!
++
++    expect(toggle.getAttribute('aria-checked')).toBe('false')
++    fireEvent.click(toggle)
++    expect(selectWithPersistent).toHaveBeenCalledWith('gpt-a', 'relay', false) // not the chat's current model
++    expect(select).not.toHaveBeenCalled()
++  })
++
++  it('shows nothing on a model that does not offer it', async () => {
++    getGlobalModelOptions.mockResolvedValue({ providers: [relay] })
++    renderMenu({ model: 'gpt-a', provider: 'relay' }, { selectWithPersistent: vi.fn() })
++
++    expect(await optionsSwitch('gpt-b')).toBeNull()
++  })
++
++  it('shows nothing on any row of an official or older gateway, which does not publish the list', async () => {
++    getGlobalModelOptions.mockResolvedValue({ providers: [{ ...relay, persistent_models: undefined }] })
++    renderMenu({ model: 'gpt-b', provider: 'relay' }, { selectWithPersistent: vi.fn() })
++
++    expect(await optionsSwitch('gpt-a')).toBeNull()
++  })
++
++  it("keeps the current row on the owner's word alone, whatever the catalog says", async () => {
++    getGlobalModelOptions.mockResolvedValue({ providers: [relay] })
++    renderMenu({ model: 'gpt-a', provider: 'relay' }, { selectWithPersistent: vi.fn() })
++
++    expect(await optionsSwitch('gpt-a')).toBeNull() // the owner said null (not offered on this route)
++  })
++
++  it("shows the owner's switch on the current row as before", async () => {
++    getGlobalModelOptions.mockResolvedValue({ providers: [relay] })
++    const set = vi.fn()
++    renderMenu({ model: 'gpt-a', provider: 'relay' }, { persistent: { on: true, set }, selectWithPersistent: vi.fn() })
++    const toggle = (await optionsSwitch('gpt-a'))!
++
++    expect(toggle.getAttribute('aria-checked')).toBe('true')
++    fireEvent.click(toggle)
++    expect(set).toHaveBeenCalledWith(false)
++  })
++
++  it('shows the switch off on every offering row of a fresh draft, its own model included', async () => {
++    getGlobalModelOptions.mockResolvedValue({
++      providers: [{ ...relay, models: ['gpt-a', 'gpt-b', 'gpt-c'], persistent_models: ['gpt-a', 'gpt-c'] }]
++    })
++    const selectWithPersistent = vi.fn()
++    renderMenu({ model: 'gpt-a', provider: 'relay' }, { persistentDraft: true, selectWithPersistent })
++
++    const own = (await optionsSwitch('gpt-a'))!
++
++    expect(own.getAttribute('aria-checked')).toBe('false')
++    fireEvent.click(own)
++    expect(selectWithPersistent).toHaveBeenLastCalledWith('gpt-a', 'relay', true)
++  })
++
++  it("turns another offering row's switch on in a draft", async () => {
++    getGlobalModelOptions.mockResolvedValue({
++      providers: [{ ...relay, models: ['gpt-a', 'gpt-b', 'gpt-c'], persistent_models: ['gpt-a', 'gpt-c'] }]
++    })
++    const selectWithPersistent = vi.fn()
++    renderMenu({ model: 'gpt-a', provider: 'relay' }, { persistentDraft: true, selectWithPersistent })
++
++    fireEvent.click((await optionsSwitch('gpt-c'))!)
++    expect(selectWithPersistent).toHaveBeenLastCalledWith('gpt-c', 'relay', false)
++  })
++
++  it('shows nothing in a draft on a row that does not offer it', async () => {
++    getGlobalModelOptions.mockResolvedValue({
++      providers: [{ ...relay, models: ['gpt-a', 'gpt-b', 'gpt-c'], persistent_models: ['gpt-a', 'gpt-c'] }]
++    })
++    renderMenu({ model: 'gpt-a', provider: 'relay' }, { persistentDraft: true, selectWithPersistent: vi.fn() })
++
++    expect(await optionsSwitch('gpt-b')).toBeNull()
++  })
++})
+diff --git a/apps/desktop/src/app/shell/model-catalog-menu.tsx b/apps/desktop/src/app/shell/model-catalog-menu.tsx
+index 772b2baec1fd1bf5eb88fbe3bea056b4585745db..c86dcdde5e7ef750cbf6115ef1431419d07214db 100644
+--- a/apps/desktop/src/app/shell/model-catalog-menu.tsx
++++ b/apps/desktop/src/app/shell/model-catalog-menu.tsx
+@@ -93,6 +93,7 @@ import { ModelMenuRowIcon, useModelMenuRowDecoration } from './model-menu-row-de
+ import { ModelPickerHeaderControls } from './model-picker/filter-controls'
+ import { providerDisplayName } from './model-picker/filter-state'
+ import { ModelCatalogFooter } from './model-picker/model-catalog-footer'
++import { offersPersistent, rowPersistentControl } from './model-picker/persistent-row'
+ import {
+   LOCAL_PROVIDER_SLUG,
+   useCustomSlugProviders,
+@@ -202,8 +203,12 @@ export interface ModelMenuController {
+    *  can verify no newer pick started on the same surface while it was in flight. */
+   beginSelect?: () => number
+   current: ModelChoice
+-  /** The active chat's Persistent switch (store/persistent-mode.ts); shown on its CURRENT model's row only. */
++  /** The active chat's Persistent switch (store/persistent-mode.ts), on its CURRENT model's row. */
+   persistent?: PersistentControl
++  /** A fresh draft (no session yet): every row that offers Persistent shows it off (model-picker/persistent-row). */
++  persistentDraft?: boolean
++  /** Turn Persistent on from a row: pick that model first unless it is current (a draft makes its session first). */
++  selectWithPersistent?: (model: string, provider: string, isCurrent?: boolean) => void
+   presetFor: (provider: string, model: string) => { effort?: string; fast?: boolean; serviceTier?: string }
+   /** Commit a model row. Return false to abort (a failed session switch). */
+   select: (model: string, provider: string, pickToken?: number) => Promise<boolean | void> | void
+@@ -1302,7 +1307,10 @@ function ModelFamilyRow({
+         onSetOptions={patch =>
+           controller.setOptions(patch, { isActive: isCurrent, model: family.id, provider: provider.slug })
+         }
+-        persistent={isCurrent ? controller.persistent : undefined}
++        persistent={rowPersistentControl(
++          { isCurrent, model: family.id, offered: offersPersistent(provider, family.id), provider: provider.slug },
++          controller
++        )}
+         provider={provider.slug}
+         reasoning={caps?.reasoning ?? true}
+         serviceTier={effTier}
+diff --git a/apps/desktop/src/app/shell/model-edit-submenu.tsx b/apps/desktop/src/app/shell/model-edit-submenu.tsx
+index 57cb7096f51af1c53164fa3f153c5ef0af369558..af000746a5d30848d16ee8f1abc62a503599cb76 100644
+--- a/apps/desktop/src/app/shell/model-edit-submenu.tsx
++++ b/apps/desktop/src/app/shell/model-edit-submenu.tsx
+@@ -47,8 +47,9 @@ export interface DaybreakControl {
+   set: (on: boolean) => void
+ }
+ 
+-/** Codex's Persistent mode for the ACTIVE chat's current model only: an in-memory switch the chat's owner
+- *  holds (its ordinary effort stays underneath). Present only when the owner reports the route offers it. */
++/** Codex's Persistent mode for the active chat: an in-memory switch the chat's owner holds (its ordinary effort
++ *  stays underneath). On the current model's row only when the owner reports the route offers it; on another
++ *  row that offers it, off, and turning it on picks that model first (model-picker/persistent-row). */
+ export interface PersistentControl {
+   on: boolean
+   set: (on: boolean) => void
+diff --git a/apps/desktop/src/app/shell/model-picker/persistent-row.ts b/apps/desktop/src/app/shell/model-picker/persistent-row.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e9d264f57cd609a84e8b54d1fcf3636dc57b16df
+--- /dev/null
++++ b/apps/desktop/src/app/shell/model-picker/persistent-row.ts
+@@ -0,0 +1,41 @@
++import type { ModelOptionProvider } from '@hermes/shared'
++
++import type { PersistentControl } from '../model-edit-submenu'
++
++/** Whether the backend lists *model* in the provider row's `persistent_models`: its endpoint's own catalog
++ *  offers Persistent for that exact id (hermes_cli/inventory.py). Absent on official and older gateways. */
++export function offersPersistent(provider: ModelOptionProvider, model: string): boolean {
++  const offered = provider.persistent_models
++
++  return Array.isArray(offered) && offered.includes(model)
++}
++
++/** The Persistent switch a model row (or the effort pill, for the current model) shows. A live chat's current
++ *  model: exactly the owner's word, as before. Any other row that offers it, and on a fresh draft every row that
++ *  offers it: an off switch whose ON runs `selectWithPersistent` (the draft makes its session first, another
++ *  model is picked, the switch goes on last). A surface without that write shows nothing new. */
++export function rowPersistentControl(
++  row: { isCurrent: boolean; model: string; offered: boolean; provider: string },
++  controller: {
++    persistent?: PersistentControl
++    persistentDraft?: boolean
++    selectWithPersistent?: (model: string, provider: string, isCurrent?: boolean) => void
++  }
++): PersistentControl | undefined {
++  if (row.isCurrent && !controller.persistentDraft) {
++    return controller.persistent
++  }
++
++  const select = controller.selectWithPersistent
++
++  return row.offered && select
++    ? {
++        on: false,
++        set: on => {
++          if (on) {
++            select(row.model, row.provider, row.isCurrent)
++          }
++        }
++      }
++    : undefined
++}
+diff --git a/apps/desktop/src/app/shell/reasoning-menu-panel.tsx b/apps/desktop/src/app/shell/reasoning-menu-panel.tsx
+index 9edcf9cb5e35ce65ae8bda0c1d160680eef0971a..1ecd6e7088c378b198589e5f82c2b96160c79f02 100644
+--- a/apps/desktop/src/app/shell/reasoning-menu-panel.tsx
++++ b/apps/desktop/src/app/shell/reasoning-menu-panel.tsx
+@@ -16,6 +16,7 @@ import { usePortalShell } from '@/store/shell-variant'
+ 
+ import { ModelOptionsContent, resolveContextControl, resolveFastControl } from './model-edit-submenu'
+ import { formatModelPickerCopy, modelPickerCopy } from './model-picker/copy'
++import { offersPersistent, rowPersistentControl } from './model-picker/persistent-row'
+ import { type ModelMenuHostProps, useModelMenuController } from './use-model-menu-controller'
+ /**
+  * The composer's reasoning menu: the same options rows the catalog shows per
+@@ -49,6 +50,8 @@ export function ReasoningMenuPanel(props: ModelMenuHostProps) {
+   const family = collapseModelFamilies(providerModels).find(f => familyModelIds(f).includes(liveModel))
+ 
+   const row = { isActive: true, model, provider }
++  // The owner's word on a live chat; on a fresh draft, the catalog's list (model-picker/persistent-row).
++  const offered = Boolean(providerRow && offersPersistent(providerRow, liveModel))
+   const modelName = displayModelName(contextPickBase(liveModel) ?? liveModel)
+   const pickerCopy = modelPickerCopy(locale)
+ 
+@@ -83,7 +86,7 @@ export function ReasoningMenuPanel(props: ModelMenuHostProps) {
+         model={model}
+         onSelectModel={nextModel => controller.select(nextModel, provider)}
+         onSetOptions={patch => controller.setOptions(patch, row)}
+-        persistent={controller.persistent}
++        persistent={rowPersistentControl({ isCurrent: true, model: liveModel, offered, provider }, controller)}
+         provider={provider}
+         reasoning={caps?.reasoning ?? true}
+         serviceTier={controller.current.serviceTier}
+diff --git a/apps/desktop/src/app/shell/use-model-menu-controller.test.tsx b/apps/desktop/src/app/shell/use-model-menu-controller.test.tsx
+index 438988e00744b26c74303d0fcfe3b5e7492c94e3..91d253b4e25d48acb9427a8215944350f752e3ac 100644
+--- a/apps/desktop/src/app/shell/use-model-menu-controller.test.tsx
++++ b/apps/desktop/src/app/shell/use-model-menu-controller.test.tsx
+@@ -6,8 +6,9 @@ import { describe, expect, it, vi } from 'vitest'
+ import type { HermesGateway } from '@/hermes'
+ import { $daybreakByProfile, daybreakKey } from '@/store/daybreak'
+ import { $notifications } from '@/store/notifications'
+-import { $persistentByChat } from '@/store/persistent-mode'
++import { $persistentByChat, persistentChatKey } from '@/store/persistent-mode'
+ import { $activeSessionId, $currentModel, $currentProvider } from '@/store/session'
++import { $sessionStates } from '@/store/session-states'
+ 
+ import { useModelMenuController } from './use-model-menu-controller'
+ 
+@@ -172,3 +173,200 @@ describe('an ordinary effort pick while Persistent is on', () => {
+     expect(refused.persistent).toBe(true)
+   })
+ })
++
++describe("turning Persistent on from another model's row", () => {
++  async function turnOn({ applied = true, busy = false, offered = true } = {}) {
++    $activeSessionId.set('runtime-q')
++    $currentModel.set('gpt-b')
++    $currentProvider.set('relay')
++    $persistentByChat.set({})
++    $notifications.set([])
++    $sessionStates.set(busy ? { 'runtime-q': { busy: true } as never } : {})
++    let persistent: boolean | null = null // the chat's current model does not offer it
++    const calls: string[] = []
++
++    const onSelectModel = vi.fn(async ({ model }: { model: string }) => {
++      calls.push(`pick ${model}`)
++
++      return applied
++    })
++
++    const requestGateway = vi.fn(async (method: string, params?: Record<string, unknown>) => {
++      if (params?.key === 'persistent_reasoning') {
++        if (method === 'config.set') {
++          calls.push(`persistent=${String(params.value)}`)
++
++          if (!offered) {
++            throw new Error('persistent_unavailable')
++          }
++
++          persistent = params.value === true
++        }
++
++        return { key: 'persistent_reasoning', value: offered ? persistent : null }
++      }
++
++      return { providers: [] }
++    })
++
++    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
++
++    const wrapper = ({ children }: { children: ReactNode }) => (
++      <QueryClientProvider client={client}>{children}</QueryClientProvider>
++    )
++
++    const { result } = renderHook(
++      () => useModelMenuController({ onSelectModel: onSelectModel as never, requestGateway: requestGateway as never }),
++      { wrapper }
++    )
++
++    await waitFor(() => expect(requestGateway).toHaveBeenCalledWith('config.get', expect.anything()))
++    result.current.controller.selectWithPersistent?.('gpt-a', 'relay')
++    await new Promise(resolve => setTimeout(resolve, 50))
++    $sessionStates.set({})
++
++    return { calls, failed: $notifications.get().some(n => n.kind === 'error'), on: result.current.controller.persistent?.on }
++  }
++
++  it('picks the model first and turns the mode on only after the owner accepted it', async () => {
++    const accepted = await turnOn()
++
++    expect(accepted.calls).toEqual(['pick gpt-a', 'persistent=true'])
++    expect(accepted.on).toBe(true)
++    expect(accepted.failed).toBe(false)
++  })
++
++  it('ends off with nothing pending when the pick is refused or the owner does not offer it', async () => {
++    const refused = await turnOn({ applied: false })
++
++    expect(refused.calls).toEqual(['pick gpt-a'])
++    expect(refused.on).toBeUndefined()
++
++    const unavailable = await turnOn({ offered: false })
++
++    expect(unavailable.calls).toEqual(['pick gpt-a', 'persistent=true'])
++    expect(unavailable.on).toBeUndefined() // the owner's null: no switch, nothing optimistic left behind
++    expect(unavailable.failed).toBe(true)
++  })
++
++  it('sends nothing for a busy chat, whose pick would only wait for the next turn', async () => {
++    const busy = await turnOn({ busy: true })
++
++    expect(busy.calls).toEqual([])
++    expect(busy.failed).toBe(true)
++  })
++})
++
++describe('turning Persistent on in a fresh draft (no session yet)', () => {
++  async function draftOn({ isCurrent = true, made = true, applied = true, offered = true, door = true } = {}) {
++    $activeSessionId.set(null)
++    $currentModel.set('gpt-a')
++    $currentProvider.set('relay')
++    $persistentByChat.set({})
++    $notifications.set([])
++    $sessionStates.set({})
++    let persistent: boolean | null = null
++    const calls: string[] = []
++
++    const onEnsureSession = vi.fn(async () => {
++      calls.push('session')
++
++      return made ? 'rt-new' : null
++    })
++
++    const onSelectModel = vi.fn(async ({ model, sessionId }: { model: string; sessionId?: null | string }) => {
++      calls.push(`pick ${model} ${sessionId}`)
++
++      return applied
++    })
++
++    const requestGateway = vi.fn(async (method: string, params?: Record<string, unknown>) => {
++      if (params?.key === 'persistent_reasoning') {
++        if (method === 'config.set') {
++          calls.push(`persistent=${String(params.value)} ${String(params.session_id)}`)
++
++          if (!offered) {
++            throw new Error('persistent_unavailable')
++          }
++
++          persistent = params.value === true
++        }
++
++        return { key: 'persistent_reasoning', value: offered ? persistent : null }
++      }
++
++      return { providers: [] }
++    })
++
++    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
++
++    const wrapper = ({ children }: { children: ReactNode }) => (
++      <QueryClientProvider client={client}>{children}</QueryClientProvider>
++    )
++
++    const { result } = renderHook(
++      () =>
++        useModelMenuController({
++          onEnsureSession: door ? onEnsureSession : undefined,
++          onSelectModel: onSelectModel as never,
++          requestGateway: requestGateway as never
++        }),
++      { wrapper }
++    )
++
++    const { persistentDraft, selectWithPersistent } = result.current.controller
++    selectWithPersistent?.(isCurrent ? 'gpt-a' : 'gpt-c', 'relay', isCurrent)
++    await new Promise(resolve => setTimeout(resolve, 50))
++    const key = persistentChatKey({ connectionId: '', profile: 'default', sessionId: 'rt-new' })
++
++    return {
++      calls,
++      failed: $notifications.get().some(n => n.kind === 'error'),
++      on: $persistentByChat.get()[key],
++      persistentDraft,
++      reachable: Boolean(selectWithPersistent)
++    }
++  }
++
++  it("makes the chat's session, then turns the mode on, on the draft's own model", async () => {
++    const own = await draftOn()
++
++    expect(own.persistentDraft).toBe(true)
++    expect(own.calls).toEqual(['session', 'persistent=true rt-new'])
++    expect(own.on).toBe(true)
++    expect(own.failed).toBe(false)
++  })
++
++  it("makes the session, picks another row's model on it, and turns the mode on last", async () => {
++    const other = await draftOn({ isCurrent: false })
++
++    expect(other.calls).toEqual(['session', 'pick gpt-c rt-new', 'persistent=true rt-new'])
++    expect(other.on).toBe(true)
++  })
++
++  it('ends off with nothing pending when the session, the pick or the owner says no', async () => {
++    const noSession = await draftOn({ made: false })
++
++    expect(noSession.calls).toEqual(['session'])
++    expect(noSession.failed).toBe(true)
++
++    const refused = await draftOn({ applied: false, isCurrent: false })
++
++    expect(refused.calls).toEqual(['session', 'pick gpt-c rt-new'])
++    expect(refused.on).toBeUndefined()
++
++    const unavailable = await draftOn({ offered: false })
++
++    expect(unavailable.calls).toEqual(['session', 'persistent=true rt-new'])
++    expect(unavailable.on).toBeNull()
++    expect(unavailable.failed).toBe(true)
++  })
++
++  it('offers nothing on a draft surface that has no session door (a detached picker)', async () => {
++    const detached = await draftOn({ door: false })
++
++    expect(detached.persistentDraft).toBe(false)
++    expect(detached.reachable).toBe(false)
++    expect(detached.calls).toEqual([])
++  })
++})
+diff --git a/apps/desktop/src/app/shell/use-model-menu-controller.ts b/apps/desktop/src/app/shell/use-model-menu-controller.ts
+index 100e29a82ce40498089eed47f81f7294941b7036..920847c79e98138da26e76b8aea85bc89a951d26 100644
+--- a/apps/desktop/src/app/shell/use-model-menu-controller.ts
++++ b/apps/desktop/src/app/shell/use-model-menu-controller.ts
+@@ -28,8 +28,10 @@ import {
+ import { notify } from '@/store/notifications'
+ import {
+   $persistentByChat,
++  draftThenPersistent,
+   type PersistentChat,
+   persistentChatKey,
++  pickThenPersistent,
+   refreshPersistent,
+   setPersistent,
+   syncPersistent,
+@@ -62,6 +64,8 @@ export interface ModelSelection {
+ 
+ export interface ModelMenuHostProps {
+   gateway?: HermesGateway
++  /** The chat's session, created for a fresh draft as a slash command creates it (Persistent from a draft). */
++  onEnsureSession?: () => Promise<null | string>
+   ownerConnectionId?: string
+   onSelectModel: (selection: ModelSelection) => Promise<boolean> | void
+   profile?: string
+@@ -80,6 +84,7 @@ export interface ModelMenuHostProps {
+  */
+ export function useModelMenuController({
+   gateway,
++  onEnsureSession,
+   onSelectModel,
+   ownerConnectionId,
+   profile = 'default',
+@@ -181,6 +186,32 @@ export function useModelMenuController({
+     })
+   }
+ 
++  // Another model's row: the chat's ordinary pick (no remembered effort: an ordinary level written after the
++  // switch-on would turn it off again), then the switch, once the owner accepted the pick. On a draft, the
++  // chat's session is made first (the slash door), and the draft's own model needs no pick.
++  const selectWithPersistent = (model: string, provider: string, isCurrent = false) => {
++    const request = (method: string, params?: Record<string, unknown>) => daybreakRequest.current(method, params)
++
++    const settled = (outcome: string) => {
++      if (outcome === 'busy' || outcome === 'unavailable' || outcome === 'no-session') {
++        notify({ id: 'persistent-update-failed', kind: 'error', message: modelPickerCopy(locale).persistentFailed })
++      }
++    }
++
++    if (persistentChat) {
++      void pickThenPersistent(request, persistentChat, () => controller.select(model, provider)).then(settled)
++    } else if (onEnsureSession) {
++      const chatOf = (sessionId: string) => ({
++        connectionId: ownerConnectionId ?? '',
++        profile,
++        sessionId,
++        socketProfile
++      })
++      const pick = isCurrent ? null : (sessionId: string) => onSelectModel({ model, provider, sessionId })
++      void draftThenPersistent(request, onEnsureSession, chatOf, pick).then(settled)
++    }
++  }
++
+   const endPersistentAfterPick = async (chat: PersistentChat) => {
+     const request = (method: string, params?: Record<string, unknown>) => daybreakRequest.current(method, params)
+     await syncPersistent(request, chat)
+@@ -341,6 +372,8 @@ export function useModelMenuController({
+ 
+     // Shown only for the active chat, and only once its owner said whether the route offers it.
+     persistent: typeof persistentOn === 'boolean' ? { on: persistentOn, set: setPersistentOn } : undefined,
++    persistentDraft: !persistentChat && Boolean(onEnsureSession),
++    selectWithPersistent: persistentChat || onEnsureSession ? selectWithPersistent : undefined,
+ 
+     daybreak: {
+       on: daybreakOn,
+diff --git a/apps/desktop/src/store/persistent-mode.ts b/apps/desktop/src/store/persistent-mode.ts
+index ea6433393a7faaf6422b080c18cedc4705e138a9..43e85a3dcd7dae2745c49c71810e5be7fdc4dc00 100644
+--- a/apps/desktop/src/store/persistent-mode.ts
++++ b/apps/desktop/src/store/persistent-mode.ts
+@@ -149,6 +149,57 @@ export async function setPersistent(
+   return !refused
+ }
+ 
++/** Why a pick with Persistent ended off: the chat was busy (its pick would only be queued for the next turn,
++ *  where it turns the switch off again), the pick was refused, or the owner did not turn the mode on. */
++export type PickThenPersistent = 'busy' | 'on' | 'refused' | 'unavailable'
++
++/** Turn Persistent on for *chat* on a model it is not on yet. A model pick turns the switch off by design, so
++ *  *pick* (the chat's ordinary model pick) goes first, and only once the owner accepted it is the switch turned
++ *  on. Ends with the owner's word; nothing is left pending and nothing is stored. */
++export async function pickThenPersistent(
++  request: PersistentRequester,
++  chat: PersistentChat,
++  pick: () => Promise<boolean | void> | boolean | void
++): Promise<PickThenPersistent> {
++  if ($sessionStates.get()[chat.sessionId]?.busy) {
++    return 'busy'
++  }
++
++  if ((await pick()) === false) {
++    return 'refused'
++  }
++
++  await setPersistent(request, chat, true)
++
++  return $persistentByChat.get()[persistentChatKey(chat)] === true ? 'on' : 'unavailable'
++}
++
++/** Persistent from a fresh draft (no session yet): *ensure* creates the chat's session the way a slash command on
++ *  the draft does (it carries the draft's model and options, as a first message would); then *pick* switches to
++ *  another row's model (null for the draft's own model) and the switch is turned on last. `'no-session'`: the
++ *  session could not be made. After this the chat is an ordinary one with a session. */
++export async function draftThenPersistent(
++  request: PersistentRequester,
++  ensure: () => Promise<null | string>,
++  chatOf: (sessionId: string) => PersistentChat,
++  pick: ((sessionId: string) => Promise<boolean | void> | boolean | void) | null
++): Promise<'no-session' | PickThenPersistent> {
++  const sessionId = await ensure().catch(() => null)
++
++  if (!sessionId) {
++    return 'no-session'
++  }
++
++  const chat = chatOf(sessionId)
++  const outcome = await pickThenPersistent(request, chat, () => (pick ? pick(sessionId) : true))
++
++  if (outcome === 'on') {
++    await watchPersistent(request, chat) // the chat's surfaces (the pill) read it from now on
++  }
++
++  return outcome
++}
++
+ /** Whether a session's surfaces show Persistent: only when its owner said it is on. */
+ export function persistentShown(
+   byChat: Record<string, boolean | null>,
+diff --git a/hermes_cli/inventory.py b/hermes_cli/inventory.py
+index c0e3adbd278b31593a8c1d6fdefb39e5f3c43d87..88d51ee5fe425daf0cbc2ab2e6bd5815e6509de5 100644
+--- a/hermes_cli/inventory.py
++++ b/hermes_cli/inventory.py
+@@ -632,6 +632,21 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+             caps[model] = entry
+ 
+         row["capabilities"] = caps
++        _publish_persistent_models(row, metadata_config)
++
++
++def _publish_persistent_models(row: dict, metadata_config: dict | None) -> None:
++    """``persistent_models``: the row's models whose endpoint catalog offers Persistent mode
++    (``codex_service_tiers.custom_route_persistent``: the ``persistent`` level and both texts for that exact
++    id; never on a route that sets ``capabilities.persistent_reasoning: false`` or on the subscription
++    provider's row). Read as the 900K label is, only from the catalog the route's speed tiers come from, so a
++    list asks nothing it did not ask before. On the provider row, which producers may extend, not in the
++    closed per-model ``capabilities``; absent when none. A picker shows the switch on such a model's row."""
++    from agent.codex_service_tiers import custom_route_persistent
++    offered = [model for model in row.get("models") or () if isinstance(model, str) and custom_route_persistent(
++        model, provider=row.get("slug"), base_url=row.get("api_url"), config=metadata_config, ask="listed")]
++    if offered:
++        row["persistent_models"] = offered
+ 
+ 
+ # Newest N models per lab an aggregator row features by default (older tail behind search/show-all);
+diff --git a/tests/agent/test_relay_persistent.py b/tests/agent/test_relay_persistent.py
+index 1e64f748e05de43d03f70178dfc58e69835e55f5..b2b5b7c0286063c9b6b65ea0b5aad228b8dcae1f 100644
+--- a/tests/agent/test_relay_persistent.py
++++ b/tests/agent/test_relay_persistent.py
+@@ -1840,3 +1840,64 @@ def test_an_ordinary_turn_is_untouched_by_the_opening_lookup(chats, chat, server
+ 
+     assert with_hooks == without_hooks
+     assert [row["message_uid"] for row in with_hooks[0] if row["role"] == "user"] == ["uid-0000", "uid-0001"]
++
++
++# ---- 12. the picker's list of models that offer it ------------------------------------------------
++# ``hermes_cli/inventory.py`` publishes ``persistent_models`` on a provider row from the catalog answer the row's
++# speed tiers and 900K label already read: only a model whose entry carries the level and both texts, never on a
++# route that withholds it or on the subscription provider's row, and with no catalog request the list did not make.
++
++
++VETO = "https://veto.example/v1"
++NAMED = "https://subscription-named.example/v1"
++FIXED = "https://fixed.example/v1"
++
++
++def _rows():
++    return {row["slug"]: row for row in _payload()["providers"]}
++
++
++def test_a_row_lists_exactly_the_models_whose_catalog_offers_it(write_config, relay):
++    write_config(_config(_entry()))
++
++    row = _rows()["relay"]
++
++    assert row["models"] == ["gpt-a", "gpt-plain"]
++    assert row["persistent_models"] == ["gpt-a"]  # gpt-plain's entry lists no persistent level
++    assert "persistent" not in row["capabilities"]["gpt-a"]  # the closed per-model shape is unchanged
++
++
++def test_an_incomplete_entry_offers_nothing_and_the_row_carries_no_field(write_config, relay):
++    relay.bodies[RELAY] = {"models": [_row("gpt-a", mode=None), _row("gpt-plain", deadline_template="soon.")]}
++    write_config(_config(_entry()))
++
++    assert "persistent_models" not in _rows()["relay"]
++
++
++def test_a_withholding_route_and_the_subscription_named_row_never_offer_it(write_config, relay):
++    for url in (VETO, NAMED, FIXED):
++        relay.bodies[url] = CATALOG
++    write_config(_config(_entry(), _entry("veto", VETO, extra="    capabilities:\n      persistent_reasoning: false\n"),
++                         _entry("openai-codex", NAMED),
++                         _entry("fixed", FIXED, extra="    capabilities:\n      fast_mode: true\n")))
++
++    rows = _rows()
++
++    assert rows["relay"]["persistent_models"] == ["gpt-a"]
++    assert [slug for slug, row in rows.items() if "persistent_models" in row] == ["relay"]
++
++
++def test_publishing_it_asks_no_catalog_the_list_did_not_ask_already(write_config, relay, monkeypatch, _fresh_catalogs):
++    from hermes_cli import inventory
++
++    relay.bodies[FIXED] = CATALOG
++    write_config(_config(_entry(), _entry("fixed", FIXED, extra="    capabilities:\n      fast_mode: true\n")))
++    with monkeypatch.context() as without:
++        without.setattr(inventory, "_publish_persistent_models", lambda row, metadata_config: None)
++        _payload()
++    before = list(relay.catalog_reads())
++    relay.calls.clear()
++    _fresh_catalogs()
++
++    assert _rows()["relay"]["persistent_models"] == ["gpt-a"]
++    assert relay.catalog_reads() == before == [(RELAY, {"authorization": "Bearer sk-relay"})]
