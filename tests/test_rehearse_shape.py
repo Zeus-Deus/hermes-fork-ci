@@ -109,7 +109,7 @@ class ShapeDiffTest(unittest.TestCase):
 class CapturedHomesTest(unittest.TestCase):
     """The same rule through the real capture: two homes on disk, shape() on each, then shapediff()."""
 
-    def run_drill(self, profile_results):
+    def run_drill(self, profile_results, second_profile_results=None):
         with TemporaryDirectory() as tmp:
             reports = []
             for side in ('fork', 'official'):
@@ -118,13 +118,14 @@ class CapturedHomesTest(unittest.TestCase):
                 checks.mkdir(parents=True)
                 (checks / 'last-run').write_text('')
                 (checks / 'results.json').write_text('[]\n')
-                profile = home / '.hermes' / 'profiles' / 'work'
-                profile.mkdir(parents=True)
-                (profile / 'config.yaml').write_text('model: {}\n')
-                if side == 'fork':
-                    (profile / 'plugin-update-checks').mkdir()
-                    (profile / 'plugin-update-checks' / 'last-run').write_text('')
-                    (profile / 'plugin-update-checks' / 'results.json').write_text(profile_results)
+                for name, results in (('work', profile_results), ('notes', second_profile_results)):
+                    profile = home / '.hermes' / 'profiles' / name
+                    profile.mkdir(parents=True)
+                    (profile / 'config.yaml').write_text('model: {}\n')
+                    if side == 'fork' and results is not None:
+                        (profile / 'plugin-update-checks').mkdir()
+                        (profile / 'plugin-update-checks' / 'last-run').write_text('')
+                        (profile / 'plugin-update-checks' / 'results.json').write_text(results)
                 report = Path(tmp) / f'{side}.json'
                 with redirect_stdout(StringIO()):
                     self.assertEqual(state.shape(SimpleNamespace(home=str(home), out=str(report))), 0)
@@ -142,6 +143,14 @@ class CapturedHomesTest(unittest.TestCase):
     def test_a_malformed_results_file_fails(self):
         code, lines = self.run_drill('{not json')
         self.assertEqual(code, 1, lines)
+
+    def test_a_malformed_results_file_in_one_profile_fails_beside_a_good_one_in_another(self):
+        for work, notes in (('[]\n', '{not json'), ('{not json', '[]\n')):
+            code, lines = self.run_drill(work, notes)
+            self.assertEqual(code, 1, (work, notes, lines))
+
+    def test_two_profiles_that_both_got_their_check_pass(self):
+        self.assertEqual(self.run_drill('[]\n', '[]\n')[0], 0)
 
     def test_a_results_file_with_a_key_official_did_not_write_fails(self):
         code, lines = self.run_drill('[{"name": "x", "made_up": 1}]\n')

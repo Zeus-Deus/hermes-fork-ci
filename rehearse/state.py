@@ -477,6 +477,8 @@ def official_writes_per_home(path: str, fork: dict, official: dict) -> bool:
         return False
     if path.endswith(".json") and (path not in fork["keys"] or twin not in official["keys"]):
         return False  # a copy the capture could not parse (or skipped) was not compared: no exception
+    if any(line.startswith(path + ": ") for line in fork.get("unreadable", [])):
+        return False  # one profile's copy parsed, another's did not (profiles share one normalised name)
     return set(fork["keys"].get(path, [])) <= set(official["keys"].get(twin, []))
 
 
