@@ -32,19 +32,10 @@ now goes to the chat's own owner (its connection and backend
 profile), the way a typed /reasoning persistent does, instead of the
 window's gateway.
 
-A new chat before its first message has no session, so no owner to
-ask. There, every row that offers Persistent shows the switch off, and
-so does the effort pill's menu when the draft's model offers it.
-Turning it on creates the chat's session through the door a slash
-command on the draft uses (the same session.create a first message
-makes, carrying the draft's model, window, Fast and effort), picks the
-row's model on it when it is not the draft's own, and turns Persistent
-on last. From then on it is an ordinary chat, and its first message
-runs as a Persistent turn: a message sent while that is still in
-flight waits for it, for at most 15 seconds, after which the mode is
-turned off, the notice says so and the message goes as an ordinary
-one. A session that cannot be created ends off with the same notice.
+A new chat that has no session yet shows no switch: the typed
+/reasoning persistent, which creates the chat's session first, is the
+way in there.
 
 Fork-Patch: relay-persistent-picker-row
-Fork-Source: local b1741321693f8fefbf2167fb1b3d247d5b3186f9
+Fork-Source: local f62b87089aeecfbfbfbf693c02f4bf1994b93f55
 Fork-Test: red
