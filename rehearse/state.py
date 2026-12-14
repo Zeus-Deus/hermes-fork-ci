@@ -460,6 +460,9 @@ def shape(args) -> int:
 # -------------------------------------------------------------- shapediff ----
 
 
+PROFILE_HOME = ".hermes/profiles/<profile>/"  # NORMALISE's name for any named profile's home
+
+
 def state_entry(path: str) -> str:
     """The top-level state entry a path belongs to: .hermes/X, .hermes/profiles/NAME/X, or A/B."""
     parts = path.split("/")
@@ -476,7 +479,12 @@ def shapediff(args) -> int:
     official_entries = {state_entry(p) for p in official["files"]}
     for path in sorted(set(fork["files"]) - set(official["files"])):
         entry = state_entry(path)
-        if entry not in official_entries:
+        if path.startswith(PROFILE_HOME) and ".hermes/" + path[len(PROFILE_HOME):] in official["files"]:
+            # A profile is a home like the default one, and official wrote this very file in its default
+            # home in this run. Whether a profile has it by the time of the capture is timing: per-home
+            # background work (the gateway's housekeeping tick) reaches a new profile a tick later.
+            say(f"NOTE: {path}: official wrote the same file in its default home, not yet in a profile")
+        elif entry not in official_entries:
             say(f"FAIL: top-level state entry only the fork writes: {entry} (file {path})")
         else:
             say(f"REVIEW: fork also creates {path}")
