@@ -330,10 +330,10 @@ index 0000000000000000000000000000000000000000..624848f6a9df760ef0e2af23f3859e43
 +}
 diff --git a/apps/desktop/src/app/shell/persistent-pick-paths.test.tsx b/apps/desktop/src/app/shell/persistent-pick-paths.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..316da4885d679ac711d0da0c7f9d1889595db4c3
+index 0000000000000000000000000000000000000000..a791dc5c2290a2e89cce6b2d6569a0aa9b12fd43
 --- /dev/null
 +++ b/apps/desktop/src/app/shell/persistent-pick-paths.test.tsx
-@@ -0,0 +1,202 @@
+@@ -0,0 +1,315 @@
 +import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 +import { renderHook, waitFor } from '@testing-library/react'
 +import type { ReactNode } from 'react'
@@ -341,12 +341,13 @@ index 0000000000000000000000000000000000000000..316da4885d679ac711d0da0c7f9d1889
 +
 +import { useModelControls } from '@/app/session/hooks/use-model-controls'
 +import { $confirmRequest, settleConfirm } from '@/store/confirm'
-+import { requestGatewayForAgent } from '@/store/gateway'
++import { requestGatewayForAgent, requestGatewayForProfile } from '@/store/gateway'
 +import { $notifications } from '@/store/notifications'
 +import { $persistentByChat } from '@/store/persistent-mode'
 +import { $activeSessionId, $currentModel, $currentProvider, setSessionOwnerHint } from '@/store/session'
 +import { $sessionStates } from '@/store/session-states'
 +
++import { rowPersistentControl } from './model-picker/persistent-row'
 +import { useModelMenuController } from './use-model-menu-controller'
 +
 +// Persistent after a model pick, through the REAL pick path (useModelControls.selectModel: its confirmation
@@ -356,22 +357,40 @@ index 0000000000000000000000000000000000000000..316da4885d679ac711d0da0c7f9d1889
 +// The routed owner's socket (below the real session dispatcher): what its switch holds for the chat.
 +const owner = vi.hoisted(() => ({ holds: null as boolean | null }))
 +
++// A session's owner where the test names one (a bare profile is only learnt from a pooled socket's events).
++const owners = vi.hoisted(() => new Map<string, string>())
++
++const ownerSocket = (method: string, params?: Record<string, unknown>) => {
++  if (params?.key !== 'persistent_reasoning') {
++    return {}
++  }
++
++  if (method === 'config.set') {
++    owner.holds = params.value === true
++  }
++
++  return { value: owner.holds }
++}
++
 +vi.mock('@/store/gateway', async original => ({
 +  ...(await original<Record<string, unknown>>()),
 +  requestGatewayForAgent: vi.fn(
-+    async (_connection: string, _profile: string, method: string, params?: Record<string, unknown>) => {
-+      if (params?.key !== 'persistent_reasoning') {
-+        return {}
-+      }
-+
-+      if (method === 'config.set') {
-+        owner.holds = params.value === true
-+      }
-+
-+      return { value: owner.holds }
-+    }
++    async (_connection: string, _profile: string, method: string, params?: Record<string, unknown>) =>
++      ownerSocket(method, params)
++  ),
++  requestGatewayForProfile: vi.fn(async (_profile: string, method: string, params?: Record<string, unknown>) =>
++    ownerSocket(method, params)
 +  )
 +}))
++vi.mock('@/store/session-states', async original => {
++  const real = await original<typeof import('@/store/session-states')>()
++
++  return {
++    ...real,
++    knownOwnerForSession: (sessionId: null | string | undefined) =>
++      (sessionId && owners.get(sessionId)) || real.knownOwnerForSession(sessionId)
++  }
++})
 +vi.mock('@/store/profile', async original => ({
 +  ...(await original<Record<string, unknown>>()),
 +  ensureGatewayAgent: vi.fn(async () => undefined),
@@ -382,6 +401,8 @@ index 0000000000000000000000000000000000000000..316da4885d679ac711d0da0c7f9d1889
 +
 +afterEach(() => {
 +  owner.holds = null
++  owners.clear()
++  vi.mocked(requestGatewayForProfile).mockClear()
 +  $activeSessionId.set(null)
 +  $persistentByChat.set({})
 +  $notifications.set([])
@@ -391,11 +412,11 @@ index 0000000000000000000000000000000000000000..316da4885d679ac711d0da0c7f9d1889
 +
 +type ModelReply = (n: number) => Promise<unknown> | unknown
 +
-+function mount(modelReply: ModelReply, sessionId = 'rt-1') {
++function mount(modelReply: ModelReply, sessionId: null | string = 'rt-1', holds: boolean | null = null) {
 +  $activeSessionId.set(sessionId)
 +  $currentModel.set('gpt-b')
 +  $currentProvider.set('relay')
-+  let persistent: boolean | null = null // the chat's current model does not offer it
++  let persistent = holds // null: the chat's current model does not offer it
 +  let picks = 0
 +  const calls: string[] = []
 +
@@ -536,13 +557,108 @@ index 0000000000000000000000000000000000000000..316da4885d679ac711d0da0c7f9d1889
 +    expect(calls).toEqual([])
 +  })
 +})
++
++describe('fix pass 5', () => {
++  it("a bare-profile owner's switch is read and written on that profile's socket, naming that profile", async () => {
++    owners.set('rt-bare', 'work') // an untagged chat resumed on its own pooled backend; the window stays on default
++    owner.holds = false
++    const { requestGateway, result } = mount(() => ({}), 'rt-bare')
++
++    await waitFor(() => expect(result.current.controller.persistent).toEqual({ on: false, set: expect.any(Function) }))
++    result.current.controller.persistent!.set(true)
++    await waitFor(() => expect(result.current.controller.persistent?.on).toBe(true))
++
++    const asked = vi
++      .mocked(requestGatewayForProfile)
++      .mock.calls.map(([profile, method, params]) => [profile, method, params])
++
++    expect(asked).toContainEqual([
++      'work',
++      'config.get',
++      { key: 'persistent_reasoning', profile: 'work', session_id: 'rt-bare' }
++    ])
++    expect(asked).toContainEqual([
++      'work',
++      'config.set',
++      { key: 'persistent_reasoning', profile: 'work', session_id: 'rt-bare', value: true }
++    ])
++    expect(requestGateway.mock.calls.some(([, params]) => params?.key === 'persistent_reasoning')).toBe(false)
++  })
++
++  async function heldGuardedPick(confirm: boolean) {
++    const guarded = { confirm_message: 'large context', confirm_required: true }
++    const { calls, result } = mount(n => (n === 1 ? guarded : {}), 'rt-1', false) // A offers it, off
++
++    await waitFor(() => expect(result.current.controller.persistent?.on).toBe(false))
++    result.current.controller.selectWithPersistent?.('gpt-a', 'relay')
++    await waitFor(() => expect($confirmRequest.get()).not.toBeNull())
++    result.current.controller.persistent!.set(true) // a second click on B, now the optimistic current row
++    await settle()
++    expect(calls).toEqual(['model gpt-a'])
++
++    settleConfirm(confirm)
++    await settle()
++
++    return { calls, result }
++  }
++
++  it('holds the switch while a guarded pick waits; declined, the mode stays off on the old model', async () => {
++    const { calls, result } = await heldGuardedPick(false)
++
++    expect(calls).toEqual(['model gpt-a'])
++    expect($currentModel.get()).toBe('gpt-b')
++    expect(result.current.controller.persistent?.on).toBe(false)
++  })
++
++  it('holds the switch while a guarded pick waits; confirmed, exactly one write, after B applied', async () => {
++    const { calls } = await heldGuardedPick(true)
++
++    expect(calls).toEqual(['model gpt-a', 'model gpt-a confirmed', 'persistent=true'])
++  })
++
++  it('shows no switch anywhere for a chat with no runtime session, even where the catalog offers it', async () => {
++    const { result } = mount(() => ({}), null)
++    await settle()
++    const { controller } = result.current
++
++    expect(controller.persistent).toBeUndefined() // the current row and the effort pill read this
++    expect(controller.selectWithPersistent).toBeUndefined()
++
++    for (const isCurrent of [true, false]) {
++      const row = { isCurrent, model: 'gpt-a', offered: true, provider: 'relay' }
++
++      expect(rowPersistentControl(row, controller)).toBeUndefined()
++    }
++  })
++
++  it('holds the switch for a click before the guarded reply itself, and writes nothing when declined', async () => {
++    let reply!: (answer: unknown) => void
++    const held = new Promise(resolve => (reply = resolve))
++    const { calls, result } = mount(n => (n === 1 ? held : {}), 'rt-1', false)
++
++    await waitFor(() => expect(result.current.controller.persistent?.on).toBe(false))
++    result.current.controller.selectWithPersistent?.('gpt-a', 'relay')
++    await waitFor(() => expect(calls).toEqual(['model gpt-a']))
++    result.current.controller.persistent!.set(true) // before the owner has even answered the pick
++    reply({ confirm_message: 'large context', confirm_required: true })
++    await waitFor(() => expect($confirmRequest.get()).not.toBeNull())
++    settleConfirm(false)
++    await settle()
++
++    expect(calls).toEqual(['model gpt-a'])
++    expect(result.current.controller.persistent?.on).toBe(false)
++  })
++})
 diff --git a/apps/desktop/src/app/shell/use-model-menu-controller.test.tsx b/apps/desktop/src/app/shell/use-model-menu-controller.test.tsx
-index 438988e00744b26c74303d0fcfe3b5e7492c94e3..9e6152bf6c41a83d5fd2e38f01d1de8413bb3885 100644
+index 438988e00744b26c74303d0fcfe3b5e7492c94e3..df8d0c26d7c52aab587d0906a62b135828f885df 100644
 --- a/apps/desktop/src/app/shell/use-model-menu-controller.test.tsx
 +++ b/apps/desktop/src/app/shell/use-model-menu-controller.test.tsx
-@@ -8,8 +8,9 @@ import { $daybreakByProfile, daybreakKey } from '@/store/daybreak'
+@@ -6,10 +6,11 @@ import { describe, expect, it, vi } from 'vitest'
+ import type { HermesGateway } from '@/hermes'
+ import { $daybreakByProfile, daybreakKey } from '@/store/daybreak'
  import { $notifications } from '@/store/notifications'
- import { $persistentByChat } from '@/store/persistent-mode'
+-import { $persistentByChat } from '@/store/persistent-mode'
++import { $persistentByChat, persistentPickPending } from '@/store/persistent-mode'
  import { $activeSessionId, $currentModel, $currentProvider } from '@/store/session'
 +import { $sessionStates } from '@/store/session-states'
  
@@ -551,13 +667,13 @@ index 438988e00744b26c74303d0fcfe3b5e7492c94e3..9e6152bf6c41a83d5fd2e38f01d1de84
  
  it('a level picked while a reply streams applies from the next message instead of failing (MP-24)', async () => {
    $activeSessionId.set('runtime-1')
-@@ -172,3 +173,88 @@ describe('an ordinary effort pick while Persistent is on', () => {
+@@ -172,3 +173,106 @@ describe('an ordinary effort pick while Persistent is on', () => {
      expect(refused.persistent).toBe(true)
    })
  })
 +
 +describe("turning Persistent on from another model's row", () => {
-+  async function turnOn({ applied = true, busy = false, offered = true } = {}) {
++  async function turnOn({ applied = true, busy = false, offered = true, rejects = false } = {}) {
 +    $activeSessionId.set('runtime-q')
 +    $currentModel.set('gpt-b')
 +    $currentProvider.set('relay')
@@ -570,6 +686,11 @@ index 438988e00744b26c74303d0fcfe3b5e7492c94e3..9e6152bf6c41a83d5fd2e38f01d1de84
 +    // A stand-in pick reporting its final word; the real pick path is in persistent-pick-paths.test.tsx.
 +    const onSelectModel = vi.fn(async ({ model, settled }: ModelSelection) => {
 +      calls.push(`pick ${model}`)
++
++      if (rejects) {
++        throw new Error('pick failed') // a pick that rejects without its final word
++      }
++
 +      settled?.(applied ? 'applied' : 'refused')
 +
 +      return applied
@@ -609,7 +730,12 @@ index 438988e00744b26c74303d0fcfe3b5e7492c94e3..9e6152bf6c41a83d5fd2e38f01d1de84
 +    await new Promise(resolve => setTimeout(resolve, 50))
 +    $sessionStates.set({})
 +
-+    return { calls, failed: $notifications.get().some(n => n.kind === 'error'), on: result.current.controller.persistent?.on }
++    return {
++      calls,
++      failed: $notifications.get().some(n => n.kind === 'error'),
++      held: persistentPickPending({ connectionId: '', profile: 'default', sessionId: 'runtime-q' }),
++      on: result.current.controller.persistent?.on
++    }
 +  }
 +
 +  it('picks the model first and turns the mode on only after the owner accepted it', async () => {
@@ -639,17 +765,26 @@ index 438988e00744b26c74303d0fcfe3b5e7492c94e3..9e6152bf6c41a83d5fd2e38f01d1de84
 +    expect(busy.calls).toEqual([])
 +    expect(busy.failed).toBe(true)
 +  })
++
++  it('ends a pick that rejects as refused: nothing more is sent and the switch is not left held', async () => {
++    const rejected = await turnOn({ rejects: true })
++
++    expect(rejected.calls).toEqual(['pick gpt-a'])
++    expect(rejected.held).toBe(false)
++    expect(rejected.failed).toBe(false)
++  })
 +})
 diff --git a/apps/desktop/src/app/shell/use-model-menu-controller.ts b/apps/desktop/src/app/shell/use-model-menu-controller.ts
-index 100e29a82ce40498089eed47f81f7294941b7036..83777c009184ea679c81046904747bb680b31a9b 100644
+index 100e29a82ce40498089eed47f81f7294941b7036..f22e02952dc8074435fdd06aa4c44cc6347671c9 100644
 --- a/apps/desktop/src/app/shell/use-model-menu-controller.ts
 +++ b/apps/desktop/src/app/shell/use-model-menu-controller.ts
-@@ -29,13 +29,18 @@ import { notify } from '@/store/notifications'
+@@ -29,13 +29,19 @@ import { notify } from '@/store/notifications'
  import {
    $persistentByChat,
    type PersistentChat,
 +  persistentChatForOwner,
    persistentChatKey,
++  persistentPickPending,
 +  type PersistentRequester,
 +  pickThenPersistent,
    refreshPersistent,
@@ -663,7 +798,7 @@ index 100e29a82ce40498089eed47f81f7294941b7036..83777c009184ea679c81046904747bb6
  
  import type { ModelMenuController } from './model-catalog-menu'
  import { modelPickerCopy } from './model-picker/copy'
-@@ -58,8 +63,14 @@ export interface ModelSelection {
+@@ -58,8 +64,14 @@ export interface ModelSelection {
    /** Runtime id of the surface that opened the menu. When set, the switch
     *  targets that session (a tile) instead of the primary `$activeSessionId`. */
    sessionId?: null | string
@@ -678,7 +813,7 @@ index 100e29a82ce40498089eed47f81f7294941b7036..83777c009184ea679c81046904747bb6
  export interface ModelMenuHostProps {
    gateway?: HermesGateway
    ownerConnectionId?: string
-@@ -152,37 +163,77 @@ export function useModelMenuController({
+@@ -152,37 +164,81 @@ export function useModelMenuController({
      }
    }, [daybreakListed, ownerConnectionId, profile])
  
@@ -726,7 +861,8 @@ index 100e29a82ce40498089eed47f81f7294941b7036..83777c009184ea679c81046904747bb6
  
    const setPersistentOn = (on: boolean) => {
 -    if (!persistentChat) {
-+    if (!persistentRoute) {
++    // Held while a pick-then-Persistent waits for its pick: the chat still runs its old model.
++    if (!persistentRoute || persistentPickPending(persistentRoute.chat)) {
        return
      }
  
@@ -752,8 +888,11 @@ index 100e29a82ce40498089eed47f81f7294941b7036..83777c009184ea679c81046904747bb6
 +      return
 +    }
 +
++    // The pick's final word; a pick that rejects ends as refused instead of leaving this pending.
 +    const pick = () =>
-+      new Promise<ModelPickOutcome>(resolve => void controller.select(model, provider, undefined, resolve))
++      new Promise<ModelPickOutcome>(resolve => {
++        void Promise.resolve(controller.select(model, provider, undefined, resolve)).catch(() => resolve('refused'))
++      })
 +
 +    void pickThenPersistent(persistentRoute.request, persistentRoute.chat, pick).then(outcome => {
 +      if (outcome === 'busy' || outcome === 'deferred' || outcome === 'unavailable') {
@@ -767,7 +906,7 @@ index 100e29a82ce40498089eed47f81f7294941b7036..83777c009184ea679c81046904747bb6
      await syncPersistent(request, chat)
  
      if ($persistentByChat.get()[persistentChatKey(chat)] === true) {
-@@ -341,6 +392,7 @@ export function useModelMenuController({
+@@ -341,6 +397,7 @@ export function useModelMenuController({
  
      // Shown only for the active chat, and only once its owner said whether the route offers it.
      persistent: typeof persistentOn === 'boolean' ? { on: persistentOn, set: setPersistentOn } : undefined,
@@ -775,7 +914,7 @@ index 100e29a82ce40498089eed47f81f7294941b7036..83777c009184ea679c81046904747bb6
  
      daybreak: {
        on: daybreakOn,
-@@ -357,9 +409,9 @@ export function useModelMenuController({
+@@ -357,9 +414,9 @@ export function useModelMenuController({
      // scopes the switch to that session; with none it's UI state shipped on the
      // next session.create. Always stamp sessionId from this surface so a tile
      // switch never hits the primary (busy) session by accident.
@@ -787,7 +926,7 @@ index 100e29a82ce40498089eed47f81f7294941b7036..83777c009184ea679c81046904747bb6
        const afterEpoch = currentModelPickEpoch(pickLedgerKey)
        const epoch = afterEpoch !== beforeEpoch ? afterEpoch : bumpModelPickEpoch(pickLedgerKey)
  
-@@ -415,11 +467,11 @@ export function useModelMenuController({
+@@ -415,11 +472,11 @@ export function useModelMenuController({
  
        // An applied ordinary level ends Persistent at the owner. Ask it afterwards; only a pick that left the
        // switch on (the same level again) sends the off. A refused pick leaves Persistent as it was.
@@ -802,11 +941,143 @@ index 100e29a82ce40498089eed47f81f7294941b7036..83777c009184ea679c81046904747bb6
          }
        })
      }
+diff --git a/apps/desktop/src/store/persistent-mode-bare-owner.test.ts b/apps/desktop/src/store/persistent-mode-bare-owner.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..167c28cd9de3546b006c1393088d05a8aebd2689
+--- /dev/null
++++ b/apps/desktop/src/store/persistent-mode-bare-owner.test.ts
+@@ -0,0 +1,101 @@
++// @vitest-environment jsdom
++import { waitFor } from '@testing-library/react'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++
++// A bare-profile owner (an untagged chat resumed on its own profile-only pooled backend) through the REAL gateway
++// registry: its switch is watched on the socket its requests really use, not the window connection's scope.
++
++const sockets = vi.hoisted(() => [] as Array<{ connectionState: string; request: ReturnType<typeof vi.fn> }>)
++const owner = vi.hoisted(() => ({ holds: false }))
++
++vi.mock('@/hermes', async original => ({
++  ...(await original<Record<string, unknown>>()),
++  HermesGateway: class {
++    connectionState = 'closed'
++    connect = vi.fn(async () => {
++      this.connectionState = 'open'
++    })
++    request = vi.fn(async (method: string, params: Record<string, unknown>) => {
++      if (this.connectionState !== 'open') {
++        throw new Error('gateway is not connected')
++      }
++
++      return params?.key === 'persistent_reasoning' ? { value: owner.holds } : { method, params }
++    })
++    close = vi.fn()
++    onEvent = vi.fn(() => () => {})
++    onState = vi.fn(() => () => {})
++
++    constructor() {
++      sockets.push(this as never)
++    }
++  }
++}))
++
++const gateway = await import('./gateway')
++const { closeSecondaryGateways, configureGatewayRegistry, openGatewayForProfile } = gateway
++const { setPrimaryGateway, setPrimaryGatewayConnection } = gateway
++const { noteGatewaySocketState } = await import('./gateway-socket-states')
++const persistent = await import('./persistent-mode')
++const { $persistentByChat, persistentChatForOwner, persistentChatKey, watchPersistent } = persistent
++const { requestForSessionProfile } = await import('./session-request-router')
++
++beforeEach(() => {
++  sockets.length = 0
++  owner.holds = false
++  configureGatewayRegistry({ onEvent: vi.fn() })
++  closeSecondaryGateways()
++  ;(window as unknown as { hermesDesktop: unknown }).hermesDesktop = {
++    getConnection: vi.fn(async (profile: null | string) =>
++      profile ? { port: 5151, profile, token: 'secondary-token' } : { port: 4242, token: 'primary-token' }
++    )
++  }
++})
++
++afterEach(() => {
++  closeSecondaryGateways()
++  $persistentByChat.set({})
++  delete (window as unknown as { hermesDesktop?: unknown }).hermesDesktop
++})
++
++describe("a bare-profile owner's Persistent switch", () => {
++  it('is forgotten when its own socket drops, re-read when it returns, and kept on an unrelated change', async () => {
++    // A local primary with an explicit connection id, plus two profile-only pooled backends.
++    const ambientRequest = vi.fn(async () => ({}))
++    setPrimaryGateway({ connectionState: 'open', request: ambientRequest } as never, 'default')
++    setPrimaryGatewayConnection({ connectionId: 'local', mode: 'local' } as never, 'default')
++    await openGatewayForProfile('work')
++    await openGatewayForProfile('play')
++    const [work, play] = sockets
++
++    const chat = persistentChatForOwner('work', { connectionId: 'local', profile: 'default' }, 'rt-bare')
++    const request = (method: string, params?: Record<string, unknown>) =>
++      requestForSessionProfile('work', ambientRequest as never, method, params)
++    const value = () => $persistentByChat.get()[persistentChatKey(chat)]
++
++    await watchPersistent(request, chat)
++    noteGatewaySocketState()
++    expect(value()).toBe(false)
++    expect(work.request).toHaveBeenCalledWith('config.get', {
++      key: 'persistent_reasoning',
++      profile: 'work',
++      session_id: 'rt-bare'
++    })
++
++    play.connectionState = 'closed' // another socket's state changes
++    noteGatewaySocketState()
++    expect(value()).toBe(false)
++
++    work.connectionState = 'closed' // the chat's own socket drops
++    noteGatewaySocketState()
++    expect(value()).toBeUndefined()
++
++    owner.holds = true // a restarted owner answers anew
++    work.request.mockClear()
++    work.connectionState = 'open'
++    noteGatewaySocketState()
++    await waitFor(() => expect(value()).toBe(true))
++    expect(work.request).toHaveBeenCalledWith('config.get', expect.objectContaining({ profile: 'work' }))
++    expect(ambientRequest).not.toHaveBeenCalled()
++  })
++})
 diff --git a/apps/desktop/src/store/persistent-mode.ts b/apps/desktop/src/store/persistent-mode.ts
-index ea6433393a7faaf6422b080c18cedc4705e138a9..b1671948e3c8c846787bc683e6f006072ca84e74 100644
+index ea6433393a7faaf6422b080c18cedc4705e138a9..bc876fe45c0fd4d79fed30591abe8b1df7b58d4d 100644
 --- a/apps/desktop/src/store/persistent-mode.ts
 +++ b/apps/desktop/src/store/persistent-mode.ts
-@@ -149,6 +149,38 @@ export async function setPersistent(
+@@ -35,7 +35,10 @@ const watched = new Map<string, { chat: PersistentChat; request: PersistentReque
+ 
+ /** The chat a request to *owner* (a session's captured destination) belongs to, the way the tile menus name it:
+  *  an explicit route is its connection, its backend target profile on the wire and its own registry profile
+- *  for the socket; any other owner is the window's active connection and profile (*ambient*). */
++ *  for the socket; a bare profile owner other than the window's own (an untagged chat on its own pooled backend)
++ *  is that profile with no connection, the profile-only pool scope the session router dispatches it on (so the
++ *  watch follows that socket, not the window connection's); any other owner is the window's active connection
++ *  and profile (*ambient*). */
+ export function persistentChatForOwner(
+   owner: SessionOwnerScope | undefined,
+   ambient: { connectionId: string; profile: string },
+@@ -50,6 +53,12 @@ export function persistentChatForOwner(
+     }
+   }
+ 
++  const bare = typeof owner === 'string' ? owner.trim() : ''
++
++  if (bare && bare !== (ambient.profile.trim() || 'default')) {
++    return { connectionId: '', profile: bare, sessionId }
++  }
++
+   return { ...ambient, sessionId }
+ }
+ 
+@@ -149,6 +158,62 @@ export async function setPersistent(
    return !refused
  }
  
@@ -819,9 +1090,19 @@ index ea6433393a7faaf6422b080c18cedc4705e138a9..b1671948e3c8c846787bc683e6f00607
 + *  not turn the mode on. */
 +export type PickThenPersistent = 'busy' | 'on' | 'unavailable' | Exclude<PersistentPickOutcome, 'applied'>
 +
++// Chats with a pick-then-Persistent still waiting for the pick's final word: their direct switch does nothing,
++// since the row on screen is the optimistic model, not the one the chat still runs.
++const picking = new Map<string, number>()
++
++/** Whether *chat*'s switch is held by a pick-then-Persistent whose pick has not settled. */
++export function persistentPickPending(chat: PersistentChat): boolean {
++  return (picking.get(persistentChatKey(chat)) ?? 0) > 0
++}
++
 +/** Turn Persistent on for *chat* on a model it is not on yet. A model pick turns the switch off by design, so
 + *  *pick* (the chat's ordinary model pick) goes first, and the switch is turned on only once that pick is
-+ *  applied. Ends with the owner's word; nothing is left pending and nothing is stored. */
++ *  applied (a pick that rejects is refused). Ends with the owner's word; nothing is left pending and nothing
++ *  is stored. */
 +export async function pickThenPersistent(
 +  request: PersistentRequester,
 +  chat: PersistentChat,
@@ -831,7 +1112,21 @@ index ea6433393a7faaf6422b080c18cedc4705e138a9..b1671948e3c8c846787bc683e6f00607
 +    return 'busy'
 +  }
 +
-+  const picked = await pick()
++  const key = persistentChatKey(chat)
++  picking.set(key, (picking.get(key) ?? 0) + 1)
++  let picked: PersistentPickOutcome
++
++  try {
++    picked = await pick().catch(() => 'refused' as const)
++  } finally {
++    const left = (picking.get(key) ?? 1) - 1
++
++    if (left > 0) {
++      picking.set(key, left)
++    } else {
++      picking.delete(key)
++    }
++  }
 +
 +  if (picked !== 'applied') {
 +    return picked

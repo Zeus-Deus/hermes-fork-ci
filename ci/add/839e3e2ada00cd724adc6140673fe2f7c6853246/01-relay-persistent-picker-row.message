@@ -25,17 +25,20 @@ pick's final word is "applied" and it is still the surface's newest
 pick (a pick turns the mode off by design): a guarded pick waits for
 its confirmation dialog, a pick queued for the next turn or a busy
 chat ends off with the notice, and a declined or overtaken pick ends
-off quietly. Nothing is stored: the switch stays a property of the
-running chat. The current model's row and the effort pill still show
+off quietly. Until that pick has its final word, the chat's own switch
+does nothing (the row on screen is the model the chat may not run
+yet). Nothing is stored: the switch stays a property of the running
+chat. The current model's row and the effort pill still show
 exactly what the owner reports, and every Persistent read and write
 now goes to the chat's own owner (its connection and backend
-profile), the way a typed /reasoning persistent does, instead of the
-window's gateway.
+profile, or the bare profile an untagged chat's own backend serves),
+the way a typed /reasoning persistent does, instead of the window's
+gateway.
 
 A new chat that has no session yet shows no switch: the typed
 /reasoning persistent, which creates the chat's session first, is the
 way in there.
 
 Fork-Patch: relay-persistent-picker-row
-Fork-Source: local f62b87089aeecfbfbfbf693c02f4bf1994b93f55
+Fork-Source: local 4b336b077d059ef1de7870729bee50fd6457c74f
 Fork-Test: red
