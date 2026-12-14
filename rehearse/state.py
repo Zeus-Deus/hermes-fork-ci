@@ -475,6 +475,8 @@ def official_writes_per_home(path: str, fork: dict, official: dict) -> bool:
     twin = ".hermes/" + path[len(PROFILE_HOME):]
     if twin not in official["files"]:
         return False
+    if path.endswith(".json") and (path not in fork["keys"] or twin not in official["keys"]):
+        return False  # a copy the capture could not parse (or skipped) was not compared: no exception
     return set(fork["keys"].get(path, [])) <= set(official["keys"].get(twin, []))
 
 

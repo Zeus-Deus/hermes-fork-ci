@@ -1,6 +1,6 @@
 """The shape comparison of the live drill: which files only the build wrote count as a failure."""
 from contextlib import redirect_stdout
-from importlib.util import module_from_spec, spec_from_file_location
+from importlib.util import find_spec, module_from_spec, spec_from_file_location
 from io import StringIO
 import json
 from pathlib import Path
@@ -41,10 +41,24 @@ def marked(lines, *kinds):
 class ShapeDiffTest(unittest.TestCase):
     def test_the_per_home_tick_files_in_a_profile_are_not_a_failure_when_official_wrote_them_by_default(self):
         official = COMMON + TICK
-        code, lines = diff(official + [PROFILE + 'last-run', PROFILE + 'results.json'], official)
+        code, lines = diff(official + [PROFILE + 'last-run', PROFILE + 'results.json'], official,
+                           fork_keys={DEFAULT + 'results.json': [], PROFILE + 'results.json': []},
+                           official_keys={DEFAULT + 'results.json': []})
         self.assertEqual(code, 0, lines)
         self.assertEqual(marked(lines, 'FAIL', 'REVIEW'), [])
         self.assertEqual(len(marked(lines, 'NOTE: ' + PROFILE)), 2, lines)
+
+    def test_the_marker_alone_needs_no_parsed_content(self):
+        official = COMMON + TICK
+        self.assertEqual(diff(official + [PROFILE + 'last-run'], official)[0], 0)
+
+    def test_a_results_file_the_capture_could_not_parse_still_fails(self):
+        official = COMMON + TICK
+        for fork_keys, official_keys in (({}, {DEFAULT + 'results.json': []}),
+                                         ({PROFILE + 'results.json': []}, {})):
+            code, lines = diff(official + [PROFILE + 'results.json'], official,
+                               fork_keys=fork_keys, official_keys=official_keys)
+            self.assertEqual(code, 1, (fork_keys, official_keys, lines))
 
     def test_they_still_fail_when_official_wrote_them_nowhere(self):
         code, lines = diff(COMMON + [PROFILE + 'last-run'], COMMON)
@@ -89,6 +103,49 @@ class ShapeDiffTest(unittest.TestCase):
 
     def test_equal_homes_have_no_differences(self):
         self.assertEqual(diff(COMMON, COMMON)[0], 0)
+
+
+@unittest.skipUnless(find_spec('yaml'), 'the capture needs PyYAML, as the rehearsal image has')
+class CapturedHomesTest(unittest.TestCase):
+    """The same rule through the real capture: two homes on disk, shape() on each, then shapediff()."""
+
+    def run_drill(self, profile_results):
+        with TemporaryDirectory() as tmp:
+            reports = []
+            for side in ('fork', 'official'):
+                home = Path(tmp) / side
+                checks = home / '.hermes' / 'plugin-update-checks'
+                checks.mkdir(parents=True)
+                (checks / 'last-run').write_text('')
+                (checks / 'results.json').write_text('[]\n')
+                profile = home / '.hermes' / 'profiles' / 'work'
+                profile.mkdir(parents=True)
+                (profile / 'config.yaml').write_text('model: {}\n')
+                if side == 'fork':
+                    (profile / 'plugin-update-checks').mkdir()
+                    (profile / 'plugin-update-checks' / 'last-run').write_text('')
+                    (profile / 'plugin-update-checks' / 'results.json').write_text(profile_results)
+                report = Path(tmp) / f'{side}.json'
+                with redirect_stdout(StringIO()):
+                    self.assertEqual(state.shape(SimpleNamespace(home=str(home), out=str(report))), 0)
+                reports.append(str(report))
+            out = StringIO()
+            with redirect_stdout(out):
+                code = state.shapediff(SimpleNamespace(fork=reports[0], official=reports[1]))
+        return code, out.getvalue().splitlines()
+
+    def test_a_profile_that_got_its_check_first_passes(self):
+        code, lines = self.run_drill('[]\n')
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(marked(lines, 'FAIL', 'REVIEW'), [])
+
+    def test_a_malformed_results_file_fails(self):
+        code, lines = self.run_drill('{not json')
+        self.assertEqual(code, 1, lines)
+
+    def test_a_results_file_with_a_key_official_did_not_write_fails(self):
+        code, lines = self.run_drill('[{"name": "x", "made_up": 1}]\n')
+        self.assertEqual(code, 1, lines)
 
 
 if __name__ == '__main__':
