@@ -461,6 +461,21 @@ def shape(args) -> int:
 
 
 PROFILE_HOME = ".hermes/profiles/<profile>/"  # NORMALISE's name for any named profile's home
+# Files official's own gateway writes once per served home on its housekeeping tick (the plugin update
+# check: hermes_cli/plugins_cadence.py, reached through profile_scoped_chore in gateway/run.py). A profile
+# created during the drill gets them one tick later, so which leg has them at the capture is timing.
+PER_HOME_TICK_FILES = {"plugin-update-checks/last-run", "plugin-update-checks/results.json"}
+
+
+def official_writes_per_home(path: str, fork: dict, official: dict) -> bool:
+    """A profile's copy of a per-home tick file, when official wrote that file in its default home in this
+    run and the build's copy holds no key official's does not."""
+    if not path.startswith(PROFILE_HOME) or path[len(PROFILE_HOME):] not in PER_HOME_TICK_FILES:
+        return False
+    twin = ".hermes/" + path[len(PROFILE_HOME):]
+    if twin not in official["files"]:
+        return False
+    return set(fork["keys"].get(path, [])) <= set(official["keys"].get(twin, []))
 
 
 def state_entry(path: str) -> str:
@@ -479,10 +494,7 @@ def shapediff(args) -> int:
     official_entries = {state_entry(p) for p in official["files"]}
     for path in sorted(set(fork["files"]) - set(official["files"])):
         entry = state_entry(path)
-        if path.startswith(PROFILE_HOME) and ".hermes/" + path[len(PROFILE_HOME):] in official["files"]:
-            # A profile is a home like the default one, and official wrote this very file in its default
-            # home in this run. Whether a profile has it by the time of the capture is timing: per-home
-            # background work (the gateway's housekeeping tick) reaches a new profile a tick later.
+        if entry not in official_entries and official_writes_per_home(path, fork, official):
             say(f"NOTE: {path}: official wrote the same file in its default home, not yet in a profile")
         elif entry not in official_entries:
             say(f"FAIL: top-level state entry only the fork writes: {entry} (file {path})")

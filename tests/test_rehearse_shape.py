@@ -9,20 +9,23 @@ from types import SimpleNamespace
 import unittest
 
 _spec = spec_from_file_location('rehearse_state', Path(__file__).resolve().parent.parent / 'rehearse' / 'state.py')
+assert _spec is not None and _spec.loader is not None
 state = module_from_spec(_spec)
 _spec.loader.exec_module(state)
 
 COMMON = ['.hermes/config.yaml', '.hermes/state.db', '.hermes/profiles/<profile>/config.yaml']
-CHECK = 'plugin-update-checks/last-run'
+DEFAULT = '.hermes/plugin-update-checks/'
+PROFILE = '.hermes/profiles/<profile>/plugin-update-checks/'
+TICK = [DEFAULT + 'last-run', DEFAULT + 'results.json']
 
 
-def diff(fork_files, official_files):
-    """(exit code, output lines) of shapediff for two homes that differ only in their file names."""
+def diff(fork_files, official_files, fork_keys=None, official_keys=None):
+    """(exit code, output lines) of shapediff for two captured homes."""
     with TemporaryDirectory() as tmp:
         paths = []
-        for name, files in (('fork', fork_files), ('official', official_files)):
+        for name, files, keys in (('fork', fork_files, fork_keys), ('official', official_files, official_keys)):
             path = Path(tmp) / f'{name}.json'
-            path.write_text(json.dumps({'files': sorted(files), 'runtime': [], 'sqlite': {}, 'keys': {},
+            path.write_text(json.dumps({'files': sorted(files), 'runtime': [], 'sqlite': {}, 'keys': keys or {},
                                         'versions': {}, 'enums': {}, 'unreadable': []}))
             paths.append(str(path))
         out = StringIO()
@@ -31,29 +34,58 @@ def diff(fork_files, official_files):
     return code, out.getvalue().splitlines()
 
 
+def marked(lines, *kinds):
+    return [line for line in lines if line.startswith(kinds)]
+
+
 class ShapeDiffTest(unittest.TestCase):
-    def test_a_profile_copy_of_a_file_official_wrote_in_its_default_home_is_not_a_failure(self):
-        both = COMMON + ['.hermes/' + CHECK]
-        code, lines = diff(both + ['.hermes/profiles/<profile>/' + CHECK], both)
+    def test_the_per_home_tick_files_in_a_profile_are_not_a_failure_when_official_wrote_them_by_default(self):
+        official = COMMON + TICK
+        code, lines = diff(official + [PROFILE + 'last-run', PROFILE + 'results.json'], official)
         self.assertEqual(code, 0, lines)
-        self.assertEqual([line for line in lines if line.startswith(('FAIL', 'REVIEW'))], [])
-        self.assertTrue(any(line.startswith('NOTE: .hermes/profiles/<profile>/' + CHECK) for line in lines), lines)
+        self.assertEqual(marked(lines, 'FAIL', 'REVIEW'), [])
+        self.assertEqual(len(marked(lines, 'NOTE: ' + PROFILE)), 2, lines)
 
-    def test_a_profile_entry_official_wrote_nowhere_still_fails(self):
-        code, lines = diff(COMMON + ['.hermes/profiles/<profile>/' + CHECK], COMMON)
+    def test_they_still_fail_when_official_wrote_them_nowhere(self):
+        code, lines = diff(COMMON + [PROFILE + 'last-run'], COMMON)
         self.assertEqual(code, 1, lines)
-        self.assertTrue(any(line.startswith('FAIL: top-level state entry only the fork writes: '
-                                            '.hermes/profiles/<profile>/plugin-update-checks') for line in lines), lines)
+        self.assertTrue(marked(lines, 'FAIL: top-level state entry only the fork writes: ' + PROFILE.rstrip('/')), lines)
 
-    def test_only_the_same_file_counts_not_its_directory(self):
-        official = COMMON + ['.hermes/plugin-update-checks/last-run']
-        code, lines = diff(official + ['.hermes/profiles/<profile>/plugin-update-checks/other.json'], official)
+    def test_another_file_in_that_directory_still_fails(self):
+        official = COMMON + TICK
+        code, lines = diff(official + [PROFILE + 'other.json'], official)
         self.assertEqual(code, 1, lines)
+
+    def test_another_profile_file_official_wrote_only_by_default_still_fails(self):
+        official = COMMON + ['.hermes/gateway-starts.log']
+        code, lines = diff(official + ['.hermes/profiles/<profile>/gateway-starts.log'], official)
+        self.assertEqual(code, 1, lines)
+
+    def test_a_tick_file_with_a_key_official_did_not_write_still_fails(self):
+        official = COMMON + TICK
+        code, lines = diff(official + [PROFILE + 'results.json'], official,
+                           fork_keys={PROFILE + 'results.json': ['[].name', '[].applied_at']},
+                           official_keys={DEFAULT + 'results.json': ['[].name']})
+        self.assertEqual(code, 1, lines)
+
+    def test_a_tick_file_with_the_keys_official_wrote_passes(self):
+        official = COMMON + TICK
+        code, lines = diff(official + [PROFILE + 'results.json'], official,
+                           fork_keys={PROFILE + 'results.json': ['[].name']},
+                           official_keys={DEFAULT + 'results.json': ['[].name', '[].latest']})
+        self.assertEqual(code, 0, lines)
+
+    def test_a_review_line_stays_a_review_line(self):
+        # Official's profile has the marker but not the results: the extra file was a REVIEW before and is now.
+        official = COMMON + TICK + [PROFILE + 'last-run']
+        code, lines = diff(official + [PROFILE + 'results.json'], official)
+        self.assertEqual(code, 3, lines)
+        self.assertEqual(marked(lines, 'REVIEW'), ['REVIEW: fork also creates ' + PROFILE + 'results.json'])
 
     def test_a_default_home_entry_only_the_build_wrote_still_fails(self):
-        code, lines = diff(COMMON + ['.hermes/' + CHECK], COMMON)
+        code, lines = diff(COMMON + TICK, COMMON)
         self.assertEqual(code, 1, lines)
-        self.assertTrue(any('.hermes/plugin-update-checks' in line and line.startswith('FAIL') for line in lines), lines)
+        self.assertEqual(len(marked(lines, 'FAIL')), 2, lines)
 
     def test_equal_homes_have_no_differences(self):
         self.assertEqual(diff(COMMON, COMMON)[0], 0)
