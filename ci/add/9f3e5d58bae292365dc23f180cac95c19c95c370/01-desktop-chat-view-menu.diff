@@ -1,0 +1,152 @@
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.test.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.test.tsx
+index bce9f56aeb8f0ef40f920ae0c6e5119b41e400ff..c61fa79f78c90c4079bfb2ea55b0e122236a9533 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.test.tsx
+@@ -4,6 +4,7 @@ import { useState } from 'react'
+ import { afterEach, beforeEach, expect, it } from 'vitest'
+ 
+ import { RootTooltipProvider } from '@/components/ui/tooltip'
++import { registry } from '@/contrib'
+ import { en } from '@/i18n/en'
+ import { setSidebarShowArchived } from '@/store/layout'
+ import { setPortalSidebarStyle } from '@/store/portal-sidebar-style'
+@@ -25,6 +26,37 @@ function Head() {
+   )
+ }
+ 
++it('offers only opted-in sidebar views and restores the static heading on unload', async () => {
++  const other = registry.register({ area: 'panes', id: 'notes', title: 'Notes', data: { placement: 'left' } })
++  const button = () => screen.queryByRole('button', { name: en.simplifiedAgents.chats })
++  render(<Head />)
++  expect(button()).toBeNull()
++  let dispose = () => {}
++  try {
++    act(() => {
++      dispose = registry.register({
++        area: 'panes',
++        id: 'review:queue',
++        title: 'Review queue',
++        data: { placement: 'left', chatSidebarView: true, dock: { pane: 'sessions', pos: 'center' } }
++      })
++    })
++    const trigger = screen.getByRole('button', { name: en.simplifiedAgents.chats })
++    fireEvent.keyDown(trigger, { key: 'Enter' })
++    expect(await screen.findByText('Review queue')).toBeTruthy()
++    expect(screen.queryByText('Notes')).toBeNull()
++    act(() => dispose())
++    expect(button()).toBeNull()
++    expect(screen.queryByText('Review queue')).toBeNull()
++    expect(screen.getByText(en.simplifiedAgents.chats)).toBeTruthy()
++  } finally {
++    act(() => {
++      dispose()
++      other()
++    })
++  }
++})
++
+ const filterButtons = () => screen.queryAllByRole('button', { name: en.sidebar.filter.filters })
+ const inSearchField = (button: HTMLElement) => Boolean(button.closest('.portal-sidebar-search-row'))
+ 
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
+index b3a60f990fc398120f73f49cfb4dd53a8a272458..c96c28dc83d9b6b8a22dc6aa1808d3e35a58af79 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
+@@ -1,13 +1,16 @@
+ import { useStore } from '@nanostores/react'
+ import { type RefObject, useCallback, useEffect, useId, useRef, useState } from 'react'
+ 
++import { revealTreePane } from '@/components/pane-shell/tree/store'
+ import { Button } from '@/components/ui/button'
+ import { Codicon } from '@/components/ui/codicon'
++import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+ import { KbdCombo } from '@/components/ui/kbd'
+ import { SearchField } from '@/components/ui/search-field'
+ import { Tip } from '@/components/ui/tooltip'
++import { useContributions } from '@/contrib'
+ import { useI18n } from '@/i18n'
+-import { Search } from '@/lib/icons'
++import { Check, ChevronDown, Search } from '@/lib/icons'
+ import { useStoreSelector } from '@/lib/use-session-slice'
+ import { recordIaAction } from '@/store/ia-metrics'
+ import { $bindings, bindingsFor } from '@/store/keybinds'
+@@ -72,6 +75,51 @@ function useFilterInHeader(searchOpen: boolean): boolean {
+   return !condensed || (customized && !searchOpen)
+ }
+ 
++/** Use the existing pane registry so a disabled view disappears with its pane. */
++function ChatViewHeading({ title }: { title: string }) {
++  const views = useContributions('panes').filter(pane => {
++    const data = pane.data as
++      | { chatSidebarView?: boolean; placement?: string; dock?: { pane?: string; pos?: string } }
++      | undefined
++    return (
++      pane.id !== 'sessions' &&
++      typeof pane.title === 'string' &&
++      pane.title.trim() &&
++      data?.chatSidebarView === true &&
++      data.placement === 'left' &&
++      data.dock?.pane === 'sessions' &&
++      data.dock.pos === 'center'
++    )
++  })
++  const heading = <span className="portal-sidebar-wordmark">{title}</span>
++
++  if (!views.length) {
++    return heading
++  }
++
++  return (
++    <DropdownMenu>
++      <DropdownMenuTrigger asChild>
++        <button className="flex min-w-0 items-center gap-2 [-webkit-app-region:no-drag]" type="button">
++          {heading}
++          <ChevronDown aria-hidden className="shrink-0 text-(--ui-text-secondary)" size={16} />
++        </button>
++      </DropdownMenuTrigger>
++      <DropdownMenuContent align="start" className="min-w-40">
++        <DropdownMenuItem aria-current="true">
++          {title}
++          <Check aria-hidden className="ml-auto" size={16} />
++        </DropdownMenuItem>
++        {views.map(view => (
++          <DropdownMenuItem key={view.id} onSelect={() => revealTreePane(view.id)}>
++            {view.title}
++          </DropdownMenuItem>
++        ))}
++      </DropdownMenuContent>
++    </DropdownMenu>
++  )
++}
++
+ /** The chats column header (HADESK-265): "Chats" heading (brand lives in the Global Nav Sidebar),
+  *  with filter & search controls at the end. */
+ export function PortalSidebarHead({ search }: { search: PortalSidebarSearch }) {
+@@ -86,9 +134,12 @@ export function PortalSidebarHead({ search }: { search: PortalSidebarSearch }) {
+   return (
+     <div className="portal-sidebar-head" data-window-drag="">
+       <div className="portal-sidebar-brand">
+-        <span className="portal-sidebar-wordmark">{t.simplifiedAgents.chats}</span>
++        <ChatViewHeading title={t.simplifiedAgents.chats} />
+       </div>
+-      <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]" data-slot="portal-sidebar-head-actions">
++      <div
++        className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
++        data-slot="portal-sidebar-head-actions"
++      >
+         {hasUnread ? (
+           <Tip label={t.sidebar.markAllRead}>
+             <Button
+diff --git a/apps/docs/content/en/developer-guide/desktop-plugin-sdk.md b/apps/docs/content/en/developer-guide/desktop-plugin-sdk.md
+index 212ae7e6e507335837539315b8699f3031a726d8..13076e90be21a1ebfcb4849ca648c7da55bb29a4 100644
+--- a/apps/docs/content/en/developer-guide/desktop-plugin-sdk.md
++++ b/apps/docs/content/en/developer-guide/desktop-plugin-sdk.md
+@@ -314,6 +314,8 @@ ctx.register({
+ })
+ ```
+ 
++To offer an alternative chat list from the redesigned **Chats** heading, register a titled pane with `data: { placement: 'left', dock: { pane: 'sessions', pos: 'center' }, chatSidebarView: true }`. Choosing it reveals that pane, not a new conversation. Your view can return to Chats with `host.revealPane('sessions')`. The heading goes back to plain text when the last eligible pane unregisters. Keep a palette entry for older versions, which ignore this flag.
++
+ `placement` is `'main' | 'left' | 'right' | 'top' | 'bottom'`. To land on a
+ specific **edge** instead of stacking, add a `dock` gesture — the same thing as
+ dragging onto a pane's drop chip:

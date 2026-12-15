@@ -1,0 +1,14 @@
+{
+  "build": "v0.0.11",
+  "base": "3158e0779add50282a6fa69e16e4eb2a26a9a623",
+  "seed": "48620e49b2fa7805d4a5b02ce08651899b72c16e",
+  "tip": "f91bb7dcd8c41a95c42012265bf8070af9527641",
+  "commits": [
+    {
+      "name": "01-desktop-chat-view-menu",
+      "author": "Zeus-Deus",
+      "email": "100132710+Zeus-Deus@users.noreply.github.com",
+      "date": "2026-12-15T14:55:50+01:00"
+    }
+  ]
+}

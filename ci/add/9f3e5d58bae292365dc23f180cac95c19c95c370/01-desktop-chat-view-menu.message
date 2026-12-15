@@ -1,0 +1,5 @@
+feat(desktop): let chat sidebar panes opt into the Chats heading menu
+
+Fork-Patch: desktop-chat-view-menu
+Fork-Source: Zeus-Deus:feat/sidebar-view-switcher 03dcb779360d8b630b2f948bba298dbd203ed4de
+Fork-Test: red
