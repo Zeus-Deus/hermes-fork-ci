@@ -1,0 +1,7 @@
+feat(desktop): choose Persistent before the first message
+
+Keep the choice in memory on a fresh primary draft. Confirm the mode on the new session with its own gateway before publishing it, attaching files or running a slash kickoff. Refuse an unconfirmed session and leave the draft available for retry.
+
+Fork-Patch: desktop-persistent-draft
+Fork-Source: local fb55064bcd6361de3ce9d3eea6307c2c3f1f1a6d
+Fork-Test: red

@@ -1,0 +1,854 @@
+diff --git a/apps/desktop/src/app/chat/composer/reasoning-pill.test.tsx b/apps/desktop/src/app/chat/composer/reasoning-pill.test.tsx
+index 9bf1365f0447cdf6c0ac16904ff5bb4e79e7c854..a8b2bbc5a34bd02a3e88d731cf9a7c316c01614e 100644
+--- a/apps/desktop/src/app/chat/composer/reasoning-pill.test.tsx
++++ b/apps/desktop/src/app/chat/composer/reasoning-pill.test.tsx
+@@ -11,13 +11,15 @@ import { DropdownMenu, DropdownMenuContent } from '@/components/ui/dropdown-menu
+ import { I18nProvider } from '@/i18n'
+ import { createClientSessionState } from '@/lib/chat-runtime'
+ import { queryClient } from '@/lib/query-client'
++import { $persistentByChat, $persistentChatOf } from '@/store/persistent-mode'
+ import {
+   $activeSessionId,
++  $currentModel,
++  $currentProvider,
+   $defaultReasoningEffort,
+   $selectedStoredSessionId,
+   setCurrentReasoningEffort
+ } from '@/store/session'
+-import { $persistentByChat, $persistentChatOf } from '@/store/persistent-mode'
+ import { $sessionStates, publishSessionState } from '@/store/session-states'
+ import { $shellChoice } from '@/store/shell-variant'
+ 
+@@ -332,6 +334,40 @@ describe('ReasoningPill', () => {
+     expect(classicRender.baseElement.querySelector('[data-slot="reasoning-menu-context"]')).toBeNull()
+   })
+ 
++  it('arms and cancels Persistent in a fresh composer without a runtime or a config write', async () => {
++    $currentModel.set('gpt-a-900k')
++    $currentProvider.set('custom:relay')
++    const request = vi.fn(async () => ({
++      providers: [
++        {
++          slug: 'relay',
++          aliases: ['custom:relay'],
++          models: ['gpt-a', 'gpt-a-900k'],
++          persistent_models: ['gpt-a'],
++          capabilities: { 'gpt-a': { reasoning: true } }
++        }
++      ]
++    }))
++    render(
++      <QueryClientProvider client={queryClient}>
++        <I18nProvider configClient={null} initialLocale="en">
++          <ReasoningPill disabled={false} model={modelState()} />
++          <DropdownMenu modal={false} open>
++            <DropdownMenuContent>
++              <ReasoningMenuPanel onSelectModel={vi.fn()} requestGateway={request as never} />
++            </DropdownMenuContent>
++          </DropdownMenu>
++        </I18nProvider>
++      </QueryClientProvider>
++    )
++    fireEvent.click(await screen.findByRole('switch', { name: 'Persistent' }))
++    await waitFor(() => expect(screen.getByTestId('reasoning-pill').textContent).toBe('Persistent'))
++    fireEvent.click(screen.getByRole('switch', { name: 'Persistent' }))
++    await waitFor(() => expect(screen.getByTestId('reasoning-pill').textContent).not.toBe('Persistent'))
++    expect(request).toHaveBeenCalledTimes(1)
++    expect(request).toHaveBeenCalledWith('model.options', expect.anything())
++  })
++
+   it("shows the active chat's Persistent switch from its owner, flips it there, hides it without one", async () => {
+     let owner: boolean | 'unknown-key' = false
+     const requestSpy = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+diff --git a/apps/desktop/src/app/chat/composer/reasoning-pill.tsx b/apps/desktop/src/app/chat/composer/reasoning-pill.tsx
+index 65eb8e16c5c825bda459c8453a60b3636e592200..ad79bef259091424eb5addf1268220db1d09e95a 100644
+--- a/apps/desktop/src/app/chat/composer/reasoning-pill.tsx
++++ b/apps/desktop/src/app/chat/composer/reasoning-pill.tsx
+@@ -14,6 +14,7 @@ import { useI18n } from '@/i18n'
+ import { ChevronDown } from '@/lib/icons'
+ import { reasoningEffortClamp, reasoningEffortLabel } from '@/lib/reasoning-effort'
+ import { cn } from '@/lib/utils'
++import { $draftPersistent, draftScope } from '@/store/draft-persistent'
+ import { $persistentByChat, $persistentChatOf, persistentShown } from '@/store/persistent-mode'
+ import { $defaultReasoningEffort } from '@/store/session'
+ 
+@@ -42,7 +43,10 @@ export function ReasoningPill({ disabled, model }: { disabled: boolean; model: C
+   // The owner's word only: re-read on menu open, turn end, accepted picks and reconnect (store/persistent-mode).
+   const persistentByChat = useStore($persistentByChat)
+   const persistentChatOf = useStore($persistentChatOf)
+-  const persistent = persistentShown(persistentByChat, persistentChatOf, sessionId)
++  const draft = useStore($draftPersistent)
++  const persistent = sessionId
++    ? persistentShown(persistentByChat, persistentChatOf, sessionId)
++    : view.kind === 'primary' && !!draft && draft.scope === draftScope()
+   const reasoningEffortWire = useStore(view.$reasoningEffortWire)
+   const pending = useStore(view.$reasoningEffortPending)
+   const defaultEffort = useStore($defaultReasoningEffort)
+diff --git a/apps/desktop/src/app/session/hooks/profile-rail-fresh-chat-owner.test.tsx b/apps/desktop/src/app/session/hooks/profile-rail-fresh-chat-owner.test.tsx
+index 4b121b05b172a86c54ed6bc1c10fce69a6975a69..89017e68dadad2043f4bcb5cb7d66f77adeac09f 100644
+--- a/apps/desktop/src/app/session/hooks/profile-rail-fresh-chat-owner.test.tsx
++++ b/apps/desktop/src/app/session/hooks/profile-rail-fresh-chat-owner.test.tsx
+@@ -9,6 +9,7 @@ import { prepareDefaultNewSession } from '@/app/session/new-session-route'
+ import { getSession } from '@/hermes'
+ import { stampRowsWithOwningConnection } from '@/lib/session-owner-stamp'
+ import { $defaultProfileRoute } from '@/store/default-profile'
++import { armDraftPersistent, clearDraftPersistent, draftScope } from '@/store/draft-persistent'
+ import {
+   activeGateway,
+   activeGatewayConnectionId,
+@@ -17,6 +18,7 @@ import {
+   configureGatewayRegistry,
+   setPrimaryGateway
+ } from '@/store/gateway'
++import { $persistentByChat, $persistentChatOf, persistentShown } from '@/store/persistent-mode'
+ import {
+   $activeGatewayProfile,
+   $newChatConnectionId,
+@@ -413,6 +415,7 @@ describe('profile rail: a fresh Omar chat keeps its exact registry owner across
+ 
+   afterEach(() => {
+     cleanup()
++    clearDraftPersistent()
+     closeSecondaryGateways()
+     setSessions([])
+     setActiveSessionId(null)
+@@ -655,6 +658,92 @@ describe('profile rail: a fresh Omar chat keeps its exact registry owner across
+     expect(registryOnEvent.mock.calls.filter(([event]) => event.type === 'session.reclaimed')).toEqual([])
+   }
+ 
++  const file = {
++    id: 'attachment',
++    kind: 'file' as const,
++    label: 'notes',
++    path: '/staged/notes',
++    stagedUpload: { install_id: 'test', path: '/staged/notes', profile_home: '/profile' }
++  }
++
++  it('a delayed slash cannot use a later draft, even if it armed the same model', async () => {
++    const { handle, omarSocket } = await bootProfileRailOmar()
++    armDraftPersistent(draftScope(), 'gpt-a')
++    const pending = handle.submitText('/goal private')
++    armDraftPersistent(draftScope(), 'gpt-a')
++    await expect(pending).resolves.toBe(false)
++    expect(calls(omarSocket)).not.toContain('session.create')
++    expect(calls(omarSocket)).not.toContain('slash.exec')
++  })
++
++  it('does not upload or send when the profile changes during confirmation', async () => {
++    const { handle, omarSocket, primary } = await bootProfileRailOmar()
++    $newChatRoute.set({ connectionId: SOURCE_ID, profile: 'omar', targetProfile: 'backend' })
++    armDraftPersistent(draftScope(), 'gpt-a')
++    omarSocket.request.mockImplementation(async (method, params = {}) => {
++      const reply = answer(omarSocket, method, params)
++      if (method === 'session.create') {
++        return { ...reply, info: { model: 'gpt-a', provider: 'relay' } }
++      }
++      if (method === 'config.set') {
++        selectProfile('default')
++        return { key: params.key, scope: 'session', value: true }
++      }
++
++      return reply
++    })
++    await expect(handle.submitText('private', { attachments: [file] })).resolves.toBe(false)
++    for (const method of ['session.create', 'config.set', 'session.close']) {
++      expect(omarSocket.request).toHaveBeenCalledWith(method, expect.objectContaining({ profile: 'backend' }))
++    }
++    for (const socket of [primary, ...sockets]) {
++      expect(calls(socket)).not.toContain('file.attach')
++      expect(calls(socket)).not.toContain('prompt.submit')
++    }
++  })
++
++  it.each(['first prompt', '/goal first prompt'])('confirms Persistent on the creating owner before %s', async text => {
++    const { handle, omarSocket } = await bootProfileRailOmar()
++    armDraftPersistent(draftScope(), 'gpt-a')
++    omarSocket.request.mockImplementation(async (method, params = {}) => {
++      const reply = answer(omarSocket, method, params)
++      if (method === 'session.create') {
++        return { ...reply, info: { model: 'gpt-a', provider: 'relay' } }
++      }
++      if (method === 'config.set') {
++        return { key: params.key, scope: 'session', value: true }
++      }
++      if (method === 'config.get' && params.key === 'persistent_reasoning') {
++        return { key: params.key, scope: 'session', value: true }
++      }
++      if (method === 'file.attach') {
++        return { attached: true, ref_text: '@notes' }
++      }
++      if (method === 'slash.exec') {
++        return { type: 'send', message: 'first prompt' }
++      }
++
++      return reply
++    })
++    const slash = text.startsWith('/')
++    await expect(handle.submitText(text, slash ? {} : { attachments: [file] })).resolves.toBe(true)
++    expect(persistentShown($persistentByChat.get(), $persistentChatOf.get(), RUNTIME_ID)).toBe(true)
++    expect(omarSocket.request).toHaveBeenCalledWith(
++      'config.set',
++      expect.objectContaining({
++        key: 'persistent_reasoning',
++        profile: 'omar',
++        session_id: RUNTIME_ID,
++        value: true
++      })
++    )
++    expect(
++      calls(omarSocket).filter(method =>
++        ['session.create', 'config.set', 'slash.exec', 'file.attach', 'prompt.submit'].includes(method)
++      )
++    ).toEqual(['session.create', 'config.set', slash ? 'slash.exec' : 'file.attach', 'prompt.submit'])
++  })
++
+   it('session.create and both prompt.submit calls ride the SAME conn:homelab::omar socket', async () => {
+     const { ambientRequest, handle, omarSocket, primary } = await bootProfileRailOmar()
+ 
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
+index 54ba2eeafea523f8dd854db6c048ca00c799bdd9..5fae88c2d3e2fd9a03b23a9e39d69cce4ecaa09d 100644
+--- a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
+@@ -32,6 +32,7 @@ import { markCompressDeferred } from '@/store/compaction'
+ import { $composerAttachments, setComposerDraft } from '@/store/composer'
+ import { $activeConnectionId } from '@/store/connections'
+ import { beginProfilePick } from '@/store/default-profile'
++import { $draftPersistent } from '@/store/draft-persistent'
+ import { noteCommittedDraftOwner } from '@/store/draft-url-sync'
+ import { activeGatewayConnectionId } from '@/store/gateway'
+ import { applyGoalStatusText } from '@/store/goals'
+@@ -255,6 +256,8 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+       const initialRuntimeId = options?.sessionId ?? activeSessionIdRef.current
+       const initialSelectedId = selectedStoredSessionIdRef.current
+       const initialRoutedId = getRoutedStoredSessionId()
++      const armed = $draftPersistent.get()
++      let armedCreation: Promise<null | string> | undefined
+ 
+       let submitted = true
+ 
+@@ -290,6 +293,9 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+           : undefined
+ 
+         if (prepared) {
++          if (!initialStoredId && !initialRuntimeId && armed !== $draftPersistent.get()) {
++            return false
++          }
+           return await submitPromptText(prepared.text, {
+             ...retryOptions,
+             sessionId: initialRuntimeId ?? undefined,
+@@ -319,7 +325,36 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+       const ensureSessionId = async (sessionHint?: string, preview?: null | string) =>
+         resolveTargetSessionId({
+           activeRuntimeId: initialRuntimeId,
+-          createSession: () => createBackendSessionForSend(preview),
++          createSession: () => {
++            // Grammar discovery can yield before the first command. Never let a late slash consume
++            // another draft's switch; pin the rest of this sequence to the same creation result.
++            if (armedCreation) {
++              return armedCreation
++            }
++            if (armed !== $draftPersistent.get()) {
++              submitted = false
++
++              return Promise.resolve(null)
++            }
++            if (!armed) {
++              return createBackendSessionForSend(preview)
++            }
++            armedCreation = createBackendSessionForSend(preview).then(
++              id => {
++                submitted = submitted && !!id
++
++                return id
++              },
++              () => {
++                // withSlashOutput reports the unavailable session once.
++                submitted = false
++
++                return null
++              }
++            )
++
++            return armedCreation
++          },
+           explicitRuntimeId: sessionHint,
+           getRuntimeIdForStoredSession,
+           requestGateway,
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/submit.ts b/apps/desktop/src/app/session/hooks/use-prompt-actions/submit.ts
+index 1bcdd33623211e88556da02875efde48c0b1f94b..46f717d14b35cfb519cda91bfda46fa8460c5725 100644
+--- a/apps/desktop/src/app/session/hooks/use-prompt-actions/submit.ts
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/submit.ts
+@@ -24,6 +24,7 @@ import {
+   revokeDiscardedAttachmentPreviews
+ } from '@/store/composer'
+ import { queuePausedOnLostTurn, serverOwnsComposerQueue } from '@/store/composer-queue'
++import { $draftPersistent } from '@/store/draft-persistent'
+ import { $hudMode } from '@/store/hud'
+ import { noteSentMessage } from '@/store/ia-first-result'
+ import { noteDesktopChatSession } from '@/store/native-notifications'
+@@ -629,6 +630,7 @@ export function useSubmitPrompt(deps: SubmitPromptDeps) {
+           options
+         )
+ 
++      const armed = $draftPersistent.get()
+       let startingRouteToken = getRouteToken()
+       let retained: PreparedSubmission | undefined
+       let retainedKey: string | undefined
+@@ -1097,6 +1099,9 @@ export function useSubmitPrompt(deps: SubmitPromptDeps) {
+         let createdId: null | string
+ 
+         try {
++          if (armed !== $draftPersistent.get()) {
++            return abortForSessionSwitch(null)
++          }
+           createdId = await createBackendSessionForSend(bubbleText, {
+             onComposerScopeAssigned: options?.onComposerScopeAssigned
+           })
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/coding-workspace-create.test.tsx b/apps/desktop/src/app/session/hooks/use-session-actions/coding-workspace-create.test.tsx
+index 9f4c5ae55821be5852a97fe912aa1d7d0b49547e..1bd697369a801b935d8a105288a7d5a018d7389e 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/coding-workspace-create.test.tsx
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/coding-workspace-create.test.tsx
+@@ -10,10 +10,13 @@ import {
+   resetCodingWorkspaceDraft,
+   selectCodingWorkspaceIntent
+ } from '@/store/coding-workspaces'
++import { $draftPersistent, armDraftPersistent, clearDraftPersistent, draftScope } from '@/store/draft-persistent'
+ import { $activeGatewayProfile, $newChatProfile, $newChatRoute } from '@/store/profile'
+ import {
++  $activeSessionId,
+   $currentCwd,
+   $newChatWorkspaceTarget,
++  rotateFreshDraftKey,
+   setCurrentCwdExplicit,
+   setCurrentCwdTransient,
+   setNewChatWorkspaceTarget,
+@@ -177,10 +180,83 @@ describe('new chat in a chosen project and checkout', () => {
+ 
+   afterEach(() => {
+     cleanup()
++    clearDraftPersistent()
++    $activeSessionId.set(null)
+     setSessions([])
+     vi.clearAllMocks()
+   })
+ 
++  it('holds publication until the draft mode is confirmed on the created runtime', async () => {
++    const reply = deferred<unknown>()
++    const request = vi.fn(async (method: string, _params?: Record<string, unknown>) =>
++      method === 'config.set' ? reply.promise : { session_id: 'fresh', info: { model: 'gpt-a-900k' } }
++    )
++    const handle = await mount(request as Gateway)
++    armDraftPersistent(draftScope(), 'gpt-a-900k')
++    const creating = handle.createBackendSessionForSend('first')
++    await waitFor(
++      () =>
++        expect(request).toHaveBeenCalledWith('config.set', {
++          key: 'persistent_reasoning',
++          profile: 'default',
++          session_id: 'fresh',
++          value: true
++        }),
++      { timeout: 1500 }
++    )
++    expect($activeSessionId.get()).toBeNull()
++    await expect(handle.createBackendSessionForSend('second')).resolves.toBeNull()
++    reply.resolve({ key: 'persistent_reasoning', scope: 'session', value: true })
++    await expect(creating).resolves.toBe('fresh')
++    expect($draftPersistent.get()).toBeNull()
++  })
++
++  it('retries a rejected mode on a new create, never the closed runtime', async () => {
++    const ids: unknown[] = []
++    const request = vi.fn(async (method: string, params?: Record<string, unknown>) => {
++      if (method === 'session.create') {
++        ids.push(params?.request_id)
++        return { session_id: `attempt-${ids.length}`, info: { model: 'gpt-a' } }
++      }
++
++      return { key: 'persistent_reasoning', scope: 'session', value: ids.length > 1 }
++    })
++    const handle = await mount(request as Gateway)
++    armDraftPersistent(draftScope(), 'gpt-a')
++    await expect(handle.createBackendSessionForSend('first')).rejects.toThrow(/Persistent/)
++    await expect(handle.createBackendSessionForSend('retry')).resolves.toBe('attempt-2')
++    expect(new Set(ids).size).toBe(2)
++    expect(request).toHaveBeenCalledWith('session.close', { session_id: 'attempt-1', profile: 'default' })
++  })
++
++  it.each(['refused', 'timeout', 'changed draft', 'wrong model'])(
++    'never returns an unconfirmed runtime: %s',
++    async reason => {
++      const request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
++        if (method === 'session.create') {
++          return { session_id: 'fresh', info: { model: reason === 'wrong model' ? 'gpt-b' : 'gpt-a' } }
++        }
++        if (method === 'config.set') {
++          if (reason === 'timeout') {
++            throw new Error('timeout')
++          }
++          if (reason === 'changed draft') {
++            rotateFreshDraftKey()
++            armDraftPersistent(draftScope(), 'gpt-b')
++          }
++        }
++
++        return { key: 'persistent_reasoning', scope: 'session', value: reason !== 'refused' }
++      })
++      const handle = await mount(request as Gateway)
++      armDraftPersistent(draftScope(), 'gpt-a')
++      await expect(handle.createBackendSessionForSend('/goal first')).rejects.toThrow(/Persistent/)
++      expect(request).toHaveBeenCalledWith('session.close', { session_id: 'fresh', profile: 'default' })
++      expect($activeSessionId.get()).toBeNull()
++      expect($draftPersistent.get()?.model).toBe(reason === 'changed draft' ? 'gpt-b' : 'gpt-a')
++    }
++  )
++
+   it('creates the worktree at Send and starts the session in it through the ordinary cwd', async () => {
+     const git = fakeGit()
+     const { calls, creates, requestGateway } = backend()
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+index 4f6e41163fba2d05cd67189f6ce3d13bd509a122..a5e3142e3fd7546d8ec9b01a6abef87e0185a692 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+@@ -45,6 +45,7 @@ import {
+ import { announceGoneSessionDraft, migrateSessionDraft } from '@/store/composer'
+ import { migrateQueuedPrompts } from '@/store/composer-queue'
+ import { $connectionRequests } from '@/store/connection-request'
++import { $draftPersistent, draftScope } from '@/store/draft-persistent'
+ import { noteDraftTabFolder, resolveFreshDraftCwd } from '@/store/fresh-draft-cwd'
+ import { pendingSessionReplay, requestGatewayForAgent, retainGatewayForAgent } from '@/store/gateway'
+ import { $gatewaySwitching } from '@/store/gateway-switch'
+@@ -52,6 +53,7 @@ import { $pinnedSessionIds } from '@/store/layout'
+ import { noteDesktopChatSession } from '@/store/native-notifications'
+ import { setNewSessionTitle } from '@/store/new-session-title'
+ import { clearNotifications, notify, notifyError } from '@/store/notifications'
++import { persistentChatForOwner, watchPersistent } from '@/store/persistent-mode'
+ import {
+   $activeGatewayProfile,
+   $gatewaySwapTarget,
+@@ -152,6 +154,7 @@ import {
+   sessionContextDrift
+ } from '../session-context-drift'
+ import { singleFlightSessionResume } from '../use-prompt-actions/single-flight-resume'
++import { captureSubmissionDestination } from '../use-prompt-actions/submission-destination'
+ 
+ import { branchThroughRowId, noBranchText, selectMessageBranch } from './branch-boundary'
+ import { branchCreateKey } from './branch-create-key'
+@@ -277,6 +280,7 @@ export function useSessionActions({
+   const copy = t.desktop
+   const resumeRequestRef = useRef(0)
+   const createIntentRef = useRef<string | null>(null)
++  const armingIntentRef = useRef<string | null>(null)
+   const transcriptHydrationByRuntimeRef = useRef(new Map<string, symbol>())
+   const coldDisplayReadsRef = useRef(new Map<string, symbol>())
+   const branchCreateFlightsRef = useRef(new Map<string, Promise<SessionCreateResponse>>())
+@@ -560,7 +564,15 @@ export function useSessionActions({
+     async (preview: string | null = null, createOverrides?: SessionCreateOverrides): Promise<string | null> => {
+       const startingStoredSessionId = selectedStoredSessionIdRef.current
+       const startingRouteToken = getRouteToken()
++      const persistent = $draftPersistent.get()
+       const createIntent = (createIntentRef.current ??= randomUuid())
++      // A simultaneous slash and Send must not share an idempotent create while it is being armed.
++      if (armingIntentRef.current === createIntent || (persistent && creatingSessionRef.current)) {
++        return null
++      }
++      if (persistent) {
++        armingIntentRef.current = createIntent
++      }
+       // Set while the composer's project/checkout choice is held for this create.
+       let pickedWorkspace: null | string = null
+ 
+@@ -617,6 +629,7 @@ export function useSessionActions({
+         let created: SessionCreateResponse
+         let stored: null | string
+ 
++        const owner = persistent ? captureSubmissionDestination(null, requestGateway, { owner: capturedRoute }) : null
+         try {
+           created = await createGatewaySessionForSend(capturedRoute, params, requestGateway, pendingProject)
+ 
+@@ -636,6 +649,37 @@ export function useSessionActions({
+             )
+           }
+ 
++          // The same create serves normal sends and slash kickoffs. Hold its owner lease and do not
++          // publish the runtime (or start uploads) until this exact draft has a positive session ACK.
++          if (persistent && owner) {
++            const current = () =>
++              $draftPersistent.get() === persistent &&
++              persistent.scope === draftScope() &&
++              createIntentRef.current === createIntent &&
++              getRouteToken() === startingRouteToken &&
++              selectedStoredSessionIdRef.current === startingStoredSessionId
++            const key = 'persistent_reasoning'
++            const target = { session_id: created.session_id, profile: params.profile }
++            const result =
++              current() && created.info?.model === persistent.model
++                ? await owner
++                    .requestGateway<{ key?: string; scope?: string; value?: unknown }>('config.set', {
++                      ...target,
++                      key,
++                      value: true
++                    })
++                    .catch(() => null)
++                : null
++
++            if (!current() || result?.key !== key || result.scope !== 'session' || result.value !== true) {
++              if (createIntentRef.current === createIntent) {
++                createIntentRef.current = null
++              }
++              await owner.requestGateway('session.close', target).catch(() => undefined)
++              throw new Error('Persistent mode was not confirmed. Nothing was sent. Retry or turn it off.')
++            }
++          }
++
+           stored = created.stored_session_id ?? null
+ 
+           // Record the EXACT owner the moment a routed create returns a stored
+@@ -751,6 +795,14 @@ export function useSessionActions({
+           stored
+         )
+ 
++        if (owner) {
++          // Keep the pill bound to the confirmed owner even if the user never reopens a menu.
++          void watchPersistent(
++            owner.requestGateway,
++            persistentChatForOwner(owner.owner, owner.source, created.session_id)
++          )
++        }
++
+         // User may have armed YOLO on the new-chat draft before the runtime
+         // session existed — apply it to the freshly created session.
+         if (yoloArmed) {
+@@ -768,6 +820,9 @@ export function useSessionActions({
+ 
+         throw error
+       } finally {
++        if (armingIntentRef.current === createIntent) {
++          armingIntentRef.current = null
++        }
+         if (pickedWorkspace) {
+           // No session and no error (the user moved on mid-create): unlock the choice.
+           releaseCodingWorkspaceSend()
+diff --git a/apps/desktop/src/app/shell/model-picker/persistent-row.ts b/apps/desktop/src/app/shell/model-picker/persistent-row.ts
+index 624848f6a9df760ef0e2af23f3859e432bc5704b..36ed0ace3d9e4767c9a7a4a6dea5d1d8935237ba 100644
+--- a/apps/desktop/src/app/shell/model-picker/persistent-row.ts
++++ b/apps/desktop/src/app/shell/model-picker/persistent-row.ts
+@@ -12,7 +12,7 @@ export function offersPersistent(provider: ModelOptionProvider, model: string):
+ 
+ /** The Persistent switch a model row shows. The chat's current model: exactly the owner's word, as before.
+  *  Another model that offers it: an off switch whose ON picks that model and then turns Persistent on
+- *  (`selectWithPersistent`); a surface without a live chat has no such write, so no switch. */
++ *  (`selectWithPersistent`). A primary draft arms the same switch locally until its first create. */
+ export function rowPersistentControl(
+   row: { isCurrent: boolean; model: string; offered: boolean; provider: string },
+   controller: {
+diff --git a/apps/desktop/src/app/shell/persistent-pick-paths.test.tsx b/apps/desktop/src/app/shell/persistent-pick-paths.test.tsx
+index a791dc5c2290a2e89cce6b2d6569a0aa9b12fd43..9a029a45310fe24b99d7ea6e173ce1c68f2e7baf 100644
+--- a/apps/desktop/src/app/shell/persistent-pick-paths.test.tsx
++++ b/apps/desktop/src/app/shell/persistent-pick-paths.test.tsx
+@@ -1,6 +1,7 @@
+ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+ import { renderHook, waitFor } from '@testing-library/react'
+ import type { ReactNode } from 'react'
++import { MemoryRouter } from 'react-router'
+ import { afterEach, describe, expect, it, vi } from 'vitest'
+ 
+ import { useModelControls } from '@/app/session/hooks/use-model-controls'
+@@ -8,7 +9,15 @@ import { $confirmRequest, settleConfirm } from '@/store/confirm'
+ import { requestGatewayForAgent, requestGatewayForProfile } from '@/store/gateway'
+ import { $notifications } from '@/store/notifications'
+ import { $persistentByChat } from '@/store/persistent-mode'
+-import { $activeSessionId, $currentModel, $currentProvider, setSessionOwnerHint } from '@/store/session'
++import {
++  $activeSessionId,
++  $currentModel,
++  $currentProvider,
++  $selectedStoredSessionId,
++  rotateFreshDraftKey,
++  setSessionOwnerHint
++} from '@/store/session'
++import type * as SessionStates from '@/store/session-states'
+ import { $sessionStates } from '@/store/session-states'
+ 
+ import { rowPersistentControl } from './model-picker/persistent-row'
+@@ -47,7 +56,7 @@ vi.mock('@/store/gateway', async original => ({
+   )
+ }))
+ vi.mock('@/store/session-states', async original => {
+-  const real = await original<typeof import('@/store/session-states')>()
++  const real = await original<typeof SessionStates>()
+ 
+   return {
+     ...real,
+@@ -76,7 +85,7 @@ afterEach(() => {
+ 
+ type ModelReply = (n: number) => Promise<unknown> | unknown
+ 
+-function mount(modelReply: ModelReply, sessionId: null | string = 'rt-1', holds: boolean | null = null) {
++function mount(modelReply: ModelReply, sessionId: null | string = 'rt-1', holds: boolean | null = null, path = '/') {
+   $activeSessionId.set(sessionId)
+   $currentModel.set('gpt-b')
+   $currentProvider.set('relay')
+@@ -101,12 +110,18 @@ function mount(modelReply: ModelReply, sessionId: null | string = 'rt-1', holds:
+       return { key: 'persistent_reasoning', value: persistent }
+     }
+ 
+-    return { providers: [] }
++    return {
++      providers: [
++        { slug: 'relay', models: ['gpt-a', 'gpt-a-900k', 'gpt-a-fast', 'gpt-b'], persistent_models: ['gpt-a'] }
++      ]
++    }
+   })
+ 
+   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+   const wrapper = ({ children }: { children: ReactNode }) => (
+-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
++    <MemoryRouter initialEntries={[path]}>
++      <QueryClientProvider client={client}>{children}</QueryClientProvider>
++    </MemoryRouter>
+   )
+ 
+   const { result } = renderHook(
+@@ -280,18 +295,47 @@ describe('fix pass 5', () => {
+     expect(calls).toEqual(['model gpt-a', 'model gpt-a confirmed', 'persistent=true'])
+   })
+ 
+-  it('shows no switch anywhere for a chat with no runtime session, even where the catalog offers it', async () => {
+-    const { result } = mount(() => ({}), null)
+-    await settle()
+-    const { controller } = result.current
++  it('arms an offered row on the draft through the real pick without creating a session or writing config', async () => {
++    const { requestGateway, result } = mount(() => ({}), null)
++    await waitFor(() => expect(result.current.modelOptions.data).toBeDefined())
++    expect(result.current.controller.persistent).toBeUndefined() // gpt-b is not offered
++    const row = { isCurrent: false, model: 'gpt-a', offered: true, provider: 'relay' }
++    rowPersistentControl(row, result.current.controller)!.set(true)
++    await waitFor(() => expect(result.current.controller.persistent?.on).toBe(true))
++    expect($currentModel.get()).toBe('gpt-a')
++    expect(requestGateway.mock.calls.every(([method]) => method === 'model.options')).toBe(true)
++    rotateFreshDraftKey()
++    await waitFor(() => expect(result.current.controller.persistent?.on).toBe(false))
++  })
+ 
+-    expect(controller.persistent).toBeUndefined() // the current row and the effort pill read this
+-    expect(controller.selectWithPersistent).toBeUndefined()
++  it('does not arm a routed chat before its stored selection has caught up', async () => {
++    const { result } = mount(() => ({}), null, null, '/reopening')
++    await waitFor(() => expect(result.current.modelOptions.data).toBeDefined())
++    expect(result.current.controller.selectWithPersistent).toBeUndefined()
++  })
+ 
+-    for (const isCurrent of [true, false]) {
+-      const row = { isCurrent, model: 'gpt-a', offered: true, provider: 'relay' }
++  it('does not infer Persistent for an unlisted fast sibling from its base model', async () => {
++    const { result } = mount(() => ({}), null)
++    $currentModel.set('gpt-a-fast')
++    await waitFor(() => expect(result.current.modelOptions.data).toBeDefined())
++    expect(result.current.controller.persistent).toBeUndefined()
++  })
+ 
+-      expect(rowPersistentControl(row, controller)).toBeUndefined()
++  it('keeps the extended variant, disarms on a model pick, and never arms a stored chat awaiting resume', async () => {
++    const { result } = mount(() => ({}), null)
++    $currentModel.set('gpt-a-900k')
++    await waitFor(() => expect(result.current.controller.persistent?.on).toBe(false))
++    result.current.controller.persistent!.set(true)
++    await waitFor(() => expect(result.current.controller.persistent?.on).toBe(true))
++    expect($currentModel.get()).toBe('gpt-a-900k')
++    await result.current.controller.select('gpt-a', 'relay')
++    await waitFor(() => expect(result.current.controller.persistent?.on).toBe(false))
++    $selectedStoredSessionId.set('awaiting-resume')
++    try {
++      await waitFor(() => expect(result.current.controller.selectWithPersistent).toBeUndefined())
++      expect(result.current.controller.persistent).toBeUndefined()
++    } finally {
++      $selectedStoredSessionId.set(null)
+     }
+   })
+ 
+diff --git a/apps/desktop/src/app/shell/use-model-menu-controller.ts b/apps/desktop/src/app/shell/use-model-menu-controller.ts
+index f22e02952dc8074435fdd06aa4c44cc6347671c9..46f0a4d36cd6a89f1e7984a08c5119cdbbb8310f 100644
+--- a/apps/desktop/src/app/shell/use-model-menu-controller.ts
++++ b/apps/desktop/src/app/shell/use-model-menu-controller.ts
+@@ -5,6 +5,8 @@ import { atom } from 'nanostores'
+ import { useCallback, useEffect, useRef } from 'react'
+ 
+ import { useSessionView } from '@/app/chat/session-view'
++import { useRouterLocation } from '@/app/contrib/frozen-location'
++import { routeSessionId } from '@/app/routes'
+ import {
+   bumpModelPickEpoch,
+   currentModelPickEpoch,
+@@ -13,9 +15,11 @@ import {
+ } from '@/app/session/hooks/model-pick-ledger'
+ import type { HermesGateway } from '@/hermes'
+ import { useI18n } from '@/i18n'
+-import { modelOptionsQueryKey, requestModelOptions } from '@/lib/model-options'
++import { contextPickBase } from '@/lib/context-variant'
++import { catalogProviderMatches, modelOptionsQueryKey, requestModelOptions } from '@/lib/model-options'
+ import { currentPickerSelection } from '@/lib/model-status-label'
+ import { $daybreakByProfile, daybreakKey, setDaybreak, syncDaybreak } from '@/store/daybreak'
++import { $draftPersistent, armDraftPersistent, clearDraftPersistent, draftScope } from '@/store/draft-persistent'
+ import {
+   $modelPresets,
+   applyModelPreset,
+@@ -45,6 +49,7 @@ import { knownOwnerForSession } from '@/store/session-states'
+ 
+ import type { ModelMenuController } from './model-catalog-menu'
+ import { modelPickerCopy } from './model-picker/copy'
++import { offersPersistent } from './model-picker/persistent-row'
+ 
+ const UNKNOWN_SERVICE_TIER = atom('')
+ const optionEdits = new Map<string, symbol>()
+@@ -189,7 +194,15 @@ export function useModelMenuController({
+   // picks, reconnects).
+   const persistentChat = persistentRoute?.chat ?? null
+   const persistentKey = persistentChat ? persistentChatKey(persistentChat) : ''
+-  const persistentOn = useStore($persistentByChat)[persistentKey]
++  const draft = useStore($draftPersistent)
++  // A URL naming an existing chat can precede both selection and runtime during a resume.
++  const routed = routeSessionId(useRouterLocation()?.location.pathname ?? '/')
++  const scope = touchesPrimary && !activeSessionId && !storedSessionId && !routed ? draftScope() : null
++  const providerRow = scope && modelOptions.data?.providers?.find(row => catalogProviderMatches(row, optionsProvider))
++  // Only the context suffix is stripped on the wire. A fast sibling is a distinct model.
++  const offered = providerRow && offersPersistent(providerRow, contextPickBase(optionsModel) ?? optionsModel)
++  const liveOn = useStore($persistentByChat)[persistentKey]
++  const persistentOn = scope && (offered || draft?.scope === scope) ? draft?.scope === scope : liveOn
+ 
+   useEffect(() => {
+     if (persistentRoute) {
+@@ -200,6 +213,16 @@ export function useModelMenuController({
+   }, [persistentKey, socketProfile])
+ 
+   const setPersistentOn = (on: boolean) => {
++    if (scope) {
++      if (on) {
++        armDraftPersistent(scope, optionsModel)
++      } else if (draft === $draftPersistent.get()) {
++        clearDraftPersistent()
++      }
++
++      return
++    }
++
+     // Held while a pick-then-Persistent waits for its pick: the chat still runs its old model.
+     if (!persistentRoute || persistentPickPending(persistentRoute.chat)) {
+       return
+@@ -220,6 +243,17 @@ export function useModelMenuController({
+   // (its final word, a confirmation dialog included). A deferred pick, a busy chat or an owner that does not
+   // offer it ends off with the notice; a refused or overtaken pick ends off quietly.
+   const selectWithPersistent = (model: string, provider: string) => {
++    if (scope && scope === draftScope() && !view.$runtimeId.get() && !view.$storedId.get()) {
++      // A draft pick settles synchronously after painting the sticky selection. No gap before Send.
++      void controller.select(model, provider, undefined, outcome => {
++        if (outcome === 'applied') {
++          armDraftPersistent(scope, model)
++        }
++      })
++
++      return
++    }
++
+     if (!persistentRoute) {
+       return
+     }
+@@ -395,9 +429,9 @@ export function useModelMenuController({
+ 
+     presetFor: (provider, model) => modelPresets[modelPresetKey(provider, model)] ?? {},
+ 
+-    // Shown only for the active chat, and only once its owner said whether the route offers it.
++    // The catalog owns draft availability; a live session answers for itself.
+     persistent: typeof persistentOn === 'boolean' ? { on: persistentOn, set: setPersistentOn } : undefined,
+-    selectWithPersistent: persistentChat ? selectWithPersistent : undefined,
++    selectWithPersistent: persistentChat || scope ? selectWithPersistent : undefined,
+ 
+     daybreak: {
+       on: daybreakOn,
+@@ -415,6 +449,9 @@ export function useModelMenuController({
+     // next session.create. Always stamp sessionId from this surface so a tile
+     // switch never hits the primary (busy) session by accident.
+     select: (model, provider, pickToken, settled) => {
++      if (scope && draft?.scope === scope && draft === $draftPersistent.get()) {
++        clearDraftPersistent()
++      }
+       const beforeEpoch = currentModelPickEpoch(pickLedgerKey)
+       const pending = onSelectModel({ model, provider, sessionId: activeSessionId || null, settled })
+       const afterEpoch = currentModelPickEpoch(pickLedgerKey)
+@@ -475,6 +512,9 @@ export function useModelMenuController({
+       const route = persistentOn === true && patch.effort !== undefined ? persistentRoute : null
+ 
+       patchPreset(patch, row, t.shell.modelOptions.updateFailed, undefined, applied => {
++        if (applied && scope && patch.effort !== undefined && draft === $draftPersistent.get()) {
++          clearDraftPersistent()
++        }
+         if (applied && route) {
+           void endPersistentAfterPick(route)
+         }
+diff --git a/apps/desktop/src/store/draft-persistent.ts b/apps/desktop/src/store/draft-persistent.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..33cbeb3937ef13327724a50eaa57949c7f7e43d4
+--- /dev/null
++++ b/apps/desktop/src/store/draft-persistent.ts
+@@ -0,0 +1,61 @@
++import { atom } from 'nanostores'
++
++import { $freshDraftKey } from './composer'
++import {
++  $activeGatewayProfile,
++  $newChatConnectionId,
++  $newChatProfile,
++  $newChatRoute,
++  resolveNewChatOwnerRoute,
++  subscribeNewChatIntent
++} from './profile'
++import { $activeSessionId, $currentModel, $currentProvider, $selectedStoredSessionId } from './session'
++
++// One primary draft per window. Nothing persisted, no runtime, socket or pending send owned by the menu.
++export function draftScope() {
++  const route = resolveNewChatOwnerRoute()
++
++  return JSON.stringify([
++    $freshDraftKey.get(),
++    route?.connectionId,
++    route?.profile ?? $newChatProfile.get() ?? $activeGatewayProfile.get(),
++    route?.targetProfile
++  ])
++}
++
++export const $draftPersistent = atom<null | { scope: string; model: string }>(null)
++let release: (() => void)[] = []
++
++export function clearDraftPersistent() {
++  for (const stop of release.splice(0)) {
++    stop()
++  }
++  $draftPersistent.set(null)
++}
++
++export function armDraftPersistent(scope: string, model: string) {
++  if ($activeSessionId.get() || $selectedStoredSessionId.get() || scope !== draftScope()) {
++    return
++  }
++
++  clearDraftPersistent()
++  // Invalidate even on an A → B → A switch. A send holds this exact object until its create settles.
++  const changedOwner = () => {
++    if (draftScope() !== scope) {
++      clearDraftPersistent()
++    }
++  }
++  release = [
++    subscribeNewChatIntent(clearDraftPersistent),
++    $freshDraftKey.listen(clearDraftPersistent),
++    $selectedStoredSessionId.listen(clearDraftPersistent),
++    $activeSessionId.listen(clearDraftPersistent),
++    $currentModel.listen(clearDraftPersistent),
++    $currentProvider.listen(clearDraftPersistent),
++    $newChatRoute.listen(changedOwner),
++    $newChatProfile.listen(changedOwner),
++    $newChatConnectionId.listen(changedOwner),
++    $activeGatewayProfile.listen(changedOwner)
++  ]
++  $draftPersistent.set({ scope, model })
++}
