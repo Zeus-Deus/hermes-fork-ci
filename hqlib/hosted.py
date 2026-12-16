@@ -152,6 +152,9 @@ def prepare(mode):
     src = Path('source').resolve()
     src.mkdir(); git = Git(src)
     git('init', '-q'); git('config', 'user.name', cfg.name); git('config', 'user.email', cfg.email)
+    # Many small shallow tag fetches below: background auto-maintenance would rewrite .git/shallow
+    # under the next fetch ("shallow file has changed since we read it").
+    git('config', 'maintenance.auto', 'false'); git('config', 'gc.auto', '0')
     dist = f'https://github.com/{cfg.dist}.git'
     git('fetch', '-q', '--no-tags', '--depth=256', dist, f'refs/tags/{build}:refs/tags/{build}')
     # Only mirrored official tags are eligible as the source queue base.
