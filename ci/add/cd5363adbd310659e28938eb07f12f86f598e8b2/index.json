@@ -2,7 +2,7 @@
   "build": "v0.0.13",
   "base": "e84079c39520fd83a678a41cbeaab2c01dc4c114",
   "seed": "340a797c07292c1cba327aaeddcd46f0dce98a0e",
-  "tip": "9aa66f5cd16cf4489f97035acc6a63d4afa484ce",
+  "tip": "45bd20e8b3263f3425668ab3452dade275a163ed",
   "commits": [
     {
       "name": "01-aux-codex-reasoning-effort",

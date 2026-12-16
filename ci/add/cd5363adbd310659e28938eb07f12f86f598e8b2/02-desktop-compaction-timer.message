@@ -11,11 +11,11 @@ A window that joins mid-phase (reload, replay, the heartbeat frame)
 counts from the first compacting frame it saw: the status frame
 carries no start time.
 
-Covered by store contracts, Thread render tests (including a real
-remount), and a webapp E2E that holds a real in-place compaction open
-inside a 20s-old turn: main reads 20s, the fix reads 0s and counts up,
-and the label retires while the resumed turn is still streaming.
+Covered by store contracts and Thread render tests (including a real
+remount). The webapp E2E from the source branch is left out here: it
+belongs to the core Playwright suite, which this build's gate does not
+run.
 
 Fork-Patch: desktop-compaction-timer
-Fork-Source: local 6355ce25af3b6c72bdcc225392acc3566da2450d
+Fork-Source: local e956cff8112b15bc62f0198c5d22c7475f75cb0c
 Fork-Test: red
