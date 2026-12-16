@@ -1,0 +1,25 @@
+diff --git a/agent/persistent_mode.py b/agent/persistent_mode.py
+index 4274c741e08f0b8c161b569c0c1076ae7fccaa38..78e7a9f41ccccef58592e681789fb425c778b544 100644
+--- a/agent/persistent_mode.py
++++ b/agent/persistent_mode.py
+@@ -275 +275 @@ _ANCHOR = "_persistent_anchor"
+-def _may_decorate(agent: Any, moa_config: Any) -> bool:
++def _may_decorate(agent: Any) -> bool:
+@@ -277,2 +277,2 @@ def _may_decorate(agent: Any, moa_config: Any) -> bool:
+-    or an inline MoA turn. Only such a request carries marks at all."""
+-    return (not moa_config and getattr(agent, "api_mode", None) == "codex_responses"
++    or an MoA turn (the virtual ``moa`` provider). Only such a request carries marks at all."""
++    return (getattr(agent, "provider", None) != "moa" and getattr(agent, "api_mode", None) == "codex_responses"
+@@ -305 +305 @@ def _opening_row_uid(canonical: list, incoming: Optional[str]) -> Optional[str]:
+-def mark_user_rows(agent: Any, canonical: list, api_messages: list, moa_config: Any = None) -> None:
++def mark_user_rows(agent: Any, canonical: list, api_messages: list) -> None:
+@@ -317 +317 @@ def mark_user_rows(agent: Any, canonical: list, api_messages: list, moa_config:
+-    if not _may_decorate(agent, moa_config):
++    if not _may_decorate(agent):
+diff --git a/agent/turn_context.py b/agent/turn_context.py
+index c1f8529cb4b09fe90fdd4f7fbf6ba4db41677402..8e7a3719cec6fcbf2d1cbada60212b9b090a918e 100644
+--- a/agent/turn_context.py
++++ b/agent/turn_context.py
+@@ -1663 +1663 @@ def build_api_messages(
+-    mark_user_rows(agent, canonical_messages, api_messages, moa_config)
++    mark_user_rows(agent, canonical_messages, api_messages)
