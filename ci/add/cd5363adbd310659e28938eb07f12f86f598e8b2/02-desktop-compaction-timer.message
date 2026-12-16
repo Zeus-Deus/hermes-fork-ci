@@ -1,0 +1,21 @@
+fix(desktop): time Summarizing thread from the compaction, not the turn
+
+Auto-compaction fires mid-turn, and a long autonomous turn compacts
+many times, hours apart. The status row counted the summary from the
+turn's start, so a summary that had been running for seconds read
+"Summarizing thread 623:45" ten hours into a turn.
+
+Record when each session's compaction begins beside the compacting
+flag, and time both status rows (pre-first-token and tail) from it.
+A window that joins mid-phase (reload, replay, the heartbeat frame)
+counts from the first compacting frame it saw: the status frame
+carries no start time.
+
+Covered by store contracts, Thread render tests (including a real
+remount), and a webapp E2E that holds a real in-place compaction open
+inside a 20s-old turn: main reads 20s, the fix reads 0s and counts up,
+and the label retires while the resumed turn is still streaming.
+
+Fork-Patch: desktop-compaction-timer
+Fork-Source: local 6355ce25af3b6c72bdcc225392acc3566da2450d
+Fork-Test: red

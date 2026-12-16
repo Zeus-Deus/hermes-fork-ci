@@ -1,0 +1,20 @@
+{
+  "build": "v0.0.13",
+  "base": "e84079c39520fd83a678a41cbeaab2c01dc4c114",
+  "seed": "340a797c07292c1cba327aaeddcd46f0dce98a0e",
+  "tip": "9aa66f5cd16cf4489f97035acc6a63d4afa484ce",
+  "commits": [
+    {
+      "name": "01-aux-codex-reasoning-effort",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-16T15:49:08+01:00"
+    },
+    {
+      "name": "02-desktop-compaction-timer",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-16T18:21:24+01:00"
+    }
+  ]
+}

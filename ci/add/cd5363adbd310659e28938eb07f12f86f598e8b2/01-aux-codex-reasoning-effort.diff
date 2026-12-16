@@ -1,0 +1,157 @@
+diff --git a/agent/auxiliary_client.py b/agent/auxiliary_client.py
+index f67c7df9e603e7d52bd8d6c82dd011599105ac87..1cf040673d707c05e1156831be3292ccd32744c2 100644
+--- a/agent/auxiliary_client.py
++++ b/agent/auxiliary_client.py
+@@ -26,7 +26,7 @@ from urllib.parse import urlparse, parse_qs, urlunparse
+ 
+ from agent.local_prompt_progress import (
+     PromptReadingClock, current_prompt_reading_hook, prompt_progress, prompt_reading_hook, with_prompt_progress)
+-from agent import auxiliary_call_outcome, auxiliary_error_policy as aux_errors
++from agent import auxiliary_call_outcome, auxiliary_codex_reasoning, auxiliary_error_policy as aux_errors
+ from agent.error_classifier import (
+     FailoverReason,
+     UNSUPPORTED_PARAM_MARKERS,
+@@ -1428,7 +1428,8 @@ class _CodexCompletionsAdapter:
+             resp_kwargs["timeout"] = timeout
+         if isinstance(kwargs.get("extra_headers"), dict) and kwargs["extra_headers"]:
+             resp_kwargs["extra_headers"] = dict(kwargs["extra_headers"])
+-        resp_kwargs.update(_responses_fields_from_extra_body(kwargs.get("extra_body"), model, host, route, is_xai))
++        resp_kwargs.update(_responses_fields_from_extra_body(auxiliary_codex_reasoning.extra_body_with_requested_reasoning(
++            kwargs.get("extra_body"), kwargs.get("reasoning_effort")), model, host, route, is_xai))
+         if wire_tools:
+             resp_kwargs["tools"] = wire_tools
+         if wire_aliases:
+@@ -1443,8 +1444,7 @@ class _CodexCompletionsAdapter:
+             # Reuse the Responses transport's single authoritative hash algorithm and session-scope
+             # normalization so equivalent static prefixes route to the same cache bucket across modes,
+             # without concentrating unrelated sessions into one shared bucket (see #78941).
+-            from agent.transports.codex import _cache_scope_from_session_id, _content_cache_key
+-            from agent.transports.codex import _default_prompt_cache_retention_for_request
++            from agent.transports.codex import _cache_scope_from_session_id, _content_cache_key, _default_prompt_cache_retention_for_request
+             if not is_xai and route.endpoint.prompt_cache_key and "prompt_cache_key" not in resp_kwargs:
+                 scope = _cache_scope_from_session_id(
+                     _runtime_main_value("cache_scope") or _runtime_main_value("session_id")
+diff --git a/agent/auxiliary_codex_reasoning.py b/agent/auxiliary_codex_reasoning.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7020d68ebe58d1d4e29be3e5b6eedc8020be3d22
+--- /dev/null
++++ b/agent/auxiliary_codex_reasoning.py
+@@ -0,0 +1,28 @@
++"""Reasoning effort on the Codex auxiliary adapter's Responses request.
++
++Aux callers speak Chat Completions, which carries effort in two shapes: OpenRouter-style
++``extra_body.reasoning`` and the standard top-level ``reasoning_effort``. The ``custom`` profile
++projects keyed ``providers:`` entries onto the top-level shape (strict gateways 400 on the nested
++one, #75089), so a ``codex_responses`` custom provider reaches the adapter with only
++``reasoning_effort`` set. Both shapes are the same request; the nested one wins.
++"""
++
++from typing import Any
++
++from agent.reasoning_effort import EFFORT_LADDER
++
++
++def extra_body_with_requested_reasoning(extra_body: Any, top_level_effort: Any) -> Any:
++    """*extra_body* carrying the caller's reasoning request as ``extra_body.reasoning``.
++
++    Returned unchanged when it already has a nested ``reasoning`` dict or when the top-level
++    effort is absent or not a ladder level (Groq's ``default``): the server default then applies.
++    """
++    if isinstance(extra_body, dict) and isinstance(extra_body.get("reasoning"), dict):
++        return extra_body
++    effort = str(top_level_effort or "").strip().lower()
++    if effort not in EFFORT_LADDER:
++        return extra_body
++    body = dict(extra_body) if isinstance(extra_body, dict) else {}
++    body["reasoning"] = {"enabled": effort != "none", "effort": effort}
++    return body
+diff --git a/tests/agent/test_auxiliary_named_custom_providers.py b/tests/agent/test_auxiliary_named_custom_providers.py
+index 0e21d084ab80d7b8ede98bdb593023c6b6bfdf8c..82ef566ee3a79a565c26df455fa9e621be85d4ed 100644
+--- a/tests/agent/test_auxiliary_named_custom_providers.py
++++ b/tests/agent/test_auxiliary_named_custom_providers.py
+@@ -570,6 +570,26 @@ class TestKeyedCustomProviderReasoningWire:
+         )
+         assert kwargs["extra_body"] == nested and "reasoning_effort" not in kwargs
+ 
++    def test_codex_responses_entry_puts_task_effort_on_the_responses_wire(self, tmp_path):
++        """A keyed ``codex_responses`` entry gets the same top-level projection, and the aux Responses
++        adapter must carry it onto the wire — not drop it and leave the server default."""
++        base = "https://proxy.example/v1"
++        _write_config(tmp_path, {
++            "model": {"default": "gpt-5.5", "provider": "my-proxy"},
++            "providers": {"my-proxy": {"name": "my-proxy", "api": base, "api_key": "k", "api_mode": "codex_responses"}},
++            "auxiliary": {"compression": {"provider": "my-proxy", "model": "gpt-5.5", "reasoning_effort": "low"}},
++        })
++        from types import SimpleNamespace
++        from agent.auxiliary_client import _CodexCompletionsAdapter, _build_call_kwargs, _get_task_extra_body
++        kwargs = _build_call_kwargs(
++            "my-proxy", "gpt-5.5", [{"role": "user", "content": "hi"}],
++            extra_body=_get_task_extra_body("compression"), base_url=base, task="compression",
++        )
++        assert kwargs.get("reasoning_effort") == "low"
++        adapter = _CodexCompletionsAdapter(SimpleNamespace(base_url=base), "gpt-5.5")
++        resp_kwargs, _, _ = adapter._build_responses_kwargs(kwargs)
++        assert resp_kwargs.get("reasoning") == {"effort": "low", "summary": "auto"}
++
+ 
+ class TestAuxInheritsCustomProviderExtraBody:
+     """#103738 hole 3: an aux request routed to a custom provider carries that entry's ``extra_body`` the
+diff --git a/tests/agent/test_codex_responses_adapter.py b/tests/agent/test_codex_responses_adapter.py
+index c0aac0b41d64d8b8b98704ac256f6a2bdeeccddf..ec5003c088c6ff1e73c7410ee3f065fc203fa615 100644
+--- a/tests/agent/test_codex_responses_adapter.py
++++ b/tests/agent/test_codex_responses_adapter.py
+@@ -1216,3 +1216,54 @@ def test_preflight_accepts_developer_role_and_omitted_instructions():
+             "input": [{"role": "system", "content": "bad"}],
+             "store": False,
+         })
++
++
++@pytest.mark.parametrize(
++    ("call_kwargs", "expected"),
++    [
++        # The ``custom`` profile projects keyed providers' effort to top-level ``reasoning_effort``;
++        # the Responses wire must still carry it (it used to silently fall back to the server default).
++        ({"reasoning_effort": "low"}, {"effort": "low", "summary": "auto"}),
++        ({"reasoning_effort": "none"}, {"effort": "none"}),
++        # Nested ``extra_body.reasoning`` stays authoritative over the top-level shape.
++        ({"reasoning_effort": "low", "extra_body": {"reasoning": {"enabled": True, "effort": "high"}}},
++         {"effort": "high", "summary": "auto"}),
++        # Non-ladder values (Groq's "default") are not a Codex level — leave the server default.
++        ({"reasoning_effort": "default"}, None),
++        ({}, None),
++    ],
++    ids=["top_level_low", "top_level_none", "nested_wins", "unknown_ignored", "absent"],
++)
++def test_auxiliary_adapter_maps_top_level_reasoning_effort(call_kwargs, expected):
++    from agent.auxiliary_client import _CodexCompletionsAdapter
++
++    adapter = _CodexCompletionsAdapter(SimpleNamespace(base_url="https://proxy.example/v1"), "gpt-5.5")
++    resp_kwargs, _, _ = adapter._build_responses_kwargs(
++        {"model": "gpt-5.5", "messages": [{"role": "user", "content": "hi"}], **call_kwargs}
++    )
++    assert resp_kwargs.get("reasoning") == expected
++    assert "reasoning_effort" not in resp_kwargs
++
++
++@pytest.mark.parametrize(
++    ("base_url", "model", "effort", "expected"),
++    [
++        # xAI never takes ``effort: none``; a disabled top-level ask leaves the field off there.
++        ("https://api.x.ai/v1", "grok-4", "none", None),
++        # Chat-era models on api.openai.com reject any ``reasoning`` field (#76255).
++        ("https://api.openai.com/v1", "gpt-4o", "low", None),
++        # ``minimal`` clamps to a listed level, never to ``none``.
++        ("https://proxy.example/v1", "gpt-5.5", "minimal", {"effort": "low", "summary": "auto"}),
++    ],
++    ids=["xai_none_omitted", "openai_chat_model_omitted", "minimal_clamps_to_low"],
++)
++def test_auxiliary_adapter_top_level_effort_respects_route_vocabulary(base_url, model, effort, expected):
++    from agent.auxiliary_client import _CodexCompletionsAdapter
++
++    adapter = _CodexCompletionsAdapter(SimpleNamespace(base_url=base_url), model)
++    resp_kwargs, _, _ = adapter._build_responses_kwargs(
++        {"model": model, "messages": [{"role": "user", "content": "hi"}], "reasoning_effort": effort}
++    )
++    assert resp_kwargs.get("reasoning") == expected
++    if expected is not None:
++        assert resp_kwargs.get("include") == ["reasoning.encrypted_content"]
