@@ -1,0 +1,31 @@
+fix(aux): carry top-level reasoning_effort onto the Codex aux Responses wire
+
+A keyed providers: entry gets the custom profile, which projects effort
+onto chat.completions' top-level reasoning_effort (#75089) and marks
+reasoning as handled, so the nested extra_body.reasoning fallback is
+skipped. With api_mode: codex_responses the aux call then goes through
+_CodexCompletionsAdapter, which only read extra_body.reasoning: the
+Responses request had no reasoning field and the server used its default
+effort, so auxiliary.<task>.reasoning_effort was silently ignored.
+
+The adapter now treats top-level reasoning_effort as the same request as
+the nested form (nested wins; "none" disables; non-ladder values such as
+Groq's "default" are ignored) and runs it through the existing per-route
+clamp in _responses_fields_from_extra_body. Port of the Codex half of
+#133638 onto this base, where the reasoning wire already lives in
+_responses_fields_from_extra_body. auxiliary_client.py keeps its line count
+(code-health FILE_LINES ratchet).
+
+Routes that change: any provider profile that projects a top-level
+effort and runs on codex_responses. In practice that is keyed providers:
+entries and bare custom, plus Meta's Model API, whose aux calls now carry
+the same reasoning shape as its main turns. Routes that already sent the
+nested form, or no top-level effort, are unchanged.
+
+Fixes #133635
+
+Co-authored-by: Destiny-Rul <107844331+Destiny-Rul@users.noreply.github.com>
+
+Fork-Patch: aux-codex-reasoning-effort
+Fork-Source: #133638 958c46e5d22ac07efe14fb45c5c8533508bdc43e
+Fork-Test: red

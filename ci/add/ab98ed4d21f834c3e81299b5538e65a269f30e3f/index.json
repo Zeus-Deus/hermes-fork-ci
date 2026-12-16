@@ -1,0 +1,14 @@
+{
+  "build": "v0.0.12",
+  "base": "3158e0779add50282a6fa69e16e4eb2a26a9a623",
+  "seed": "49268a47dafb901521d034d39ff4dc0b858be40d",
+  "tip": "e2e9bb9a594df50dae09bc935a91bccdecf7c7d9",
+  "commits": [
+    {
+      "name": "01-aux-codex-reasoning-effort",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-16T15:49:08+01:00"
+    }
+  ]
+}
