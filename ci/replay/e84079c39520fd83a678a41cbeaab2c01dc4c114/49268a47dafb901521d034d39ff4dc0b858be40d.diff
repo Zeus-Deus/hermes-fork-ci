@@ -1,0 +1,11 @@
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/submit.ts b/apps/desktop/src/app/session/hooks/use-prompt-actions/submit.ts
+index e32ec170660f72ad3b0f5a3b724e1804d354ce24..5d45f778d6027d9b67a88ce0497d5217db03a54d 100644
+--- a/apps/desktop/src/app/session/hooks/use-prompt-actions/submit.ts
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/submit.ts
+@@ -27 +27 @@ import { queuePausedOnLostTurn, serverOwnsComposerQueue } from '@/store/composer
+-<<<<<<< ours
++import { $draftPersistent } from '@/store/draft-persistent'
+@@ -30,3 +29,0 @@ import { retainGatewayForAgent } from '@/store/gateway'
+-=======
+-import { $draftPersistent } from '@/store/draft-persistent'
+->>>>>>> theirs

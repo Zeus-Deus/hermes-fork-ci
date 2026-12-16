@@ -1,0 +1,35 @@
+diff --git a/gateway/session_config.py b/gateway/session_config.py
+index d8dffff537008ff731a048dfe0b0faafe840212a..2b00d0b6c9440568d1c81418a9c811ba7cf059a0 100644
+--- a/gateway/session_config.py
++++ b/gateway/session_config.py
+@@ -236 +235,0 @@ async def model_options(connection, ref, params):
+-<<<<<<< ours
+@@ -238,8 +236,0 @@ async def model_options(connection, ref, params):
+-            return build_model_options_payload(ctx, **{k: params[k] for k in flags & params.keys()})
+-=======
+-            ctx = load_picker_context()
+-            selected = provider
+-            if selected == 'custom':
+-                from hermes_cli.runtime_provider import canonical_custom_identity
+-                selected = canonical_custom_identity(base_url=base_url, config_provider=ctx.current_provider, model=model,
+-                                                     requested=getattr(agent, 'requested_provider', None)) or selected
+@@ -247,4 +238 @@ async def model_options(connection, ref, params):
+-            return build_model_options_payload(ctx.with_overrides(current_provider=selected,
+-                current_model=model, current_base_url=base_url), relay_daybreak=True,
+-                **{k: params[k] for k in flags & params.keys()})
+->>>>>>> theirs
++            return build_model_options_payload(ctx, relay_daybreak=True, **{k: params[k] for k in flags & params.keys()})
+diff --git a/tui_gateway/methods_complete.py b/tui_gateway/methods_complete.py
+index a987782ee983862494aa2138c539c22a2130803c..962ce87ab98d6c14a959a7c916d0dff9253b8f3f 100644
+--- a/tui_gateway/methods_complete.py
++++ b/tui_gateway/methods_complete.py
+@@ -341 +340,0 @@ def _(rid, params: dict) -> dict:
+-<<<<<<< ours
+@@ -356,5 +355,2 @@ def _(rid, params: dict) -> dict:
+-=======
+-    # A spawned agent owns the live provider/model/base_url; empty attributes must
+-    # NOT clobber disk config (with_overrides is truthy-only). The chat model menu is the only
+-    # surface that offers Daybreak on an opted-in relay (REST settings editors never do).
+->>>>>>> theirs
++    # The chat model menu is the only surface that offers Daybreak on an opted-in relay
++    # (REST settings editors never do).

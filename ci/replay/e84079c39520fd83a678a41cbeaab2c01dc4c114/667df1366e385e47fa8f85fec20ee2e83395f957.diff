@@ -1,0 +1,11 @@
+diff --git a/apps/docs/content/en/user-guide/features/goals.md b/apps/docs/content/en/user-guide/features/goals.md
+index a1fca7d5b013b2811494d2d707f67db07a32fea8..be6e55a62f6d1d9fd0b3b41c0fbbbbc04e3fc6fc 100644
+--- a/apps/docs/content/en/user-guide/features/goals.md
++++ b/apps/docs/content/en/user-guide/features/goals.md
+@@ -66,5 +66 @@ What you'll see:
+-<<<<<<< ours
+-| `/goal resume [N]` or `/goal continue [N]` | Resume a paused goal with a fresh turn counter. Omit `N` to reuse its budget, or give a positive integer for the new round. |
+-=======
+-| `/goal resume` | Resume the loop. Resets the turn counter unless a crash interrupted a goal with turns left. |
+->>>>>>> theirs
++| `/goal resume [N]` or `/goal continue [N]` | Resume a paused goal with a fresh turn counter. Omit `N` to reuse its budget, or give a positive integer for the new round. A goal a crash interrupted with turns left keeps its counter unless you give `N`. |

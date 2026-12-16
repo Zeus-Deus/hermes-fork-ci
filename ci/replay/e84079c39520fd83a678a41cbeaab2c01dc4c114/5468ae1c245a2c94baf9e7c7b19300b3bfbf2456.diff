@@ -1,0 +1,12 @@
+diff --git a/agent/turn_api_error.py b/agent/turn_api_error.py
+index 5b80625c7dc74fe6beb080203d1daa5784fbe3bd..a96c9e670cd92da73ecd46854ee09ce77171ab5e 100644
+--- a/agent/turn_api_error.py
++++ b/agent/turn_api_error.py
+@@ -20 +20 @@ from agent.error_classifier import RETRYABLE_CLIENT_REASONS, FailoverReason, cla
+-<<<<<<< ours
++from agent.persistent_mode import failed_turn, failure_result
+@@ -23,4 +22,0 @@ from agent.turn_retry_state import RouteAttemptTally
+-=======
+-from agent.persistent_mode import failed_turn, failure_result
+-from agent.route_verdicts import route_visit
+->>>>>>> theirs
