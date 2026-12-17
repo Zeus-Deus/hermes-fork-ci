@@ -1,0 +1,23 @@
+fix(agent): do not point Persistent turns at a clock tool the request lacks
+
+The Persistent turn budget from the model catalog ends with "You can
+use clock.curr_time to check current time after long periods of
+thinking." The hosted clock tool is attached only on the public
+Responses API route. On the Codex subscription provider no clock tool
+is sent, so the model was told to call a tool it does not have.
+
+When a Persistent developer item is first sent in a request that
+carries no hosted clock tool, a sentence that names clock.curr_time
+now says to run `date -u` if the request has a terminal tool, and is
+left out if it has none. A request that does carry the hosted clock
+tool keeps the catalog text unchanged.
+
+The wording is decided once, when the item enters the session's
+ledger, and what was sent is stored. Later requests replay the stored
+text byte for byte: after a restart, when the tool list changes in the
+middle of a chat, and for items stored before this change, so the
+cached prefix is kept. Deadline renewals follow the same rule.
+
+Fork-Patch: persistent-clock-wording
+Fork-Source: local 8569126f8db7093169114a5201e98368a3a29e9d
+Fork-Test: red

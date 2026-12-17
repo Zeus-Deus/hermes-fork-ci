@@ -1,0 +1,5 @@
+fix(desktop): pair custom gateway models and show their route labels
+
+Fork-Patch: desktop-route-labels
+Fork-Source: Zeus-Deus:fix/desktop-route-labels 8fc65bdeed4931ebbedf08bcc061aebc74e0036b
+Fork-Test: red

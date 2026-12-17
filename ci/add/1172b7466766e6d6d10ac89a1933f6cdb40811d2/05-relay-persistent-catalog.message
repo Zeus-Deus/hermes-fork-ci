@@ -1,0 +1,36 @@
+fix(providers): keep a Persistent chat on a custom endpoint through restarts and catalog changes
+
+A chat on a custom Responses endpoint is Persistent only while the
+endpoint's own model catalog lists the level. Three cases went wrong.
+
+A process that had not read the catalog yet (a restarted gateway, a
+chat whose stored level is Persistent) sent that chat's first request
+at the ordinary effort, without its Persistent items. The request now
+asks the endpoint itself before it decides; a side request asks
+nothing.
+
+After the catalog's cache lifetime the request still decided from the
+old answer while the transport read a new one. If the new answer no
+longer listed the level, that one request went out at the route's
+strongest level. Both now decide on the same fresh answer.
+
+When the catalog stops listing the level in the middle of a chat, or
+cannot be read at the first request after a restart, the chat's own
+turn is sent at the ordinary effort but keeps its stored Persistent
+items and gets the two removal notices once, so the cached prefix is
+kept. The chat is Persistent again when the level is listed again. One
+warning is logged when that happens.
+
+The catalog cache is more careful about what it believes: an answer
+with an empty model list is not an answer; an answer that drops a
+level the cache held is asked again after five minutes, not an hour;
+a failed read does not replace an answer another read stored in the
+meantime. A turn budget longer than 366 days is not usable. A
+remembered catalog without instruction text never brings the bundled
+fallback text on such an endpoint. An entry that declares its own
+reasoning levels still lists persistent when its catalog offers it, so
+its label shows no clamp.
+
+Fork-Patch: relay-persistent-catalog
+Fork-Source: local 728f3483ea6afbed0616d865dfe924fedabb2be7
+Fork-Test: red

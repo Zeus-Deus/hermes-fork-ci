@@ -1,0 +1,32 @@
+fix(agent): keep side requests out of Persistent reasoning
+
+With Persistent selected for a chat, requests that are not the chat's
+own turn inherited the level. A delegated subagent was sent at the
+Persistent wire effort with the Persistent instructions. The
+background review fork, a /btw side question and a plugin's session
+fork ran Persistent with a fresh 24 hour budget. The second turn on a
+fallback provider went out at max, because the level was clamped to
+the strongest one that route has. The iteration-limit summary was sent
+as a Persistent request, or at max.
+
+These side requests now go out at the chat's ordinary reasoning
+effort: the profile's configured effort, or the route's default when
+the profile itself says persistent. They carry no Persistent
+developer items, and they leave the chat's stored Persistent items
+untouched, so the chat's next own turn continues on the same cached
+prefix. An answer to a side request records nothing as accepted for
+the chat. The rule covers delegated subagents, the background review
+fork, side questions, plugin session forks and plugin side questions,
+requests on a fallback provider and the iteration-limit summary, on
+the Responses routes and on the Codex app-server runtime.
+
+The chat's own turns stay Persistent, including the turn that reports
+an asynchronous delegation's completion and turns started by a process
+notification or a wake-up. Title and compression calls are unchanged.
+A side request at any other level is sent as before. A side question
+now shares only the system item with the chat's cached prefix, as the
+background review already did.
+
+Fork-Patch: persistent-side-requests
+Fork-Source: local 504c56aae45ae890f100793009592720f83cc250
+Fork-Test: red

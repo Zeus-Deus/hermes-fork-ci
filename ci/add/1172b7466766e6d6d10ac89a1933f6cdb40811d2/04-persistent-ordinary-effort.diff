@@ -1,0 +1,478 @@
+diff --git a/agent/chat_completion_helpers.py b/agent/chat_completion_helpers.py
+index 74f838c5c962230bd61d0adab9db26fc610329df..b10bf122a92dd5f214e09f692fd0c02f7a244a27 100644
+--- a/agent/chat_completion_helpers.py
++++ b/agent/chat_completion_helpers.py
+@@ -1288,7 +1288,7 @@ def _reasoning_config_for_wire(agent):
+     changes: the request goes out without a reasoning config and the route
+     applies its own default.
+     """
+-    cfg, agent._persistent_set_aside = request_reasoning(agent)  # a side request never runs Persistent
++    cfg, agent._persistent_set_aside = request_reasoning(agent)  # Persistent only on the chat's own route and turn
+     ephemeral_off = _consume_ephemeral_reasoning_off(agent)
+     if getattr(agent, "_reasoning_effort_rejected", False):
+         # The route rejected the configured LEVEL itself (#100536: ``reasoning.effort: max``). Omit the
+@@ -2154,7 +2154,7 @@ def _anthropic_summary_attempt(agent, api_messages: list, api_request_id: str):
+     def _attempt(retry_count: int) -> str:
+         ant_kw = agent._get_transport().build_kwargs(
+             model=agent.model, messages=prepare_audio_for_route(agent, api_messages), tools=None, max_tokens=agent.max_tokens,
+-            reasoning_config=agent.reasoning_config, is_oauth=agent._is_anthropic_oauth,
++            reasoning_config=request_reasoning(agent)[0], is_oauth=agent._is_anthropic_oauth,
+             preserve_dots=agent._anthropic_preserve_dots(), base_url=getattr(agent, "_anthropic_base_url", None))
+         ant_kw = _merge_nous_portal_messages_extra_body(agent, ant_kw, api_messages)
+         response = _managed_summary_call(
+diff --git a/agent/codex_persistent_turn.py b/agent/codex_persistent_turn.py
+index ac78cbdfa18cbc70a94706a43423470be238379d..69ca704b5a76ec93522e3ff4031239aa4745cf0e 100644
+--- a/agent/codex_persistent_turn.py
++++ b/agent/codex_persistent_turn.py
+@@ -174,13 +174,13 @@ def _persistent_requested(kwargs: dict[str, Any]) -> bool:
+     return isinstance(reasoning, dict) and reasoning.get("effort") == "disabled"
+ 
+ 
+-def ordinary_reasoning(agent: Any) -> Optional[dict]:
+-    """The ordinary effort of the chat this agent serves (``ordinary_reasoning_config`` of the profile's
+-    config); unset, the route's own default, when that config cannot be read."""
++def ordinary_reasoning(model: Any) -> Optional[dict]:
++    """The ordinary effort of a chat on ``model`` (``ordinary_reasoning_config`` of the profile's config);
++    unset, the route's own default, when that config cannot be read."""
+     try:
+         from hermes_cli.config import load_config_readonly
+         from hermes_cli.reasoning_persistent import ordinary_reasoning_config
+-        return ordinary_reasoning_config(load_config_readonly(), getattr(agent, "model", ""))
++        return ordinary_reasoning_config(load_config_readonly(), model)
+     except Exception:  # an unreadable config must not keep the level
+         logging.getLogger(__name__).debug("Could not resolve the ordinary reasoning effort", exc_info=True)
+         return None
+@@ -207,16 +207,23 @@ def iteration_summary_request(agent: Any):
+         setattr(agent, SUMMARY_ATTR, False)
+ 
+ 
+-def request_reasoning(agent: Any) -> tuple[Any, bool]:
+-    """``(reasoning config to send, set aside)`` for the request this agent builds. A side request never
+-    runs Persistent: with the level selected it goes out at the chat's ordinary effort (``set aside`` is
+-    True; the caller keeps it on ``agent._persistent_set_aside``, and :func:`apply_codex_persistent_turn`
+-    then adds no Persistent items). Every other request sends the agent's own config."""
++def request_reasoning(agent: Any, model: Any = None) -> tuple[Any, bool]:
++    """``(reasoning config to send, set aside)`` for the request this agent builds for ``model`` (default:
++    its own). With Persistent selected, a side request and a request to a model or route that does not
++    offer the level go out at the chat's ordinary effort, never at the route's strongest level
++    (``set aside`` is True; the caller keeps it on ``agent._persistent_set_aside``, and
++    :func:`apply_codex_persistent_turn` then adds no Persistent items). The selection itself stays: back
++    on a route that offers it, the chat's own turns are Persistent again. Every other request sends the
++    agent's own config."""
+     config = getattr(agent, "reasoning_config", None)
+-    if (isinstance(config, dict) and config.get("enabled") is not False
+-            and str(config.get("effort") or "").strip().lower() == "persistent" and _side_request(agent)):
+-        return ordinary_reasoning(agent), True
+-    return config, False
++    if not (isinstance(config, dict) and config.get("enabled") is not False
++            and str(config.get("effort") or "").strip().lower() == "persistent"):
++        return config, False
++    model = model or getattr(agent, "model", "")
++    from agent.reasoning_effort import route_effort
++    offered = route_effort("persistent", getattr(agent, "provider", None), model, getattr(agent, "api_mode", None),
++                           getattr(agent, "base_url", None)) == "persistent"
++    return (config, False) if offered and not _side_request(agent) else (ordinary_reasoning(model), True)
+ 
+ 
+ def _resolve_catalog(agent: Any, model: str, state: PersistentTurnState) -> tuple[Optional[str], Optional[dict]]:
+@@ -510,7 +517,7 @@ def leave_refused_persistent(agent: Any, error: Any, api_kwargs: Any) -> Optiona
+     if not _persistent_request(api_kwargs) or not _refuses_reasoning_setting(error):
+         return None
+     _take_back_unsent(agent)
+-    agent.reasoning_config = ordinary_reasoning(agent)
++    agent.reasoning_config = ordinary_reasoning(getattr(agent, "model", ""))
+     summarize = getattr(agent, "_summarize_api_error", None)
+     detail = str(summarize(error) if callable(summarize) else error)[:300]
+     # The route snapshot a fallback turn returns to keeps a level of its own: not the refused one.
+diff --git a/agent/codex_runtime.py b/agent/codex_runtime.py
+index 74ff1d44d685d22469163d026365e53a92bec34f..138b456ed3e07893a7f174a5c57045285d0a7ef3 100644
+--- a/agent/codex_runtime.py
++++ b/agent/codex_runtime.py
+@@ -605,7 +605,7 @@ def _codex_turn_effort(agent, model: str | None) -> str | None:
+     "Unsupported value"). ``ultra`` stays ``ultra`` where the model reaches ``max``: codex runs it as its
+     harness mode. Disabled reasoning goes out as ``none`` where the route accepts it."""
+     from agent.codex_persistent_turn import request_reasoning
+-    reasoning_config, _set_aside = request_reasoning(agent)
++    reasoning_config, _set_aside = request_reasoning(agent, model)
+     # Guard first: _resolve_reasoning fills an unset config with "medium", which would override codex's default.
+     if not isinstance(reasoning_config, dict) or not (
+             reasoning_config.get("enabled") is False or reasoning_config.get("effort")):
+diff --git a/agent/reasoning_effort.py b/agent/reasoning_effort.py
+index 44e32913c57db2e4c6d8002c360ad3287ea2cd51..3746d7e3e0af8a345df1581c89005d3bc633d5bb 100644
+--- a/agent/reasoning_effort.py
++++ b/agent/reasoning_effort.py
+@@ -486,9 +486,33 @@ def effort_display_label(
+     ``ultra`` (#61634) is never presented as a distinct wire level the route does not have."""
+     requested = str(effort or "").strip().lower()
+     clamped = route_effort(requested, provider, model, api_mode, base_url)
++    if requested == "persistent" and clamped != requested:
++        clamped = _ordinary_effort_sent(provider, model, api_mode, base_url) or "the default effort"
+     return requested if not requested or clamped == requested else f"{requested} (sends {clamped} on this route)"
+ 
+ 
++def _ordinary_effort_sent(
++    provider: Optional[str], model: Optional[str], api_mode: Optional[str] = None, base_url: Optional[str] = None,
++) -> str:
++    """What a route that does not offer ``persistent`` is sent for a chat that selected it: the chat's
++    ordinary effort (:func:`hermes_cli.reasoning_persistent.ordinary_reasoning_config`) as the route
++    takes it, ``none`` with thinking off. When that effort is unset (the profile names none, or names
++    ``persistent`` itself): the provider profile's default, else ``medium`` on a Responses route, which
++    is what such a request carries for an unset effort; ``""`` only where the route's own default is not
++    known here (the Codex app-server runtime, a chat-completions provider). Never the route's strongest
++    level."""
++    from agent.codex_persistent_turn import ordinary_reasoning
++    ordinary = ordinary_reasoning(model)
++    if isinstance(ordinary, dict) and ordinary.get("enabled") is False:
++        return "none"
++    level = requested_effort(ordinary) or _profile_default_effort(provider, model)
++    mode = (api_mode or "").strip().lower()
++    if not level and (mode == "codex_responses" or (
++            mode in {"", "auto", "hermes", "default"} and (provider or "").strip().lower() == "openai-codex")):
++        level = "medium"  # ``transports.codex._resolve_reasoning`` for an unset effort
++    return str(route_effort(level, provider, model, api_mode, base_url) or "") if level else ""
++
++
+ def session_effort_wire(
+     effort: Optional[str], provider: Optional[str], model: Optional[str], api_mode: Optional[str] = None,
+     base_url: Optional[str] = None,
+@@ -499,6 +523,8 @@ def session_effort_wire(
+     the pill never claims Medium for it. Unset and verbatim stays ``""``, and Thinking off sends none."""
+     if effort == "none":
+         return ""
++    if effort == "persistent" and route_effort(effort, provider, model, api_mode, base_url) != effort:
++        return _ordinary_effort_sent(provider, model, api_mode, base_url)
+     if effort:
+         return str(route_effort(effort, provider, model, api_mode, base_url) or "")
+     default = _profile_default_effort(provider, model)
+diff --git a/agent/reasoning_params.py b/agent/reasoning_params.py
+index da6c08cb136265bea1c47ee8664592b4118764c6..3447da00fd2b13fdb1d21f1075f9810a0c8362a5 100644
+--- a/agent/reasoning_params.py
++++ b/agent/reasoning_params.py
+@@ -157,8 +157,9 @@ class ReasoningParamsMixin:
+         profile = self._reasoning_endpoint_profile()
+         if profile is None:
+             return None
++        from agent.codex_persistent_turn import request_reasoning
+         from agent.provider_route_hooks import ask_profile
+-        return ask_profile(profile, "reasoning_payload", None, self.model, self.reasoning_config,
++        return ask_profile(profile, "reasoning_payload", None, self.model, request_reasoning(self)[0],
+                            base_url=str(base_url), scope=self)
+ 
+     def _build_assistant_message(self, assistant_message, finish_reason: str) -> dict:
+diff --git a/hermes_cli/cli_model_switch_mixin.py b/hermes_cli/cli_model_switch_mixin.py
+index 69edebe563a9972e5ffc8ca92a7109431ccb4f01..79917bc43187f87f3dc5580253e7e7a4354ad4bf 100644
+--- a/hermes_cli/cli_model_switch_mixin.py
++++ b/hermes_cli/cli_model_switch_mixin.py
+@@ -56,15 +56,22 @@ def _runtime_fields(cli) -> dict:
+     return {key: getattr(cli, key, None) for key in _RUNTIME_FIELDS}
+ 
+ 
+-def _resolve_cli_reasoning(cli) -> None:
++def _resolve_cli_reasoning(cli, keep_persistent: bool = False) -> None:
+     """Re-resolve the CLI-level ``reasoning_config`` for ``cli.model`` through the shared chokepoint
+     (per-model ``reasoning_overrides`` > global ``agent.reasoning_effort``). Startup resolves it once
+     for the launch model; every path that moves ``cli.model`` must call this BEFORE the agent branch,
+     because a lazily built agent inherits this field — an always-thinking model then goes out with
+     the launch model's effort and 400s (#112921, #96012). ``agent.switch_model`` re-resolves its own
+-    copy for the live-agent path."""
++    copy for the live-agent path. ``keep_persistent``: a model pick inside the chat. The session keeps
++    a committed Persistent selection across it, so this window keeps showing it: ``/reasoning`` names
++    the effort the new model is sent, and Persistent again back on a model that offers it."""
+     from cli import CLI_CONFIG
++    from hermes_cli.reasoning_persistent import is_persistent
+     from hermes_constants import resolve_reasoning_config
++    held = getattr(cli, "reasoning_config", None)
++    if (keep_persistent and not getattr(cli, "_reasoning_user_set", False) and isinstance(held, dict)
++            and held.get("enabled") is not False and is_persistent(held.get("effort"))):
++        return
+     # getattr: tests drive /new unbound on a SimpleNamespace without ``model`` (blank -> config default).
+     cli.reasoning_config = resolve_reasoning_config(CLI_CONFIG, getattr(cli, "model", None) or "")
+     cli._reasoning_user_set = False
+@@ -918,7 +925,7 @@ class CLIModelSwitchMixin:
+         if result.api_mode:
+             self.api_mode = result.api_mode
+         try:
+-            _resolve_cli_reasoning(self)
++            _resolve_cli_reasoning(self, keep_persistent=True)
+             if cold_init:
+                 # An explicit pick must not initialize a different fallback and then commit this pick.
+                 if not self._init_agent(allow_fallback=False):
+diff --git a/tests/agent/test_gpt63_astra_persistent_mode.py b/tests/agent/test_gpt63_astra_persistent_mode.py
+index 8160ee76b44794cf309c1eb6c93dc98333516a26..5dfcdfb2491daaaa7e2f717cf6339d1a98a4c211 100644
+--- a/tests/agent/test_gpt63_astra_persistent_mode.py
++++ b/tests/agent/test_gpt63_astra_persistent_mode.py
+@@ -406,9 +406,12 @@ class TestDualProtocolPersistentMode:
+         assert override_codex["reasoning"] == {"effort": "disabled", "summary": "auto"}
+         assert "tools" not in override_codex
+ 
+-    def test_codex_app_server_preserves_persistent_for_astra63_and_clamps_others(self):
++    def test_codex_app_server_preserves_persistent_for_astra63_and_clamps_others(self, monkeypatch):
++        import hermes_cli.config as config
+         from agent.codex_runtime import _codex_turn_effort
+ 
++        monkeypatch.setattr(config, "load_config_readonly", lambda: {"agent": {"reasoning_effort": "high"}})
++
+         for model in ASTRA63_VARIANTS:
+             agent = SimpleNamespace(
+                 provider="openai-codex", base_url=CODEX_URL,
+@@ -426,7 +429,8 @@ class TestDualProtocolPersistentMode:
+             provider="openai-codex", base_url=CODEX_URL,
+             reasoning_config={"enabled": True, "effort": "persistent"},
+         )
+-        assert _codex_turn_effort(older, "gpt-6.2-astra") == "max"
++        # A model without Persistent is sent the chat's ordinary effort, not its strongest level.
++        assert _codex_turn_effort(older, "gpt-6.2-astra") == "high"
+ 
+     def test_authority_mutations_and_chat_completions_clamp_for_persistent(self):
+         from agent.reasoning_effort import clamp_chat_reasoning
+@@ -451,8 +455,11 @@ class TestDualProtocolPersistentMode:
+             assert codex_model_requires_account_discovery(model) is True
+         assert codex_model_requires_account_discovery("openai/gpt-6.3-astra") is True
+ 
+-    def test_non_persistent_models_and_routes_clamp_persistent_safely(self):
++    def test_non_persistent_models_and_routes_clamp_persistent_safely(self, monkeypatch):
++        import hermes_cli.config as config
+         from agent.anthropic_adapter import ADAPTIVE_EFFORT_MAP
++
++        monkeypatch.setattr(config, "load_config_readonly", lambda: {"agent": {"reasoning_effort": "high"}})
+         from agent.gemini_model_family import build_gemini_thinking_config
+         from agent.lmstudio_reasoning import resolve_lmstudio_effort
+         from agent.reasoning_effort import session_effort_wire
+@@ -474,10 +481,12 @@ class TestDualProtocolPersistentMode:
+             assert kw["reasoning"]["effort"] == expected
+             assert "experimental" not in kw["reasoning"]
+             assert "tools" not in kw
+-            assert session_effort_wire("persistent", "openai-codex", model, "codex_responses", CODEX_URL) == expected
++            # The session states the chat's ordinary effort: that is what the agent sends this route.
++            assert session_effort_wire("persistent", "openai-codex", model, "codex_responses", CODEX_URL) == "high"
+ 
+-        # OpenRouter / non-OpenAI routes clamp persistent -> max, never emit experimental.persistent or clock.
+-        assert session_effort_wire("persistent", "openrouter", "openai/gpt-6.3-astra") == "max"
++        # OpenRouter / non-OpenAI routes: the agent sends the chat's ordinary effort there, and the session says
++        # so. The transport's own clamp of a bare ``persistent`` is max; it never emits experimental.persistent or clock.
++        assert session_effort_wire("persistent", "openrouter", "openai/gpt-6.3-astra") == "high"
+         or_kw = transport.build_kwargs(
+             "openai/gpt-6.3-astra", [{"role": "user", "content": "Hi"}],
+             provider="openrouter", base_url="https://openrouter.ai/api/v1", is_codex_backend=False,
+diff --git a/tests/agent/test_persistent_unoffered_route.py b/tests/agent/test_persistent_unoffered_route.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba7a696b472b2a8e1c3dcd20dfe0958fdeae06b9
+--- /dev/null
++++ b/tests/agent/test_persistent_unoffered_route.py
+@@ -0,0 +1,143 @@
++"""With Persistent selected, a model or route that does not offer it is sent the chat's ordinary effort,
++never the route's strongest level, and every label says what is sent. The selection itself stays."""
++from types import SimpleNamespace
++
++import pytest
++
++from agent import codex_persistent_turn as cpt
++from agent import codex_service_tiers as tiers
++from agent.chat_completion_helpers import _build_api_kwargs_for_mode
++from agent.codex_runtime import _codex_turn_effort
++from agent.reasoning_effort import effort_display_label, session_effort_wire
++
++CODEX_URL = "https://chatgpt.com/backend-api/codex"
++ROUTE = {"provider": "openai-codex", "base_url": CODEX_URL, "api_key": "fake", "api_mode": "codex_responses",
++         "model": "gpt-6.3-astra"}
++PERSISTENT = {"enabled": True, "effort": "persistent"}
++BUDGET = {"instructions": "Work until done.", "deadline_template": "Deadline: {{ deadline }}.",
++          "budget_seconds": 86400, "refresh_interval_seconds": 43200}
++CATALOG = {"slug": "gpt-6.3-astra", "supported_reasoning_levels": [{"effort": "max"}, {"effort": "persistent"}],
++           "model_messages": {"persistent_instructions": "Catalog persistent text.", "persistent_turn_budget": BUDGET}}
++MESSAGES = [{"role": "system", "content": "sys"}, {"role": "user", "content": "go"}]
++SOL = ("openai-codex", "gpt-6.2-sol", "codex_responses", CODEX_URL)
++ASTRA = ("openai-codex", "gpt-6.3-astra", "codex_responses", CODEX_URL)
++
++
++def _profile(monkeypatch, effort):
++    import hermes_cli.config as config
++    monkeypatch.setattr(config, "load_config_readonly", lambda: {"agent": {"reasoning_effort": effort}})
++
++
++@pytest.fixture(autouse=True)
++def profile_high(monkeypatch):
++    _profile(monkeypatch, "high")
++
++
++@pytest.fixture
++def chat(monkeypatch):
++    from run_agent import AIAgent
++    monkeypatch.setattr(tiers, "persistent_messages_for_model",
++                        lambda token, base, model: tiers._advertised_persistent_messages(CATALOG))
++    agent = AIAgent(**ROUTE, session_id="chat", quiet_mode=True, platform="cli", skip_memory=True,
++                    reasoning_config=dict(PERSISTENT))
++    yield agent
++    agent.close()
++
++
++def request(agent):
++    return _build_api_kwargs_for_mode(agent, [dict(m) for m in MESSAGES])
++
++
++def persistent_items(kwargs):
++    return [i["content"][0]["text"] for i in kwargs["input"]
++            if i.get("role") == "developer" and cpt._generated_text(i["content"][0]["text"])]
++
++
++def test_a_model_without_persistent_is_sent_the_ordinary_effort_and_the_selection_stays(chat):
++    first = request(chat)
++    assert first["reasoning"]["effort"] == "disabled" and len(persistent_items(first)) == 2
++    chat.model = "gpt-6.2-sol"
++    on_sol = request(chat)
++    assert on_sol["reasoning"]["effort"] == "high" and persistent_items(on_sol) == []  # not max
++    assert chat.reasoning_config == PERSISTENT and chat._wire_reasoning_config == {"enabled": True, "effort": "high"}
++    chat.model = "gpt-6.3-astra"
++    back = request(chat)
++    assert back["reasoning"]["effort"] == "disabled" and back["input"] == first["input"]  # the ledger is replayed
++
++
++@pytest.mark.parametrize("configured", ["persistent", None])
++def test_a_profile_without_a_level_of_its_own_sends_the_default_effort(chat, monkeypatch, configured):
++    _profile(monkeypatch, configured)
++    chat.model = "gpt-6.2-sol"
++    sent = request(chat)["reasoning"]["effort"]
++    assert sent == "medium"  # never max, never disabled
++    assert session_effort_wire("persistent", *SOL) == sent  # and the apps are told the same level
++
++
++def _agent(provider, model, base_url, api_mode="codex_responses", effort="persistent"):
++    return SimpleNamespace(provider=provider, model=model, base_url=base_url, api_mode=api_mode,
++                           reasoning_config={"enabled": True, "effort": effort})
++
++
++@pytest.mark.parametrize("provider,model,base_url,api_mode", [
++    ("openai-codex", "gpt-6.2-sol", CODEX_URL, "codex_responses"),
++    ("openai-codex", "gpt-6.2-astra", CODEX_URL, "codex_app_server"),
++    ("openrouter", "openai/gpt-6.3-astra", "https://openrouter.ai/api/v1", "chat_completions"),
++    ("anthropic", "claude-opus-5-5", "https://api.anthropic.com", "anthropic_messages"),
++    ("custom", "gpt-6.3-astra", "https://endpoint.example/v1", "codex_responses"),
++])
++def test_routes_without_persistent_get_the_ordinary_effort(provider, model, base_url, api_mode):
++    assert cpt.request_reasoning(_agent(provider, model, base_url, api_mode)) == ({"enabled": True, "effort": "high"}, True)
++
++
++@pytest.mark.parametrize("provider,model,base_url,api_mode", [
++    ("openai-codex", "gpt-6.3-astra", CODEX_URL, "codex_responses"),
++    ("openai-codex", "gpt-6.3-astra-900k", CODEX_URL, "codex_app_server"),
++    ("openai-api", "gpt-6.3-astra", "https://api.openai.com/v1", "codex_responses"),
++    ("custom", "gpt-6.3-astra", CODEX_URL, "codex_responses"),
++])
++def test_routes_that_offer_persistent_keep_it(provider, model, base_url, api_mode):
++    assert cpt.request_reasoning(_agent(provider, model, base_url, api_mode)) == (PERSISTENT, False)
++
++
++def test_other_levels_and_thinking_off_are_sent_as_selected():
++    assert cpt.request_reasoning(_agent(*SOL[:2], CODEX_URL, effort="max")) == ({"enabled": True, "effort": "max"}, False)
++    off = SimpleNamespace(provider="openai-codex", model="gpt-6.2-sol", base_url=CODEX_URL,
++                          reasoning_config={"enabled": False, "effort": "persistent"})
++    assert cpt.request_reasoning(off) == ({"enabled": False, "effort": "persistent"}, False)
++    assert cpt.request_reasoning(SimpleNamespace(reasoning_config=None)) == (None, False)
++
++
++def test_the_app_server_runtime_follows_the_wire_model():
++    agent = SimpleNamespace(provider="openai-codex", base_url=CODEX_URL, api_mode="codex_app_server",
++                            reasoning_config=dict(PERSISTENT))
++    assert _codex_turn_effort(agent, "gpt-6.3-astra") == "persistent"
++    assert _codex_turn_effort(agent, "gpt-6.2-astra") == "high"
++
++
++def test_labels_name_the_effort_that_is_sent(monkeypatch):
++    assert effort_display_label("persistent", *ASTRA) == "persistent"
++    assert effort_display_label("persistent", *SOL) == "persistent (sends high on this route)"
++    assert effort_display_label("persistent", "openai-codex", "gpt-6.2-sol", "codex_responses") == (
++        "persistent (sends high on this route)")  # the CLI's /reasoning passes no base_url
++    assert session_effort_wire("persistent", *ASTRA) == "persistent"
++    assert session_effort_wire("persistent", *SOL) == "high"
++    assert session_effort_wire("persistent", "openrouter", "openai/gpt-6.3-astra") == "high"
++    # A level the ordinary effort itself has to be clamped to is named as the route takes it.
++    _profile(monkeypatch, "ultra")
++    assert effort_display_label("persistent", *SOL) == "persistent (sends max on this route)"
++    _profile(monkeypatch, "none")
++    assert effort_display_label("persistent", *SOL) == "persistent (sends none on this route)"
++    assert session_effort_wire("persistent", *SOL) == "none"
++    # A profile that is unset (the shipped default) or itself says persistent has no level of its own:
++    # a Responses request then carries medium, and the label and the apps' pill name it.
++    for unset in ("persistent", None):
++        _profile(monkeypatch, unset)
++        assert effort_display_label("persistent", *SOL) == "persistent (sends medium on this route)"
++        assert effort_display_label("persistent", "openai-codex", "gpt-6.2-sol", "auto") == (
++            "persistent (sends medium on this route)")  # the CLI before its first turn: the configured runtime
++        assert session_effort_wire("persistent", *SOL) == "medium"
++        # Codex's own runtime picks its default itself: nothing to name there.
++        assert session_effort_wire("persistent", "openai-codex", "gpt-6.2-sol", "codex_app_server", CODEX_URL) == ""
++    # Other clamped levels keep their label.
++    assert effort_display_label("ultra", "openai-codex", "gpt-5.6-sol").startswith("ultra (sends max")
+diff --git a/tests/hermes_cli/test_cli_persistent_model_pick.py b/tests/hermes_cli/test_cli_persistent_model_pick.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f2f0b4c030bf9d5ead85625d3e273d4a07f4a5b9
+--- /dev/null
++++ b/tests/hermes_cli/test_cli_persistent_model_pick.py
+@@ -0,0 +1,67 @@
++"""A model pick inside a chat keeps the window's Persistent selection, as the session keeps it, and
++``/reasoning`` names the effort the picked model is sent."""
++from types import SimpleNamespace
++
++import pytest
++
++from hermes_cli.cli_commands_mixin import CLICommandsMixin
++from hermes_cli.cli_model_switch_mixin import _resolve_cli_reasoning
++
++PERSISTENT = {"enabled": True, "effort": "persistent"}
++HIGH = {"enabled": True, "effort": "high"}
++
++
++@pytest.fixture(autouse=True)
++def profile_high(monkeypatch):
++    import cli as cli_module
++    import hermes_cli.config as config
++    monkeypatch.setattr(cli_module, "CLI_CONFIG", {"agent": {"reasoning_effort": "high"}})
++    monkeypatch.setattr(config, "load_config_readonly", lambda: {"agent": {"reasoning_effort": "high"}})
++
++
++def _window(reasoning, user_set=False, model="gpt-6.2-sol"):
++    return SimpleNamespace(model=model, reasoning_config=reasoning, _reasoning_user_set=user_set)
++
++
++def test_a_model_pick_keeps_a_committed_persistent_selection():
++    window = _window(dict(PERSISTENT))
++    _resolve_cli_reasoning(window, keep_persistent=True)
++    assert window.reasoning_config == PERSISTENT and window._reasoning_user_set is False
++
++
++def test_a_new_or_resumed_session_takes_the_profiles_effort():
++    window = _window(dict(PERSISTENT))
++    _resolve_cli_reasoning(window)
++    assert window.reasoning_config == HIGH and window._reasoning_user_set is False
++
++
++def test_a_model_pick_re_resolves_every_other_level_and_an_uncommitted_pick():
++    window = _window({"enabled": True, "effort": "xhigh"})
++    _resolve_cli_reasoning(window, keep_persistent=True)
++    assert window.reasoning_config == HIGH
++    pending = _window(dict(PERSISTENT), user_set=True)  # typed, not yet committed to the session
++    _resolve_cli_reasoning(pending, keep_persistent=True)
++    assert pending.reasoning_config == HIGH and pending._reasoning_user_set is False
++    off = _window({"enabled": False, "effort": "persistent"})
++    _resolve_cli_reasoning(off, keep_persistent=True)
++    assert off.reasoning_config == HIGH
++
++
++class _Window(CLICommandsMixin):
++    def __init__(self, model):
++        self.provider, self.model, self.base_url = "openai-codex", model, None
++        self.reasoning_config, self.show_reasoning, self.reasoning_full = dict(PERSISTENT), False, False
++        self.agent = SimpleNamespace(api_mode="codex_responses")
++
++
++def _reasoning_line(model):
++    from unittest.mock import patch
++    with patch("cli._cprint") as cprint:
++        _Window(model)._handle_reasoning_command("/reasoning")
++    return " ".join(str(call.args[0]) for call in cprint.call_args_list)
++
++
++def test_reasoning_prints_what_the_picked_model_is_sent():
++    assert "persistent (sends high on this route)" in _reasoning_line("gpt-6.2-sol")
++    back = _reasoning_line("gpt-6.3-astra")
++    assert "persistent" in back and "sends" not in back

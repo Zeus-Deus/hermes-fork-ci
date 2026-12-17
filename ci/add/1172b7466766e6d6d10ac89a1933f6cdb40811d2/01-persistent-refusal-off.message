@@ -1,0 +1,51 @@
+fix(agent): turn Persistent off for the chat when the endpoint refuses it
+
+When an endpoint answers a Persistent request with an explicit refusal
+of the reasoning setting (for example HTTP 400 'level "disabled" not
+supported, valid levels: low, medium, high, xhigh, max'), the turn
+ended with "rejected this request as malformed ... switch models" and
+the chat stayed on Persistent, so every later message was refused the
+same way.
+
+Such a refusal now ends the turn after that one request: no retry, no
+fallback provider, and no reasoning recovery at another effort (the
+generic recovery for a rejected level would finish the turn at the
+route's default without saying that Persistent is gone). The reply is
+one notice: the endpoint rejected Persistent, it was turned off for
+this chat, send the message again. The endpoint's own text stays in
+the error detail and the log. The chat's level becomes its ordinary
+effort: the profile's configured effort, or the default level when the
+profile itself says persistent. A local session commits that to its
+session policy at the turn boundary, so a restart does not bring
+Persistent back; a messaging chat holds it as its session override;
+the CLI's /reasoning shows it. The profile's config file is not
+written. When the profile itself is configured persistent, the notice
+also names the agent.reasoning_effort setting, because every new chat
+would start in Persistent again.
+
+Only a chat whose own level is Persistent is changed. A refused
+one-turn level (a model pick with a reasoning level for one turn, a
+request option) ends the turn with the same notice and leaves the
+chat's level as it was.
+
+A refusal is recognised only on a request that was sent as Persistent,
+on HTTP 400/403/422, a stream error frame or a failed response body
+that names the disabled level or effort, "reasoning is mandatory" or
+reasoning_effort_not_allowed, or that lists the valid levels or names
+the effort field next to reasoning wording. Timeouts, 5xx answers and
+cut streams keep their handling and keep the level. The example above
+is one endpoint's wording; the refusal text of other hosts was not
+available to test against.
+
+The developer items a refused request carried for the first time are
+taken back from the session's ledger, in memory and in the stored
+copy. A chat in which no Persistent request was ever answered carries
+no Persistent text afterwards. A chat with earlier Persistent turns
+replays exactly what the endpoint accepted and gets the two removal
+notices on its next ordinary request, so the cached prefix is kept. An
+answer that came from a fallback provider records no acceptance, and
+the route a fallback returns to is reset with the chat.
+
+Fork-Patch: persistent-refusal-off
+Fork-Source: local 9b776f5fe360e909d8bf0aabb26c79db24419898
+Fork-Test: red

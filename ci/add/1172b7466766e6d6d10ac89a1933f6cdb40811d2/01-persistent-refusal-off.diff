@@ -1,0 +1,976 @@
+diff --git a/agent/codex_persistent_turn.py b/agent/codex_persistent_turn.py
+index 115d4b6895d79beee79feadd4456520746e166e5..9a6a9c82fe7bc5f01f4ffea9686d89f5e39fcb37 100644
+--- a/agent/codex_persistent_turn.py
++++ b/agent/codex_persistent_turn.py
+@@ -26,6 +26,7 @@ import copy
+ import hashlib
+ import json
+ import logging
++import re
+ import time
+ from dataclasses import dataclass, field
+ from datetime import UTC, datetime
+@@ -37,7 +38,30 @@ REMOVAL_NOTICE = "The previously provided persistent-mode instructions no longer
+ BUDGET_REMOVAL_NOTICE = "The previous reasoning budget and deadline no longer apply."
+ STATE_ATTR = "_codex_persistent_turn_state"
+ SAVED_ATTR = "_codex_persistent_turn_saved"
++# The saved state from before the updates of a request the endpoint has not answered yet.
++UNSENT_ATTR = "_codex_persistent_turn_unsent"
+ META_PREFIX = "codex.persistent_turn.v1."
++# ``failure_reason`` of a turn that ended because the endpoint refused Persistent.
++PERSISTENT_REJECTED = "persistent_rejected"
++PERSISTENT_REJECTED_NOTICE = ("The endpoint rejected Persistent reasoning, so it was turned off for this chat. "
++                              "Send the message again to run it at the chat's normal reasoning effort.")
++# Added when the profile's own configured effort is Persistent: turning it off for one chat is not enough.
++PERSISTENT_PROFILE_NOTICE = ("This profile's own setting is Persistent (agent.reasoning_effort in its config.yaml), "
++                             "so every new chat is refused once in the same way until that setting is changed.")
++# A refusal of the reasoning setting beyond the wordings ``agent.error_classifier`` knows: the wire effort
++# named as a level or an effort ('level "disabled" not supported, valid levels: low, ...'), the levels the
++# endpoint does accept, ``reasoning.effort``, reasoning that "cannot be disabled". Never the bare word
++# ("image input is disabled") nor a history item typed ``reasoning``. "Valid levels" and the field's name
++# count only next to reasoning wording of their own (a level, the effort, the field being unsupported): a
++# tool of the request can have a ``reasoning_effort`` parameter, and a schema error quotes that name.
++_EFFORT_REFUSAL = re.compile(
++    r'\blevel\W{0,4}disabled\b|\beffort\b[^.\n]{0,40}\bdisabled\b|\bdisabled\b[^.\n]{0,40}\beffort\b'
++    r'|valid reasoning levels|\b(?:reasoning|effort)\b[^\n]{0,60}\bvalid levels\b'
++    r'|\bvalid levels\b[^\n]{0,60}\b(?:reasoning|effort)\b'
++    r'|reasoning[ ._]effort[^\n]{0,60}\b(?:levels?|disabled)\b|\b(?:levels?|disabled)\b[^\n]{0,60}reasoning[ ._]effort'
++    r'|\breasoning[ .]effort\b[^\n]{0,60}(?:not supported|unsupported|not allowed|invalid)'
++    r'|(?:not supported|unsupported|not allowed|invalid)[^\n]{0,60}\breasoning[ .]effort\b'
++    r'|\breasoning\b[^.\n]{0,60}cannot be disabled')
+ 
+ # Used only on an unavailable catalog. Do not advertise tools the client may not have.
+ BUNDLED_PERSISTENT_INSTRUCTIONS = """## Proactivity
+@@ -318,6 +342,7 @@ def apply_codex_persistent_turn(api_kwargs: dict[str, Any], agent: Any, *, model
+         setattr(agent, STATE_ATTR, state)
+     now = time.time() if now is None else float(now)
+     base = list(items)
++    unsent = None if not active or UNSENT_ATTR in getattr(agent, "__dict__", {}) else _state_to_json(state)
+     _validate_ledger(state, base)
+ 
+     turn_id = _turn_identity(base, agent)
+@@ -341,6 +366,8 @@ def apply_codex_persistent_turn(api_kwargs: dict[str, Any], agent: Any, *, model
+             anchor = len(base)
+         span = min(anchor + 1, len(base))
+         state.ledger.append(_Ledger(anchor, _hash(base[:span]), [_developer(text) for text in updates], span))
++        if unsent is not None:  # until the endpoint answers, a refusal can take these updates back
++            setattr(agent, UNSENT_ATTR, unsent)
+ 
+     _save_state(agent, state)
+     if not state.ledger:
+@@ -357,6 +384,111 @@ def apply_codex_persistent_turn(api_kwargs: dict[str, Any], agent: Any, *, model
+ 
+ def reset_codex_persistent_turn(agent: Any) -> None:
+     """Forget the ledger (new session / ``/new``); the next Persistent request sends full context."""
+-    for attr in (STATE_ATTR, SAVED_ATTR):
++    for attr in (STATE_ATTR, SAVED_ATTR, UNSENT_ATTR):
+         if hasattr(agent, attr):
+             delattr(agent, attr)
++
++
++def request_accepted(agent: Any) -> None:
++    """The endpoint answered the request: the updates it first carried are part of the conversation. An
++    answer from a fallback provider says nothing about them: they stay unanswered."""
++    if any(getattr(agent, flag, False) is True for flag in ("_provider_fallback_active", "_pre_agent_fallback")):
++        return
++    getattr(agent, "__dict__", {}).pop(UNSENT_ATTR, None)
++
++
++def _persistent_request(api_kwargs: Any) -> bool:
++    """A request sent as Persistent: wire effort ``disabled`` (Codex OAuth) or ``experimental.persistent``."""
++    if not isinstance(api_kwargs, dict):
++        return False
++    from agent.codex_responses_adapter import is_persistent_reasoning_request
++    return _persistent_requested(api_kwargs) or is_persistent_reasoning_request(api_kwargs)
++
++
++def _refuses_reasoning_setting(error: Any) -> bool:
++    """The endpoint explicitly refused the reasoning setting, in every form the refusal arrives in:
++    HTTP 400/403/422, or no status (a stream ``error`` frame, a ``response.failed`` body)."""
++    if getattr(error, "status_code", None) not in (None, 400, 403, 422):
++        return False
++    from agent.error_classifier import (
++        _REASONING_MANDATORY_PATTERN, _REASONING_PARAM_REJECTION, is_workspace_reasoning_rejection,
++    )
++    body = getattr(error, "body", None)
++    text = " ".join(str(part) for part in (
++        error, getattr(error, "message", ""), json.dumps(body, default=str) if body is not None else "")).lower()
++    return (is_workspace_reasoning_rejection(text) or _REASONING_MANDATORY_PATTERN in text
++            or bool(_REASONING_PARAM_REJECTION.search(text) or _EFFORT_REFUSAL.search(text)))
++
++
++def _take_back_unsent(agent: Any) -> None:
++    """Drop the updates the endpoint never accepted, in memory and in the durable ledger: a chat with no
++    accepted Persistent request carries no Persistent text afterwards, any other one replays what was
++    accepted and gets the removal notices on its next ordinary request."""
++    unsent = getattr(agent, "__dict__", {}).pop(UNSENT_ATTR, None)
++    state = _state_from_json(unsent, getattr(agent, "session_id", None)) if isinstance(unsent, str) else None
++    if state is not None:
++        setattr(agent, STATE_ATTR, state)
++        _save_state(agent, state)
++
++
++def leave_refused_persistent(agent: Any, error: Any, api_kwargs: Any) -> Optional[tuple[str, str]]:
++    """``(notice, the endpoint's own words)`` that end the turn when the endpoint refused the reasoning
++    setting of a Persistent request, else None. The caller sends nothing more for this turn (no retry, no
++    reasoning recovery, no other effort, no fallback provider). This agent's level becomes the chat's
++    ordinary effort; the owner of the chat reads ``failure_reason == PERSISTENT_REJECTED`` and stores the same."""
++    if not _persistent_request(api_kwargs) or not _refuses_reasoning_setting(error):
++        return None
++    _take_back_unsent(agent)
++    ordinary = None
++    try:
++        from hermes_cli.config import load_config_readonly
++        from hermes_cli.reasoning_persistent import ordinary_reasoning_config
++        ordinary = ordinary_reasoning_config(load_config_readonly(), getattr(agent, "model", ""))
++    except Exception:  # an unreadable config must not keep the refused level
++        logging.getLogger(__name__).debug("Could not resolve the ordinary reasoning effort", exc_info=True)
++    agent.reasoning_config = ordinary
++    summarize = getattr(agent, "_summarize_api_error", None)
++    detail = str(summarize(error) if callable(summarize) else error)[:300]
++    # The route snapshot a fallback turn returns to keeps a level of its own: not the refused one.
++    snapshot = getattr(agent, "_primary_runtime", None)
++    if isinstance(snapshot, dict) and snapshot.get("reasoning_config") is not None:
++        snapshot["reasoning_config"] = dict(agent.reasoning_config) if agent.reasoning_config else None
++    notice = PERSISTENT_REJECTED_NOTICE
++    if _profile_says_persistent(getattr(agent, "model", "")):
++        notice = f"{notice} {PERSISTENT_PROFILE_NOTICE}"
++    return notice, detail
++
++
++def _profile_says_persistent(model: Any) -> bool:
++    """The profile's own configured effort for ``model`` is Persistent (unknown reads as no)."""
++    try:
++        from hermes_cli.config import load_config_readonly
++        from hermes_constants import resolve_reasoning_config
++        resolved = resolve_reasoning_config(load_config_readonly(), str(model or ""))
++    except Exception:  # an unreadable config adds no sentence
++        return False
++    return (isinstance(resolved, dict) and resolved.get("enabled") is not False
++            and str(resolved.get("effort") or "").strip().lower() == "persistent")
++
++
++def refused_persistent_response(agent: Any, response: Any, api_kwargs: Any) -> Optional[tuple[str, str]]:
++    """:func:`leave_refused_persistent` for a refusal that came back as a ``response.failed`` body."""
++    if not _persistent_request(api_kwargs):
++        return None
++    error = getattr(response, "error", None)
++    if getattr(response, "status", None) != "failed" or error is None:
++        return None
++    message = error.get("message") if isinstance(error, dict) else getattr(error, "message", None)
++    refusal = RuntimeError(str(message or error))
++    refusal.body = error if isinstance(error, (str, dict)) else {"message": str(message or ""), "error": str(error)}
++    return leave_refused_persistent(agent, refusal, api_kwargs)
++
++
++def refused_persistent_result(refused: tuple[str, str], messages: Any, api_calls: Any) -> dict[str, Any]:
++    """The result of a turn that ended on a refused Persistent request (``refused`` from
++    :func:`leave_refused_persistent`): failed, not retryable as sent. The reply is the notice alone, so a
++    chat platform shows no provider text; the endpoint's own words stay in ``error`` and the log."""
++    notice, detail = refused
++    return {"final_response": notice, "messages": messages, "api_calls": api_calls, "completed": False,
++            "failed": True, "error": f"{notice} ({detail})", "failure_reason": PERSISTENT_REJECTED,
++            "failure_retryable": False}
+diff --git a/agent/error_surface.py b/agent/error_surface.py
+index 316bbbea9cd14f05d42537c7b85e7ba781feccc3..26f8dd8934a553a24d22a409baca08b1c65b3396 100644
+--- a/agent/error_surface.py
++++ b/agent/error_surface.py
+@@ -242,8 +242,9 @@ def build_error_surface_from_result(result: Any, provider: str = "", model: str
+ 
+             if is_free_model(model):
+                 surface["free_model"] = True
+-        if reason == "invalid_provider" and error_text:
+-            # The resolver's sentence names the stale provider and where to pick another one.
++        if reason in ("invalid_provider", "persistent_rejected") and error_text:
++            # The resolver's sentence names the stale provider and where to pick another one; a refused
++            # Persistent turn says the level was turned off and to send the message again.
+             surface["message"] = error_text
+         if surface.get("auth_kind") == "api_key" and result.get("auth_kind") == "oauth":
+             # The turn sent a sign-in on an API-keys-tab provider (#158828): offer a re-login.
+diff --git a/agent/turn_api_error.py b/agent/turn_api_error.py
+index 46b309354fc23bb8f884cab67ddc8cca2388cd33..5872a2321739490f65336c11b976aa44e5e71982 100644
+--- a/agent/turn_api_error.py
++++ b/agent/turn_api_error.py
+@@ -16,6 +16,7 @@ import time
+ from typing import Any, Dict, Optional
+ 
+ from agent.api_error_summary import is_provider_stream_parse_error
++from agent.codex_persistent_turn import PERSISTENT_REJECTED, leave_refused_persistent, refused_persistent_result
+ from agent.error_classifier import RETRYABLE_CLIENT_REASONS, FailoverReason, classify_api_error
+ from agent.route_verdicts import count_failed_route_attempt, route_visit
+ from agent.turn_retry_state import RouteAttemptTally
+@@ -86,6 +87,21 @@ def handle_api_error(
+     if agent.thinking_callback:
+         agent.thinking_callback("")
+ 
++    # A Persistent request whose reasoning setting the endpoint refused ends the turn before any
++    # recovery: resending it would be refused again, and another effort or provider is not what was asked.
++    if (_refused := leave_refused_persistent(agent, api_error, api_kwargs)) is not None:
++        logger.warning("%sPersistent reasoning refused by the endpoint; turned off: %s", agent.log_prefix, api_error)
++        agent._invoke_api_request_error_hook(
++            task_id=effective_task_id, turn_id=turn_id, api_request_id=api_request_id,
++            api_call_count=api_call_count, api_start_time=api_start_time, api_kwargs=api_kwargs,
++            error_type=type(api_error).__name__, error_message=str(api_error),
++            status_code=getattr(api_error, "status_code", None), retry_count=retry_count, max_retries=max_retries,
++            retryable=False, reason=PERSISTENT_REJECTED,
++        )
++        agent._flush_status_buffer()
++        agent._persist_session(messages, conversation_history)
++        return _verdict("return", refused_persistent_result(_refused, messages, api_call_count))
++
+     _recovered, active_system_prompt = recover_before_classification(
+         agent, api_error, messages=messages, api_messages=api_messages, api_kwargs=api_kwargs,
+         active_system_prompt=active_system_prompt,
+diff --git a/agent/turn_response_check.py b/agent/turn_response_check.py
+index ab4460c05c20db00f21e8bbd4b6838aa91492b4c..fa20a01c659c62f56a4da2b22bf84782bb301b42 100644
+--- a/agent/turn_response_check.py
++++ b/agent/turn_response_check.py
+@@ -13,6 +13,9 @@ import logging
+ import time
+ from typing import Any, Dict, Optional
+ 
++from agent.codex_persistent_turn import (
++    PERSISTENT_REJECTED, refused_persistent_response, refused_persistent_result, request_accepted,
++)
+ from agent.credential_auth_recovery import end_auth_episodes
+ from agent.error_classifier import FailoverReason
+ from agent.prompt_cache_lifecycle import start_prompt_cache_warming
+@@ -132,6 +135,19 @@ def check_api_response(
+         resp_model = getattr(response, 'model', 'N/A') if response else 'N/A'
+         logging.debug(f"API Response received - Model: {resp_model}, Usage: {response.usage if hasattr(response, 'usage') else 'N/A'}")
+ 
++    # A Persistent request refused in a ``response.failed`` body ends the turn as the HTTP refusal does.
++    if (_refused := refused_persistent_response(agent, response, api_kwargs)) is not None:
++        logger.warning("%sPersistent reasoning refused by the endpoint; turned off: %s", agent.log_prefix, _refused[1])
++        agent._invoke_api_request_error_hook(
++            task_id=effective_task_id, turn_id=turn_id, api_request_id=api_request_id,
++            api_call_count=api_call_count, api_start_time=api_start_time, api_kwargs=api_kwargs,
++            error_type="InvalidAPIResponse", error_message=_refused[1],
++            status_code=getattr(getattr(response, "error", None), "code", None),
++            retry_count=retry_count, max_retries=max_retries, retryable=False, reason=PERSISTENT_REJECTED,
++        )
++        agent._flush_status_buffer()
++        agent._persist_session(messages, conversation_history)
++        return _verdict("return", refused_persistent_result(_refused, messages, api_call_count))
+     response_invalid, error_details = validate_response_shape(agent, response)
+     if response_invalid:
+         _iv = retry_invalid_response(
+@@ -152,6 +168,7 @@ def check_api_response(
+             return _verdict(_iv.action, _iv.result)
+ 
+     agent._turn_received_provider_response = True
++    request_accepted(agent)
+     # The reasoning this accepted request carried (a one-shot override or an omission included): a
+     # voice turn's same-runtime review fork resends it (voice_turn_route.end_voice_turn_route).
+     agent._accepted_wire_reasoning = getattr(agent, "_wire_reasoning_config", None)
+diff --git a/gateway/run_turn_runner.py b/gateway/run_turn_runner.py
+index dc0e59b34073949615f5776bc003faf8aa0ad8e3..4f5179eeefff370871131aa95ab3dac8c6773226 100644
+--- a/gateway/run_turn_runner.py
++++ b/gateway/run_turn_runner.py
+@@ -1568,6 +1568,7 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
+         pr = session_routing(active_authority(runner), policy) if policy else runner._provider_routing
+         reasoning_config = (policy.current_reasoning_config(runner, ctx.session_key) if policy else
+             runner._resolve_session_reasoning_config(source=ctx.source, session_key=ctx.session_key, model=model))
++        session_reasoning = reasoning_config  # the chat's own level: no one-turn level, no request option
+         from gateway.session_cli_turn import one_turn_reasoning
+         reasoning_config = one_turn_reasoning(self, reasoning_config)  # `/model --once --reasoning X`
+         service_tier = (policy.current_service_tier(runner, ctx.session_key) if policy else
+@@ -1638,6 +1639,9 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
+                 from gateway.session_local_inventory import publish_settled_info
+                 publish_settled_info(self, agent)
+         persisted_turn = _persisted_turn(agent, agent_history, result, compressions)
++        from gateway.session_setting_commands import leave_rejected_persistent
++        leave_rejected_persistent(self._runner, ctx.source, ctx.session_key, getattr(agent, "model", ""), result,
++                                  session_reasoning)
+         self._finish_stream_consumer(result, agent_history, stream_consumer)
+         if _finite_viewer_turn() and getattr(agent, "_codex_session", None) is not None:
+             # The classic `chat -q` process exit bounded the codex app-server child; a finite turn
+diff --git a/gateway/session_setting_commands.py b/gateway/session_setting_commands.py
+index 8a45102389049448361e908b73f15c6445d438d5..0cfac692253593ad617fa5893a11d0a501051c05 100644
+--- a/gateway/session_setting_commands.py
++++ b/gateway/session_setting_commands.py
+@@ -144,6 +144,44 @@ async def apply_pending_reasoning(authority, ref, live):
+         logger.exception('Reasoning command on %s failed to commit', ref.session_id)
+ 
+ 
++def leave_rejected_persistent(runner, source, session_key, model, result, session_reasoning):
++    """A turn that ended because the endpoint refused Persistent (``failure_reason`` ``persistent_rejected``):
++    the chat's level becomes its ordinary effort, so the resent message is not refused again. Only when
++    Persistent is the chat's own level (*session_reasoning*, what the turn started from before a one-turn
++    level or a request option): a refused Persistent that only this turn asked for changes nothing stored,
++    and the resent message runs at the level the chat has. The chat gives
++    its level back to the profile, as ``/reasoning reset`` does; a profile that itself says ``persistent``
++    cannot take it back, so that chat is set to ``medium`` (what an unset effort sends where Persistent
++    runs). A local session's drain commits it to the policy at the turn boundary, so a restart keeps it; a
++    messaging chat holds it as its session override. The profile's config file is never written."""
++    from agent.codex_persistent_turn import PERSISTENT_REJECTED
++    if not isinstance(result, dict) or result.get('failure_reason') != PERSISTENT_REJECTED:
++        return
++    from hermes_cli.reasoning_persistent import is_persistent
++    if not (isinstance(session_reasoning, dict) and session_reasoning.get('enabled') is not False
++            and is_persistent(session_reasoning.get('effort'))):
++        return
++    try:
++        from gateway.run import _load_gateway_config
++        from gateway.session_persistence import authority_persistence
++        from gateway.session_policy import profile_config
++        from hermes_cli.reasoning_persistent import ordinary_reasoning_config
++        from hermes_constants import resolve_reasoning_config
++        authority, live = local_authority_live(runner, source)
++        profile = profile_config(authority) if live is not None else _load_gateway_config()
++        # The profile's level is the ordinary one unless the helper had to leave ``persistent`` out of it.
++        reset = ordinary_reasoning_config(profile, model) == resolve_reasoning_config(profile, model or '')
++        if live is None:
++            runner._set_session_reasoning_override(session_key, None if reset else {'enabled': True, 'effort': 'medium'})
++            runner._evict_cached_agent(session_key)
++        elif live.pending_reasoning is None:  # a level typed while the turn ran is the newer choice
++            owner = authority_persistence(authority).bindings.receipt(source.chat_id).principal_id
++            live.pending_reasoning = (owner, None if reset else 'medium')
++    except Exception:
++        # The turn already ended with its notice; a level that could not be stored is refused once more.
++        logger.exception('Could not turn Persistent off after its refusal on %s', session_key)
++
++
+ def defer_local_model_pick(authority, live, result, effort=''):
+     """A typed ``/model`` on a local session: the resolved target becomes the session's canonical
+     ``model`` mutation, committed by the owner at the next turn boundary (the typed command is
+diff --git a/hermes_cli/cli_chat_turn_mixin.py b/hermes_cli/cli_chat_turn_mixin.py
+index 607c7aab1a739085976d09f60a7d5c6ade7fb88d..5a45cc9531c8f9d35e20bd4a11d809a689522e26 100644
+--- a/hermes_cli/cli_chat_turn_mixin.py
++++ b/hermes_cli/cli_chat_turn_mixin.py
+@@ -607,6 +607,8 @@ class CLIChatTurnMixin:
+                 self._pending_one_turn_model_restore = _one_turn_model_restore
+             elif _one_turn_model_restore:
+                 self._restore_model_runtime_snapshot(_one_turn_model_restore)
++            from hermes_cli.cli_model_switch_mixin import _follow_refused_persistent
++            _follow_refused_persistent(self, turn.result)
+             # Credit notices paint cleanly above the prompt here, not behind streamed output.
+             self._flush_credit_notices()
+             # Safety refusal: take the whole refused turn (user row + any tool rounds + the refusal)
+diff --git a/hermes_cli/cli_model_switch_mixin.py b/hermes_cli/cli_model_switch_mixin.py
+index 0edea236d70e88e1823e849806e68b6654e60e25..69edebe563a9972e5ffc8ca92a7109431ccb4f01 100644
+--- a/hermes_cli/cli_model_switch_mixin.py
++++ b/hermes_cli/cli_model_switch_mixin.py
+@@ -70,6 +70,26 @@ def _resolve_cli_reasoning(cli) -> None:
+     cli._reasoning_user_set = False
+ 
+ 
++def _follow_refused_persistent(cli, result) -> None:
++    """A turn the endpoint refused as Persistent, after which the chat's owner turned the level off
++    (``failure_reason`` ``persistent_rejected``): this window's own level, what ``/reasoning`` prints and a
++    rebuilt agent starts from, becomes the chat's ordinary effort too. Nothing is sent to the session.
++    A level that only that turn carried (``/model X --once --reasoning persistent``) is already restored
++    when this runs: a window whose own level is another one keeps it."""
++    if not isinstance(result, dict) or result.get("failure_reason") != "persistent_rejected":
++        return
++    from cli import CLI_CONFIG
++    from hermes_cli.reasoning_persistent import is_persistent, ordinary_reasoning_config
++    held = getattr(cli, "reasoning_config", None)
++    if not (isinstance(held, dict) and held.get("enabled") is not False and is_persistent(held.get("effort"))):
++        return
++    cli.reasoning_config = ordinary_reasoning_config(CLI_CONFIG, getattr(cli, "model", None) or "")
++    cli._reasoning_user_set = False
++    restore = getattr(getattr(cli, "agent", None), "restore_reasoning", None)
++    if callable(restore):
++        restore(cli.reasoning_config)
++
++
+ def stored_session_route(session_meta, *, current_model, current_provider):
+     """The route a resumed session should run on, or ``None`` when the stored one is absent or
+     already current. Returns ``(model, provider, base_url, api_mode, provider_changed)``; the
+diff --git a/hermes_cli/reasoning_persistent.py b/hermes_cli/reasoning_persistent.py
+index 6c5da35df2e099e04c4ad25382e8adf3c5120298..b48f9b1879292a42ac8e39218034700abedb70f9 100644
+--- a/hermes_cli/reasoning_persistent.py
++++ b/hermes_cli/reasoning_persistent.py
+@@ -60,6 +60,17 @@ def is_persistent(effort: Any) -> bool:
+     return str(effort or "").strip().lower() == PERSISTENT
+ 
+ 
++def ordinary_reasoning_config(config: Any, model: Any = "") -> Optional[dict]:
++    """The ordinary effort of a chat whose selected level is ``persistent``, for every request that
++    does not run Persistent: the profile's configured effort for ``model`` (*config* is its loaded
++    ``config.yaml``) when that is not ``persistent`` itself, otherwise None, the unset effort, for
++    which a route sends the model's own default. Never ``max`` by clamping, never ``disabled``."""
++    from hermes_constants import resolve_reasoning_config
++
++    resolved = resolve_reasoning_config(config if isinstance(config, dict) else {}, str(model or ""))
++    return None if isinstance(resolved, dict) and is_persistent(resolved.get("effort")) else resolved
++
++
+ def persistent_rejection(
+     effort: Any, provider: Any, model: Any, base_url: Any = None, api_mode: Any = None,
+ ) -> Optional[str]:
+diff --git a/tests/agent/test_persistent_refusal.py b/tests/agent/test_persistent_refusal.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..73dfaf5c35faaa26cac846fd5efde1a255cdc18f
+--- /dev/null
++++ b/tests/agent/test_persistent_refusal.py
+@@ -0,0 +1,321 @@
++"""A Persistent request the endpoint refuses ends the turn after that one request and turns the level off."""
++from types import SimpleNamespace
++
++import pytest
++
++from agent import codex_persistent_turn as cpt
++from agent import codex_service_tiers as tiers
++from agent.turn_api_error import handle_api_error
++from agent.turn_response_check import check_api_response
++
++BUDGET = {"instructions": "Work until done.", "deadline_template": "Deadline: {{ deadline }}.",
++          "budget_seconds": 86400, "refresh_interval_seconds": 43200}
++CATALOG = {"slug": "gpt-6.3-astra", "supported_reasoning_levels": [{"effort": "max"}, {"effort": "persistent"}],
++           "model_messages": {"persistent_instructions": "Catalog persistent text.", "persistent_turn_budget": BUDGET}}
++T0 = 1_700_000_000.0
++ENDPOINT_400 = 'level "disabled" not supported, valid levels: low, medium, high, xhigh, max'
++
++
++class ApiError(Exception):
++    def __init__(self, status_code, message, code=None, param=None):
++        super().__init__(f"Error code: {status_code} - {{'error': {{'message': {message!r}}}}}")
++        self.status_code, self.message = status_code, message
++        self.body = {"error": {"message": message, "type": "invalid_request_error", "code": code, "param": param}}
++
++
++class Meta:
++    def __init__(self):
++        self.rows = {}
++
++    def get(self, key):
++        return self.rows.get(key)
++
++    def set(self, key, value):
++        self.rows[key] = value
++
++
++class Agent:
++    """Only what the two loop phases read before a refusal ends the turn; anything else fails the test."""
++    log_prefix = ""
++    provider, api_mode, api_key = "openai-codex", "codex_responses", "tok"
++    base_url, model = "https://chatgpt.com/backend-api/codex", "gpt-6.3-astra"
++    session_id = "s1"
++    thinking_callback = None
++    quiet_mode = True
++    verbose_logging = False
++
++    def __init__(self):
++        self.reasoning_config = {"enabled": True, "effort": "persistent"}
++        self.persistence = SimpleNamespace(state_meta=Meta())
++        self.persisted = []
++        self.error_hooks = []
++
++    def _flush_status_buffer(self):
++        pass
++
++    def _persist_session(self, messages, history):
++        self.persisted.append(list(messages))
++
++    def _summarize_api_error(self, error):
++        return str(error)
++
++    def _invoke_api_request_error_hook(self, **fields):
++        self.error_hooks.append(fields)
++
++
++@pytest.fixture
++def agent(monkeypatch):
++    monkeypatch.setattr(tiers, "persistent_messages_for_model",
++                        lambda token, base, model: tiers._advertised_persistent_messages(CATALOG))
++    import hermes_cli.config as config
++    monkeypatch.setattr(config, "load_config_readonly", lambda: {"agent": {"reasoning_effort": "high"}})
++    return Agent()
++
++
++def user(text):
++    return {"role": "user", "content": [{"type": "input_text", "text": text}]}
++
++
++def answer(text):
++    return {"role": "assistant", "content": [{"type": "output_text", "text": text}]}
++
++
++def req(items, effort="disabled"):
++    return {"model": "gpt-6.3-astra", "input": [dict(i) for i in items],
++            "reasoning": {"effort": effort, "summary": "auto"}}
++
++
++def dev_texts(kwargs):
++    return [i["content"][0]["text"] for i in kwargs["input"] if i.get("role") == "developer"]
++
++
++def error_phase(agent, error, api_kwargs):
++    return handle_api_error(
++        agent, api_error=error, _retry=None, thinking_spinner=None, messages=[{"role": "user", "content": "hi"}],
++        api_messages=[], api_kwargs=api_kwargs, system_message=None, active_system_prompt="",
++        conversation_history=None, approx_tokens=10, retry_count=0, max_retries=3, compression_attempts=0,
++        max_compression_attempts=3, api_call_count=1, api_request_id="r", api_start_time=0.0,
++        effective_task_id="t", turn_id="turn")
++
++
++@pytest.mark.parametrize("error", [
++    ApiError(400, ENDPOINT_400),
++    ApiError(400, "Invalid value: 'disabled'.", code="invalid_value", param="reasoning.effort"),
++    ApiError(400, "Reasoning is mandatory for this endpoint and cannot be disabled."),
++    ApiError(403, "This reasoning level isn't available.", code="reasoning_effort_not_allowed"),
++    ApiError(422, "Unsupported value for reasoning effort: disabled"),
++    ApiError(None, ENDPOINT_400),  # a stream ``error`` frame carries no status
++    ApiError(400, "Unsupported parameter: 'reasoning.effort' is not supported with this model."),
++    ApiError(400, "reasoning_effort 'disabled' is not one of the valid levels"),
++    ApiError(400, "This model accepts another reasoning effort. Valid levels: low, medium, high."),
++])
++def test_refusal_of_the_reasoning_setting_is_recognised(error):
++    assert cpt._refuses_reasoning_setting(error)
++
++
++@pytest.mark.parametrize("error", [
++    ApiError(408, "stream error: stream disconnected before completion: stream closed before response.completed"),
++    ApiError(504, "<html><body>504 Gateway Time-out</body></html>"),
++    ApiError(507, "exceeded request buffer limit while retrying upstream"),
++    ApiError(500, ENDPOINT_400),
++    ApiError(400, "Image input is disabled for this model."),
++    ApiError(400, "Invalid value for 'input[4].type': expected one of 'message', 'reasoning'."),
++    ApiError(400, 'Include a hosted clock ({"type":"clock"}) in tools when using persistent reasoning.'),
++    ApiError(429, "Rate limit reached. Please try again in 3600s."),
++    # A tool of the request that has a ``reasoning_effort`` parameter of its own, quoted by a schema error.
++    ApiError(400, "Invalid schema for function 'cronjob': In context=('properties', 'reasoning_effort'), "
++                  "'additionalProperties' is required to be supplied and to be false.",
++             code="invalid_function_parameters", param="tools[3].function.parameters"),
++    ApiError(400, "Invalid 'tools[3].function.parameters.properties.reasoning_effort': unknown keyword 'x-hint'."),
++    ApiError(400, "Invalid 'metadata.log_level': valid levels: debug, info, warning."),
++])
++def test_other_failures_are_not_a_refusal(error):
++    assert not cpt._refuses_reasoning_setting(error)
++
++
++def test_refused_first_request_ends_the_turn_without_recovery(agent):
++    kwargs = cpt.apply_codex_persistent_turn(req([user("hi")]), agent, now=T0)
++    assert len(dev_texts(kwargs)) == 2
++    verdict = error_phase(agent, ApiError(400, ENDPOINT_400), kwargs)
++    # ``return``: no retry, no reasoning recovery, no other effort, no fallback provider was consulted
++    # (the stub agent has none of the methods those paths call).
++    assert verdict.action == "return"
++    result = verdict.result
++    assert result["failed"] is True and result["completed"] is False
++    assert result["failure_reason"] == "persistent_rejected" and result["failure_retryable"] is False
++    # The reply is the notice alone: the endpoint's own text stays in ``error`` (and the log), out of a chat.
++    assert result["final_response"] == cpt.PERSISTENT_REJECTED_NOTICE
++    assert "turned off for this chat" in result["final_response"] and "again" in result["final_response"]
++    assert result["error"].startswith(cpt.PERSISTENT_REJECTED_NOTICE) and ENDPOINT_400 in result["error"]
++    # Observers of failed requests hear about this one like any other.
++    [hook] = agent.error_hooks
++    assert (hook["status_code"], hook["retryable"], hook["reason"]) == (400, False, "persistent_rejected")
++    assert hook["api_request_id"] == "r" and hook["api_kwargs"] is kwargs and ENDPOINT_400 in hook["error_message"]
++    assert agent.persisted, "the refused message stays in the chat"
++    # The level is the profile's ordinary effort now, never ``max`` and never ``disabled``.
++    assert agent.reasoning_config == {"enabled": True, "effort": "high"}
++
++
++def test_nothing_persistent_remains_when_no_persistent_request_was_accepted(agent):
++    history = [user("hi")]
++    kwargs = cpt.apply_codex_persistent_turn(req(history), agent, now=T0)
++    assert error_phase(agent, ApiError(400, ENDPOINT_400), kwargs).action == "return"
++    history += [answer("(refused)"), user("hi again")]
++    resent = cpt.apply_codex_persistent_turn(req(history, effort="high"), agent, now=T0 + 60)
++    assert dev_texts(resent) == [] and resent["input"] == history
++    # A rebuilt agent (restart, eviction) reads the same from the durable ledger.
++    rebuilt = Agent()
++    rebuilt.persistence = agent.persistence
++    again = cpt.apply_codex_persistent_turn(req(history, effort="high"), rebuilt, now=T0 + 120)
++    assert dev_texts(again) == [] and again["input"] == history
++
++
++def test_refusal_after_accepted_turns_keeps_the_prefix_and_sends_removal_notices(agent):
++    history = [user("one")]
++    first = cpt.apply_codex_persistent_turn(req(history), agent, now=T0)
++    cpt.request_accepted(agent)  # the endpoint answered turn one
++    history += [answer("done one"), user("two")]
++    second = cpt.apply_codex_persistent_turn(req(history), agent, now=T0 + 60)
++    assert len(dev_texts(second)) == 3  # turn two's own budget, not answered yet
++    assert error_phase(agent, ApiError(400, ENDPOINT_400), second).action == "return"
++    history += [answer("(refused)"), user("two again")]
++    ordinary = cpt.apply_codex_persistent_turn(req(history, effort="high"), agent, now=T0 + 120)
++    sent = ordinary["input"]
++    assert sent[:len(first["input"])] == first["input"]  # what the endpoint accepted, byte for byte
++    assert dev_texts(ordinary) == dev_texts(first) + [cpt.REMOVAL_NOTICE, cpt.BUDGET_REMOVAL_NOTICE]
++    assert sent[-1] == history[-1] and sent[-2]["role"] == "developer"
++
++
++def test_refusal_on_a_later_request_of_the_turn_keeps_what_was_accepted(agent):
++    history = [user("one")]
++    first = cpt.apply_codex_persistent_turn(req(history), agent, now=T0)
++    cpt.request_accepted(agent)
++    history += [{"type": "function_call", "call_id": "c", "name": "x", "arguments": "{}"},
++                {"type": "function_call_output", "call_id": "c", "output": "ok"}]
++    second = cpt.apply_codex_persistent_turn(req(history), agent, now=T0 + 60)
++    assert second["input"][:3] == first["input"]
++    assert error_phase(agent, ApiError(400, ENDPOINT_400), second).action == "return"
++    ordinary = cpt.apply_codex_persistent_turn(req(history, effort="high"), agent, now=T0 + 120)
++    assert ordinary["input"][:len(second["input"])] == second["input"]
++    assert dev_texts(ordinary)[-2:] == [cpt.REMOVAL_NOTICE, cpt.BUDGET_REMOVAL_NOTICE]
++
++
++def test_a_retried_request_still_counts_as_unanswered(agent):
++    history = [user("hi")]
++    cpt.apply_codex_persistent_turn(req(history), agent, now=T0)  # attempt one: a 504, retried unchanged
++    retry = cpt.apply_codex_persistent_turn(req(history), agent, now=T0 + 5)
++    assert error_phase(agent, ApiError(400, ENDPOINT_400), retry).action == "return"
++    history += [answer("(refused)"), user("hi again")]
++    assert dev_texts(cpt.apply_codex_persistent_turn(req(history, effort="high"), agent, now=T0 + 60)) == []
++
++
++@pytest.mark.parametrize("flag", ["_provider_fallback_active", "_pre_agent_fallback"])
++def test_an_answer_from_a_fallback_provider_accepts_nothing(agent, flag):
++    """The Persistent request failed on its own route and a fallback provider answered the turn: that
++    answer says nothing about the updates the endpoint never took. Refused later, they are taken back."""
++    history = [user("hi")]
++    cpt.apply_codex_persistent_turn(req(history), agent, now=T0)  # unanswered: the route was rate limited
++    setattr(agent, flag, True)
++    cpt.request_accepted(agent)  # the fallback provider's answer
++    setattr(agent, flag, False)
++    retry = cpt.apply_codex_persistent_turn(req(history), agent, now=T0 + 5)
++    assert error_phase(agent, ApiError(400, ENDPOINT_400), retry).action == "return"
++    history += [answer("(refused)"), user("hi again")]
++    assert dev_texts(cpt.apply_codex_persistent_turn(req(history, effort="high"), agent, now=T0 + 60)) == []
++
++
++def test_a_restore_from_a_fallback_does_not_bring_the_refused_level_back(monkeypatch):
++    """After a model pick the agent keeps a snapshot of its route, level included, and returns to it when a
++    fallback provider's turn is over. A refusal changes that level as well."""
++    import hermes_cli.config as config
++    from agent.primary_runtime_snapshot import _build_primary_runtime_snapshot
++    from run_agent import AIAgent
++    monkeypatch.setattr(config, "load_config_readonly", lambda: {"agent": {"reasoning_effort": "high"}})
++    real = AIAgent(provider="openai-codex", base_url=Agent.base_url, api_key="fake", api_mode="codex_responses",
++                   model="gpt-6.3-astra", session_id="s2", quiet_mode=True, platform="cli", skip_memory=True,
++                   reasoning_config={"enabled": True, "effort": "persistent"})
++    try:
++        real._primary_runtime = _build_primary_runtime_snapshot(real, real.api_mode)  # as a model pick stores it
++        assert real._primary_runtime["reasoning_config"] == {"enabled": True, "effort": "persistent"}
++        assert cpt.leave_refused_persistent(real, ApiError(400, ENDPOINT_400), req([user("hi")])) is not None
++        assert real.reasoning_config == {"enabled": True, "effort": "high"}
++        assert real._primary_runtime["reasoning_config"] == {"enabled": True, "effort": "high"}
++        # A fallback ran the rest of the turn at a level of its own; the next turn returns to the snapshot.
++        real.reasoning_config = {"enabled": True, "effort": "low"}
++        real._fallback_activated, real._rate_limited_until = True, 0
++        assert real._restore_primary_runtime()
++        assert real.reasoning_config == {"enabled": True, "effort": "high"}
++    finally:
++        real.close()
++
++
++def test_an_ordinary_request_with_the_same_error_is_left_to_the_usual_handling(agent):
++    assert cpt.leave_refused_persistent(agent, ApiError(400, ENDPOINT_400), req([user("hi")], effort="high")) is None
++    assert agent.reasoning_config == {"enabled": True, "effort": "persistent"}
++
++
++def test_other_failures_of_a_persistent_request_keep_the_level_and_the_ledger(agent):
++    kwargs = cpt.apply_codex_persistent_turn(req([user("hi")]), agent, now=T0)
++    for error in (ApiError(408, "stream closed before response.completed"), ApiError(504, "<html>"),
++                  ApiError(507, "exceeded request buffer limit while retrying upstream")):
++        assert cpt.leave_refused_persistent(agent, error, kwargs) is None
++    assert agent.reasoning_config == {"enabled": True, "effort": "persistent"}
++    assert cpt.apply_codex_persistent_turn(req([user("hi")]), agent, now=T0 + 5)["input"] == kwargs["input"]
++
++
++def test_profile_that_says_persistent_falls_back_to_the_unset_effort(agent, monkeypatch):
++    import hermes_cli.config as config
++    monkeypatch.setattr(config, "load_config_readonly", lambda: {"agent": {"reasoning_effort": "persistent"}})
++    kwargs = cpt.apply_codex_persistent_turn(req([user("hi")]), agent, now=T0)
++    verdict = error_phase(agent, ApiError(400, ENDPOINT_400), kwargs)
++    assert verdict.action == "return"
++    assert agent.reasoning_config is None  # unset: the route sends the model's own default
++    # Turning it off for this chat does not help the next new chat: the notice names the setting to change.
++    notice = verdict.result["final_response"]
++    assert notice.startswith(cpt.PERSISTENT_REJECTED_NOTICE) and "agent.reasoning_effort" in notice
++    assert "new chat" in notice
++
++
++def test_a_profile_with_another_level_is_not_sent_to_its_config(agent):
++    kwargs = cpt.apply_codex_persistent_turn(req([user("hi")]), agent, now=T0)
++    notice = error_phase(agent, ApiError(400, ENDPOINT_400), kwargs).result["final_response"]
++    assert notice.startswith(cpt.PERSISTENT_REJECTED_NOTICE) and "agent.reasoning_effort" not in notice
++
++
++def test_refusal_in_a_failed_response_body_ends_the_turn_the_same_way(agent):
++    kwargs = cpt.apply_codex_persistent_turn(req([user("hi")]), agent, now=T0)
++    response = SimpleNamespace(status="failed", error={"code": "invalid_request_error", "message": ENDPOINT_400})
++    verdict = check_api_response(
++        agent, response=response, _retry=None, thinking_spinner=None, messages=[{"role": "user", "content": "hi"}],
++        api_messages=[], api_kwargs=kwargs, active_system_prompt="", conversation_history=None, finish_reason=None,
++        retry_count=0, max_retries=3, compression_attempts=0, max_compression_attempts=3,
++        length_continue_retries=0, truncated_response_parts=[], truncated_tool_call_retries=0,
++        current_turn_user_idx=0, api_call_count=1, api_request_id="r", api_start_time=0.0,
++        effective_task_id="t", turn_id="turn", _preflight_compression_blocked=False, _last_preflight_pressure=None)
++    assert verdict.action == "return" and verdict.result["failure_reason"] == "persistent_rejected"
++    assert agent.reasoning_config == {"enabled": True, "effort": "high"}
++    assert verdict.result["final_response"] == cpt.PERSISTENT_REJECTED_NOTICE and ENDPOINT_400 in verdict.result["error"]
++    assert [hook["reason"] for hook in agent.error_hooks] == ["persistent_rejected"]
++    # A failed body that does not name the reasoning setting is not ours.
++    other = SimpleNamespace(status="failed", error={"code": "server_error", "message": "upstream exploded"})
++    assert cpt.refused_persistent_response(agent, other, kwargs) is None
++
++
++def test_error_card_carries_the_notice():
++    from agent.error_surface import build_error_surface_from_result
++    surface = build_error_surface_from_result(
++        cpt.refused_persistent_result((cpt.PERSISTENT_REJECTED_NOTICE, "HTTP 400: no"), [], 1),
++        provider="openai-codex", model="gpt-6.3-astra")
++    assert surface["code"] == "persistent_rejected" and surface["retryable"] is False
++    assert surface["message"] == f"{cpt.PERSISTENT_REJECTED_NOTICE} (HTTP 400: no)"
++
++
++def test_ordinary_effort_is_the_profiles_unless_that_is_persistent():
++    from hermes_cli.reasoning_persistent import ordinary_reasoning_config
++    assert ordinary_reasoning_config({"agent": {"reasoning_effort": "high"}}, "gpt-6.3-astra") == {
++        "enabled": True, "effort": "high"}
++    assert ordinary_reasoning_config({"agent": {"reasoning_effort": "persistent"}}, "gpt-6.3-astra") is None
++    assert ordinary_reasoning_config({}, "gpt-6.3-astra") is None
++    per_model = {"agent": {"reasoning_effort": "persistent", "reasoning_overrides": {"gpt-6.2-sol": "low"}}}
++    assert ordinary_reasoning_config(per_model, "gpt-6.2-sol") == {"enabled": True, "effort": "low"}
++    assert ordinary_reasoning_config(per_model, "gpt-6.3-astra") is None
+diff --git a/tests/gateway/test_persistent_refusal_level.py b/tests/gateway/test_persistent_refusal_level.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e37e72383cdc0d428a50102b0de134649ab4ba70
+--- /dev/null
++++ b/tests/gateway/test_persistent_refusal_level.py
+@@ -0,0 +1,176 @@
++"""After a refused Persistent turn the chat's stored level becomes its ordinary effort (never the config file)."""
++from types import SimpleNamespace
++
++import pytest
++
++from gateway import session_setting_commands as ssc
++
++REFUSED = {'failed': True, 'failure_reason': 'persistent_rejected'}
++SOURCE = SimpleNamespace(chat_id='s1')
++PERSISTENT = {'enabled': True, 'effort': 'persistent'}  # the chat's own level when the turn started
++PROVIDER_TEXT = 'HTTP 400: level "disabled" not supported, valid levels: low, medium, high, xhigh, max'
++
++
++@pytest.fixture(autouse=True)
++def _isolated(monkeypatch, tmp_path):
++    monkeypatch.setenv('HOME', str(tmp_path))  # fake HOME: no real profile is read or written
++
++
++class _Runner:
++    def __init__(self):
++        self.overrides, self.evicted = [], []
++
++    def _set_session_reasoning_override(self, session_key, config):
++        self.overrides.append((session_key, config))
++
++    def _evict_cached_agent(self, session_key):
++        self.evicted.append(session_key)
++
++
++def _local(monkeypatch, profile, pending=None):
++    import gateway.session_persistence as persistence
++    import gateway.session_policy as policy
++    live = SimpleNamespace(pending_reasoning=pending)
++    monkeypatch.setattr(ssc, 'local_authority_live', lambda runner, source: ('authority', live))
++    monkeypatch.setattr(policy, 'profile_config', lambda authority: profile)
++    store = SimpleNamespace(bindings=SimpleNamespace(receipt=lambda sid: SimpleNamespace(principal_id='owner:' + sid)))
++    monkeypatch.setattr(persistence, 'authority_persistence', lambda authority: store)
++    return live
++
++
++def _messaging(monkeypatch, profile):
++    import gateway.run as run
++    monkeypatch.setattr(ssc, 'local_authority_live', lambda runner, source: (None, None))
++    monkeypatch.setattr(run, '_load_gateway_config', lambda *a, **k: profile)
++
++
++def test_local_chat_gives_the_level_back_to_the_profile_at_the_turn_boundary(monkeypatch):
++    live = _local(monkeypatch, {'agent': {'reasoning_effort': 'high'}})
++    runner = _Runner()
++    ssc.leave_rejected_persistent(runner, SOURCE, 'route', 'gpt-6.3-astra', REFUSED, PERSISTENT)
++    # The drain commits this as the owner's ``reasoning`` mutation (None: the profile's level again).
++    assert live.pending_reasoning == ('owner:s1', None)
++    assert runner.overrides == [] and runner.evicted == []
++
++
++def test_local_chat_under_a_persistent_profile_is_set_to_the_default_level(monkeypatch):
++    live = _local(monkeypatch, {'agent': {'reasoning_effort': 'persistent'}})
++    ssc.leave_rejected_persistent(_Runner(), SOURCE, 'route', 'gpt-6.3-astra', REFUSED, PERSISTENT)
++    assert live.pending_reasoning == ('owner:s1', 'medium')
++
++
++def test_a_level_typed_during_the_refused_turn_wins(monkeypatch):
++    live = _local(monkeypatch, {'agent': {'reasoning_effort': 'high'}}, pending=('someone', 'low'))
++    ssc.leave_rejected_persistent(_Runner(), SOURCE, 'route', 'gpt-6.3-astra', REFUSED, PERSISTENT)
++    assert live.pending_reasoning == ('someone', 'low')
++
++
++def test_messaging_chat_drops_its_session_level_and_its_cached_agent(monkeypatch):
++    _messaging(monkeypatch, {'agent': {'reasoning_effort': 'high'}})
++    runner = _Runner()
++    ssc.leave_rejected_persistent(runner, SOURCE, 'route', 'gpt-6.3-astra', REFUSED, PERSISTENT)
++    assert runner.overrides == [('route', None)] and runner.evicted == ['route']
++
++
++def test_messaging_chat_under_a_persistent_profile_holds_the_default_level(monkeypatch):
++    _messaging(monkeypatch, {'agent': {'reasoning_effort': 'persistent'}})
++    runner = _Runner()
++    ssc.leave_rejected_persistent(runner, SOURCE, 'route', 'gpt-6.3-astra', REFUSED, PERSISTENT)
++    assert runner.overrides == [('route', {'enabled': True, 'effort': 'medium'})] and runner.evicted == ['route']
++
++
++@pytest.mark.parametrize('result', [
++    {'failed': True, 'failure_reason': 'format_error'}, {'failed': True, 'failure_reason': 'timeout'},
++    {'failed': True, 'failure_reason': 'server_error'}, {'failed': False}, None,
++])
++def test_any_other_outcome_keeps_the_level(monkeypatch, result):
++    live = _local(monkeypatch, {'agent': {'reasoning_effort': 'high'}})
++    runner = _Runner()
++    ssc.leave_rejected_persistent(runner, SOURCE, 'route', 'gpt-6.3-astra', result, PERSISTENT)
++    assert live.pending_reasoning is None and runner.overrides == [] and runner.evicted == []
++
++
++@pytest.mark.parametrize('own', [{'enabled': True, 'effort': 'low'}, {'enabled': False, 'effort': 'persistent'}, None])
++def test_a_refused_one_turn_level_changes_no_stored_level(monkeypatch, own):
++    """Persistent that came from a one-turn pick or a request option, on a chat whose own level is
++    another one: the turn ended with the notice, and the chat keeps the level it had."""
++    live = _local(monkeypatch, {'agent': {'reasoning_effort': 'high'}})
++    runner = _Runner()
++    ssc.leave_rejected_persistent(runner, SOURCE, 'route', 'gpt-6.3-astra', REFUSED, own)
++    assert live.pending_reasoning is None
++    _messaging(monkeypatch, {'agent': {'reasoning_effort': 'high'}})
++    ssc.leave_rejected_persistent(runner, SOURCE, 'route', 'gpt-6.3-astra', REFUSED, own)
++    assert runner.overrides == [] and runner.evicted == []
++
++
++def _refused_turn(monkeypatch, own, one_turn=None):
++    """One refused turn through the gateway's turn runner on a messaging chat whose own level is ``own``
++    (``one_turn``: the level a ``/model X --once --reasoning`` pick carries): ``(runner, built agent)``."""
++    from unittest.mock import patch
++
++    from gateway.config import Platform
++    from gateway.run_turn_runner import TurnRunner
++    from gateway.session import SessionSource
++    from gateway.session_cli_turn import cli_turn_scope
++    from gateway.turn_context import TurnContext
++    from hermes_cli.model_switch import ModelSwitchResult
++    from tests.gateway.test_local_viewer_events_submit import _gateway_runner, _RecordingAgent
++
++    class _RefusedAgent(_RecordingAgent):
++        def run_conversation(self, message, **kwargs):
++            # What the agent's loop returns for the refusal (``handle_api_error``).
++            from agent import codex_persistent_turn as cpt
++            error = RuntimeError(PROVIDER_TEXT)
++            error.status_code = 400
++            stub = SimpleNamespace(model='gpt-6.3-astra', reasoning_config=dict(PERSISTENT), session_id='sid')
++            refused = cpt.leave_refused_persistent(stub, error, {'reasoning': {'effort': 'disabled'}})
++            return cpt.refused_persistent_result(refused, [], 1)
++
++    _messaging(monkeypatch, {'agent': {'reasoning_effort': 'high'}})
++    _RefusedAgent.built = []
++    runner = _gateway_runner()
++    runner._resolve_session_reasoning_config.return_value = own
++    ctx = TurnContext(
++        source=SessionSource(platform=Platform.TELEGRAM, chat_id='c', user_id='u'),
++        message='hi', history=[], session_id='sid', session_key='key', user_config={},
++        inbound_message_id='adm-1', AIAgent=_RefusedAgent, resolve_display_setting=lambda *_a: False,
++        _run_still_current=lambda: True, _hooks_ref=SimpleNamespace(loaded_hooks=False))
++    committed = {'model_override': {'model': 'gpt-6.3-astra', 'reasoning': one_turn}} if one_turn else {}
++    switched = ModelSwitchResult(success=True, new_model='gpt-6.3-astra', target_provider='custom', api_key='k1',
++                                 base_url='http://session', api_mode='codex_responses')
++    with patch('hermes_cli.model_switch.switch_model', return_value=switched), cli_turn_scope('adm-1', committed):
++        delivered = TurnRunner(runner, ctx).run_sync()
++    assert delivered['failure_reason'] == 'persistent_rejected'
++    runner.delivered = delivered
++    return runner, _RefusedAgent.built[-1]
++
++
++def test_the_turn_runner_resets_a_chat_whose_own_level_is_persistent(monkeypatch):
++    runner, built = _refused_turn(monkeypatch, PERSISTENT)
++    assert built['reasoning_config'] == PERSISTENT
++    runner._set_session_reasoning_override.assert_called_once_with('key', None)
++    runner._evict_cached_agent.assert_called_with('key')
++
++
++def test_the_turn_runner_keeps_the_level_of_a_chat_that_asked_for_one_persistent_turn(monkeypatch):
++    low = {'enabled': True, 'effort': 'low'}
++    runner, built = _refused_turn(monkeypatch, low, one_turn='persistent')
++    assert built['reasoning_config'] == PERSISTENT  # the turn itself did run Persistent, and was refused
++    runner._set_session_reasoning_override.assert_not_called()
++
++
++def test_a_messaging_chat_is_told_the_notice_alone_and_its_stored_level_is_reset(monkeypatch):
++    """The refused turn from the agent's result, through the turn runner and the reply path of a messaging
++    platform, to the chat's stored level: the reply is the notice, without the endpoint's own text."""
++    from agent.codex_persistent_turn import PERSISTENT_REJECTED_NOTICE
++    from gateway.config import Platform
++    from gateway.run import _normalize_empty_agent_response, _sanitize_gateway_final_response
++    runner, _built = _refused_turn(monkeypatch, PERSISTENT)
++    delivered = runner.delivered
++    reply = _normalize_empty_agent_response(delivered, delivered['final_response'], history_len=0)
++    reply = _sanitize_gateway_final_response(Platform.TELEGRAM, reply)
++    assert reply == PERSISTENT_REJECTED_NOTICE
++    assert 'HTTP 400' not in reply and 'valid levels' not in reply
++    assert PROVIDER_TEXT in delivered['error']  # the detail is kept for the log and the apps' error card
++    runner._set_session_reasoning_override.assert_called_once_with('key', None)
++    runner._evict_cached_agent.assert_called_with('key')
+diff --git a/tests/hermes_cli/test_cli_persistent_refusal.py b/tests/hermes_cli/test_cli_persistent_refusal.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d3d54d738260856ca99a9b2aa69aad251c5341b1
+--- /dev/null
++++ b/tests/hermes_cli/test_cli_persistent_refusal.py
+@@ -0,0 +1,59 @@
++"""After a refused Persistent turn the CLI window shows and keeps the chat's ordinary effort."""
++from types import SimpleNamespace
++
++import pytest
++
++from hermes_cli.cli_model_switch_mixin import _follow_refused_persistent
++
++REFUSED = {"failed": True, "failure_reason": "persistent_rejected"}
++
++
++def _cli(restored):
++    return SimpleNamespace(model="gpt-6.3-astra", reasoning_config={"enabled": True, "effort": "persistent"},
++                           _reasoning_user_set=True, agent=SimpleNamespace(restore_reasoning=restored.append))
++
++
++def test_window_level_becomes_the_profiles_effort(monkeypatch):
++    import cli as cli_module
++    monkeypatch.setattr(cli_module, "CLI_CONFIG", {"agent": {"reasoning_effort": "high"}})
++    restored = []
++    window = _cli(restored)
++    _follow_refused_persistent(window, REFUSED)
++    assert window.reasoning_config == {"enabled": True, "effort": "high"}
++    # Not re-committed by the next agent rebuild, and the live stand-in agent agrees without a session write.
++    assert window._reasoning_user_set is False and restored == [{"enabled": True, "effort": "high"}]
++
++
++def test_a_profile_that_says_persistent_leaves_the_window_at_the_default(monkeypatch):
++    import cli as cli_module
++    monkeypatch.setattr(cli_module, "CLI_CONFIG", {"agent": {"reasoning_effort": "persistent"}})
++    window = _cli([])
++    window.agent = None  # the agent may already be retired
++    _follow_refused_persistent(window, REFUSED)
++    assert window.reasoning_config is None
++
++
++@pytest.mark.parametrize("result", [None, {}, {"failed": True, "failure_reason": "format_error"},
++                                    {"failed": True, "failure_reason": "timeout"}, {"failed": False}])
++def test_any_other_outcome_keeps_the_window_level(result):
++    restored = []
++    window = _cli(restored)
++    _follow_refused_persistent(window, result)
++    assert window.reasoning_config == {"enabled": True, "effort": "persistent"}
++    assert window._reasoning_user_set is True and restored == []
++
++
++def test_a_refused_one_turn_level_keeps_the_windows_own_level(monkeypatch):
++    """``/model X --once --reasoning persistent`` on a chat pinned to another level: by the time the
++    refusal is followed the one-turn restore has put the window's own level back, and it stays."""
++    import cli as cli_module
++    monkeypatch.setattr(cli_module, "CLI_CONFIG", {"agent": {"reasoning_effort": "high"}})
++    restored = []
++    window = _cli(restored)
++    window.reasoning_config = {"enabled": True, "effort": "low"}
++    _follow_refused_persistent(window, REFUSED)
++    assert window.reasoning_config == {"enabled": True, "effort": "low"}
++    assert window._reasoning_user_set is True and restored == []
++    window.reasoning_config = None  # an unset level is not Persistent either
++    _follow_refused_persistent(window, REFUSED)
++    assert window.reasoning_config is None and restored == []

@@ -1,0 +1,494 @@
+diff --git a/agent/codex_persistent_turn.py b/agent/codex_persistent_turn.py
+index 69ca704b5a76ec93522e3ff4031239aa4745cf0e..f80412c364c38223d75a3ab4ae0bc55a71efc5b9 100644
+--- a/agent/codex_persistent_turn.py
++++ b/agent/codex_persistent_turn.py
+@@ -44,6 +44,8 @@ UNSENT_ATTR = "_codex_persistent_turn_unsent"
+ META_PREFIX = "codex.persistent_turn.v1."
+ # True on the agent while it builds its iteration-limit summary request.
+ SUMMARY_ATTR = "_iteration_summary_request"
++# True on the agent while its custom endpoint's catalog does not confirm the Persistent level it selected.
++UNCONFIRMED_ATTR = "_persistent_unconfirmed"
+ # ``failure_reason`` of a turn that ended because the endpoint refused Persistent.
+ PERSISTENT_REJECTED = "persistent_rejected"
+ PERSISTENT_REJECTED_NOTICE = ("The endpoint rejected Persistent reasoning, so it was turned off for this chat. "
+@@ -214,7 +216,8 @@ def request_reasoning(agent: Any, model: Any = None) -> tuple[Any, bool]:
+     (``set aside`` is True; the caller keeps it on ``agent._persistent_set_aside``, and
+     :func:`apply_codex_persistent_turn` then adds no Persistent items). The selection itself stays: back
+     on a route that offers it, the chat's own turns are Persistent again. Every other request sends the
+-    agent's own config."""
++    agent's own config. The chat's own turn on a custom Responses endpoint whose catalog does not confirm
++    the level is sent the ordinary effort without being set aside."""
+     config = getattr(agent, "reasoning_config", None)
+     if not (isinstance(config, dict) and config.get("enabled") is not False
+             and str(config.get("effort") or "").strip().lower() == "persistent"):
+@@ -223,6 +226,28 @@ def request_reasoning(agent: Any, model: Any = None) -> tuple[Any, bool]:
+     from agent.reasoning_effort import route_effort
+     offered = route_effort("persistent", getattr(agent, "provider", None), model, getattr(agent, "api_mode", None),
+                            getattr(agent, "base_url", None)) == "persistent"
++    if getattr(agent, "provider", None) != "openai-codex" and not _side_request(agent) and (
++            persistent_turn_eligible(agent, model)):
++        # A custom Responses endpoint's own catalog decides, and memory is not the answer the transport
++        # sends on: this process may not have read the catalog yet (a restarted gateway, a chat whose
++        # stored level is Persistent), or holds one past its lifetime that the transport reads again.
++        # Ask as the transport does (an answer still fresh is not fetched twice), so both decide alike.
++        from agent.reasoning_effort import custom_route_offers_persistent_reasoning
++        offered = custom_route_offers_persistent_reasoning(
++            getattr(agent, "provider", None), model, getattr(agent, "api_mode", None),
++            getattr(agent, "base_url", None), ask="all")
++        if not offered:
++            # The chat's own turn is not set aside: it leaves the mode as a level change does (what was
++            # sent is replayed and retired by the removal notices, once), so the request still extends
++            # the previous one, and the chat is Persistent again when the endpoint lists the level again.
++            if getattr(agent, UNCONFIRMED_ATTR, False) is not True:
++                setattr(agent, UNCONFIRMED_ATTR, True)
++                logging.getLogger(__name__).warning(
++                    "%sPersistent reasoning is selected for this chat, but the endpoint's model catalog does "
++                    "not confirm it for %s: sending the chat's ordinary reasoning effort until it does",
++                    getattr(agent, "log_prefix", ""), model)
++            return ordinary_reasoning(model), False
++        setattr(agent, UNCONFIRMED_ATTR, False)
+     return (config, False) if offered and not _side_request(agent) else (ordinary_reasoning(model), True)
+ 
+ 
+@@ -232,10 +257,11 @@ def _resolve_catalog(agent: Any, model: str, state: PersistentTurnState) -> tupl
+     found = None
+     if getattr(agent, "provider", None) != "openai-codex":
+         # A custom Responses endpoint: its own catalog, read with its entry's credential (a ``key_cmd``
+-        # entry has no key string here). Texts come from that catalog or not at all, never the bundle.
++        # entry has no key string here). Texts come from that catalog or not at all, never the bundle:
++        # a remembered catalog stands in for an unanswered one only when it holds instruction text.
+         found = custom_route_persistent(model, provider=getattr(agent, "provider", None) or "custom",
+                                         base_url=getattr(agent, "base_url", None), ask="all")
+-        if found is None and state.catalog is None:
++        if found is None and not (state.catalog and isinstance(state.catalog[0], str) and state.catalog[0].strip()):
+             return "", None
+     elif isinstance(token, str) and token:
+         try:
+diff --git a/agent/codex_service_tiers.py b/agent/codex_service_tiers.py
+index bb458ebabfc053802eced516ff3b8c2e4ce19e30..c7e2f729d898bbe71f4eb6caa9e0901a97ac861d 100644
+--- a/agent/codex_service_tiers.py
++++ b/agent/codex_service_tiers.py
+@@ -66,6 +66,9 @@ _ROUTE_NEGATIVE_TTL = 300
+ _KEY_CMD_SOURCES: dict[tuple[str, str], Any] = {}
+ # ``providers.<name>.capabilities.persistent_reasoning: false`` withholds Persistent mode on that endpoint.
+ RELAY_PERSISTENT_CAPABILITY = "persistent_reasoning"
++# The longest turn budget an endpoint's catalog may publish: a deadline further away is no deadline, and
++# a number no date can hold would fail every request that renders it.
++_MAX_PERSISTENT_BUDGET_SECONDS = 366 * 86400
+ 
+ 
+ def clear_route_catalogs() -> None:
+@@ -90,8 +93,8 @@ def _published_windows(entries: list[Any]) -> _RouteWindows:
+ def _published_persistent(entries: list[Any]) -> _RoutePersistent:
+     """Each slug's Persistent texts (``_advertised_persistent_messages``), only where its row lists the
+     ``persistent`` level with everything a Persistent turn renders: the instructions, and a budget with
+-    its own instructions, a positive ``budget_seconds`` and a deadline template naming ``{{ deadline }}``.
+-    None for a slug whose rows disagree, as for windows."""
++    its own instructions, a positive ``budget_seconds`` of at most 366 days and a deadline template naming
++    ``{{ deadline }}``. None for a slug whose rows disagree, as for windows."""
+     rows: dict[str, Any] = {}
+     disagree = set()
+     for entry in entries:
+@@ -99,7 +102,8 @@ def _published_persistent(entries: list[Any]) -> _RoutePersistent:
+             slug = entry["slug"].strip().lower()
+             instructions, budget = _advertised_persistent_messages(entry)
+             usable = ("persistent" in (_advertised_reasoning_levels(entry) or ()) and bool((instructions or "").strip())
+-                      and budget is not None and bool(budget["instructions"].strip()) and budget["budget_seconds"] > 0
++                      and budget is not None and bool(budget["instructions"].strip())
++                      and 0 < budget["budget_seconds"] <= _MAX_PERSISTENT_BUDGET_SECONDS
+                       and "{{ deadline }}" in budget["deadline_template"])
+             spec = (instructions, budget) if usable else None
+             if rows.setdefault(slug, spec) != spec:
+@@ -110,7 +114,7 @@ def _published_persistent(entries: list[Any]) -> _RoutePersistent:
+ def _fetch_route_catalog(base: str, token: str, extra_headers: Any) -> tuple[
+         dict[str, frozenset[str]], _RouteWindows, _RoutePersistent, bool]:
+     """``(tiers per slug, windows per slug, Persistent per slug, answered)`` from the endpoint's ``/models``
+-    catalog; answered is False on failure."""
++    catalog; answered is False on failure, and for an answer that lists no model at all."""
+     from agent import model_metadata_http
+     from agent.model_metadata import fetch_codex_catalog_entries
+     from hermes_cli.urllib_security import url_origin
+@@ -136,7 +140,8 @@ def _fetch_route_catalog(base: str, token: str, extra_headers: Any) -> tuple[
+                 catalog[entry["slug"].strip()] = tiers
+     # Persistent texts become developer instructions: only from the configured endpoint, never a redirect's.
+     own = all(url_origin(url) == url_origin(base) for url in answered_from)
+-    return catalog, _published_windows(entries), _published_persistent(entries) if own else {}, status == 200
++    return (catalog, _published_windows(entries), _published_persistent(entries) if own else {},
++            status == 200 and bool(entries))
+ 
+ 
+ def _route_catalog(entry: dict[str, Any], *, fetch: bool = True) -> tuple[
+@@ -169,16 +174,24 @@ def _route_catalog(entry: dict[str, Any], *, fetch: bool = True) -> tuple[
+     # A token command that failed leaves no credential: never probe its endpoint without one.
+     tiers, windows, persistent, answered = (_fetch_route_catalog(base, token, entry.get("extra_headers"))
+                                             if token or not command else ({}, {}, {}, False))
++    lifetime = _TTL if answered else _ROUTE_NEGATIVE_TTL
+     if not answered and cached:
+         # A failed refresh is no newer evidence: a running ``-900k`` session keeps its window (a smaller
+         # budget would compact it) and a Persistent chat its mode until a catalog that answers replaces
+         # them. Tiers are never kept.
+         windows, persistent = cached[2], cached[3]
++    elif cached and any(slug not in persistent for slug in cached[3]):
++        # An answer that no longer publishes Persistent for a model is taken, and asked again soon: an
++        # endpoint that lists the level again minutes later is not held to this answer for the hour.
++        lifetime = _ROUTE_NEGATIVE_TTL
+     with _route_lock:
++        latest = _route_catalogs.get(key)
++        if not answered and latest is not None and latest is not cached and latest[0] > time.monotonic():
++            # Another read of this catalog stored its answer while this one failed: that answer stands.
++            return latest[1], latest[2], latest[3]
+         if key not in _route_catalogs and len(_route_catalogs) >= _MAX_CATALOGS:
+             del _route_catalogs[min(_route_catalogs, key=lambda k: _route_catalogs[k][0])]
+-        _route_catalogs[key] = (time.monotonic() + (_TTL if answered else _ROUTE_NEGATIVE_TTL), tiers, windows,
+-                                persistent)
++        _route_catalogs[key] = (time.monotonic() + lifetime, tiers, windows, persistent)
+     return tiers, windows, persistent
+ 
+ 
+diff --git a/agent/reasoning_effort.py b/agent/reasoning_effort.py
+index 3746d7e3e0af8a345df1581c89005d3bc633d5bb..52aec67e80f1fbcf30d125761ea4d00644b47f89 100644
+--- a/agent/reasoning_effort.py
++++ b/agent/reasoning_effort.py
+@@ -417,6 +417,9 @@ def route_supported_efforts(
+         return (*supported, *extras) if extras else supported
+     explicit = explicit_route_efforts(provider, model, base_url)
+     if explicit:
++        # A custom Responses endpoint whose catalog offers Persistent is sent it whatever its entry declares.
++        if "persistent" not in explicit and custom_route_offers_persistent_reasoning(provider, model, api_mode, base_url):
++            return (*explicit, "persistent")
+         return explicit
+     if route_supports_persistent_reasoning(provider, model, api_mode, base_url) or (
+             custom_route_offers_persistent_reasoning(provider, model, api_mode, base_url)):
+diff --git a/tests/agent/test_custom_endpoint_persistent.py b/tests/agent/test_custom_endpoint_persistent.py
+index 2f5a158caf2503055400c791f793dd728a7e8671..c317416173ea1efafd714db35c4140c0896dd29e 100644
+--- a/tests/agent/test_custom_endpoint_persistent.py
++++ b/tests/agent/test_custom_endpoint_persistent.py
+@@ -81,11 +81,15 @@ def write_config(tmp_path, monkeypatch):
+ @pytest.fixture
+ def relay(monkeypatch):
+     """Serve the endpoint's Codex-shaped catalog (per bearer key when ``by_key`` names it) and record reads."""
+-    state = SimpleNamespace(calls=[], body=_catalog(), by_key={}, status=200, error=None, answered_from=None)
++    state = SimpleNamespace(calls=[], body=_catalog(), by_key={}, status=200, error=None, answered_from=None,
++                            while_reading=None)
+ 
+     def fake_get(url, *, headers=None, **_kwargs):
+         sent = {str(k).lower(): v for k, v in (headers or {}).items()}
+         state.calls.append((url, sent))
++        if state.while_reading is not None:  # something that happens while this read is under way, once
++            hook, state.while_reading = state.while_reading, None
++            hook()
+         if state.error is not None:
+             raise state.error
+         base, _, query = url.partition("/models?")
+@@ -122,6 +126,9 @@ def _rejection(model=ASTRA, provider="relay"):
+ 
+ 
+ def _build(effort="persistent", *, model=ASTRA, provider="custom", base_url=RELAY, messages=None, **params):
++    """What the transport alone builds when handed this level. ``max`` below is its clamp of a bare
++    ``persistent`` on an endpoint that does not offer it, not what a chat is sent there: the agent asks
++    for the chat's ordinary effort instead (``request_reasoning``; section 7 builds the real request)."""
+     from agent.transports.codex import ResponsesApiTransport
+     return ResponsesApiTransport().build_kwargs(
+         model, messages or [{"role": "user", "content": "hi"}], provider=provider, base_url=base_url,
+@@ -171,6 +178,8 @@ def test_offered_when_the_endpoint_catalog_lists_it(write_config, relay):
+     _catalog(_row(instructions="  ")),
+     _catalog(_row(budget_seconds="86400")),                                         # malformed budget
+     _catalog(_row(budget_seconds=0)),
++    _catalog(_row(budget_seconds=366 * 86400 + 1)),                                 # no deadline a year and more away
++    _catalog(_row(budget_seconds=10 ** 13)),                                        # nor one no date can hold
+     _catalog(_row(deadline_template="The task has a deadline.")),
+     _catalog({**_row(), "model_messages": {"persistent_instructions": MODE}}),      # no budget at all
+     _catalog(_row(), _row(mode="Another text.")),                                   # two rows disagree
+@@ -182,14 +191,49 @@ def test_not_offered_unless_the_catalog_confirms_every_part(write_config, relay,
+     assert not _available() and not _available(provider="custom")
+     refusal = _rejection()
+     assert "not offered" in refusal and "OpenAI or ChatGPT" not in refusal and ASTRA in refusal
+-    # Sent at an ordinary level, in neither Persistent shape.
++    # The transport takes neither Persistent shape there. Handed the bare level it clamps to max; a chat's
++    # own request does not hand it over: it asks for the chat's ordinary effort (section 7 sends one).
+     wire = _build()
+     assert wire["reasoning"]["effort"] == "max" and "experimental" not in wire["reasoning"]
+     assert not any(tool.get("type") == "clock" for tool in wire.get("tools") or ())
++    config, set_aside = cpt.request_reasoning(_agent(reasoning_config=dict(PERSISTENT)))
++    assert set_aside is False and (config or {}).get("effort") != "persistent"
++
++
++def test_declared_levels_do_not_hide_persistent_where_the_endpoint_offers_it(write_config, relay):
++    """An entry that declares the model's levels itself still sends Persistent when its catalog offers
++    it: the route's level set, the label and the session's wire effort say so, and the declared levels
++    keep clamping every other level."""
++    from agent.reasoning_effort import effort_display_label, route_effort, route_supported_efforts, session_effort_wire
++    declared = (f"  relay:\n    api: {RELAY}\n    api_key: sk-relay\n    discover_models: false\n"
++                f"    transport: codex_responses\n    models:\n      {ASTRA}:\n        reasoning_efforts: [low, high]\n")
++    write_config(_config(declared))
++    route = ("custom", ASTRA, "codex_responses", RELAY)
++    assert "persistent" not in route_supported_efforts(*route) and relay.reads() == []  # nothing read, nothing claimed
++
++    assert _available() and _build()["reasoning"]["effort"] == "disabled"
++    assert route_supported_efforts(*route) == ("none", "low", "high", "persistent")
++    assert effort_display_label("persistent", *route) == "persistent"
++    assert session_effort_wire("persistent", *route) == "persistent"
++    assert route_effort("medium", *route) == "low" and _build("medium")["reasoning"]["effort"] == "low"
++    assert "persistent" not in route_supported_efforts("custom", ASTRA, "chat_completions", RELAY)
++
++    relay.body = _catalog(_row(levels=LEVELS[:6]))
++    tiers.clear_route_catalogs()
++    assert not _available() and route_supported_efforts(*route) == ("none", "low", "high")
++
++
++def test_the_longest_budget_still_renders_its_deadline(write_config, relay):
++    write_config(_config())
++    relay.body = _catalog(_row(budget_seconds=366 * 86400))
++    assert _available()
++    sent = cpt.apply_codex_persistent_turn(_build(), _agent(), now=T0)
++    assert cpt.format_deadline(T0 + 366 * 86400) in _dev_texts(sent)[-1]
+ 
+ 
+ def test_not_offered_while_the_catalog_was_never_read(write_config, relay):
+-    """Unreachable at the first use: refused, nothing sent as Persistent, and no bundled text."""
++    """Unreachable at the first use: refused, nothing sent as Persistent, and no bundled text. (``max`` is
++    the transport's clamp of the bare level; the chat's own request asks for its ordinary effort.)"""
+     write_config(_config())
+     relay.status = 503
+ 
+@@ -200,6 +244,19 @@ def test_not_offered_while_the_catalog_was_never_read(write_config, relay):
+     assert _dev_texts(cpt.apply_codex_persistent_turn(forced, _agent(), now=T0)) == []
+ 
+ 
++@pytest.mark.parametrize("stored", [(None, None), ("", None), (None, BUDGET), ("   ", BUDGET)])
++def test_a_stored_catalog_without_instructions_never_brings_the_bundled_text(write_config, relay, stored):
++    """A chat can carry a remembered catalog that holds no instruction text (it ran on a route whose
++    catalog was unread, or published none). On this endpoint that is no text at all, never the bundled one."""
++    write_config(_config())
++    relay.status = 503
++    agent = _agent(session_id="s1")
++    setattr(agent, cpt.STATE_ATTR, cpt.PersistentTurnState(session_id="s1", catalog=stored))
++    forced = {"model": ASTRA, "input": [{"role": "user", "content": "hi"}], "reasoning": {"effort": "disabled"}}
++    sent = cpt.apply_codex_persistent_turn(forced, agent, now=T0)
++    assert _dev_texts(sent) == [] and cpt.BUNDLED_PERSISTENT_INSTRUCTIONS[:20] not in str(sent["input"])
++
++
+ def test_opt_in_capability_and_shared_url_rules(write_config, relay):
+     write_config(_config(_entry(transport="")))  # not declared as a Responses endpoint: never asked
+     assert not _available() and relay.reads() == []
+@@ -232,7 +289,8 @@ def test_texts_come_only_from_the_configured_endpoint(write_config, relay):
+ 
+ 
+ def test_last_good_catalog_keeps_a_persistent_chat(write_config, relay, monkeypatch):
+-    """A refresh that fails is no newer evidence; one that answers without the level ends the offer."""
++    """A refresh that fails is no newer evidence; one that answers without the level ends the offer (the
++    transport, still handed the bare level, then clamps it to max; section 7 shows what the chat is sent)."""
+     write_config(_config())
+     assert _build()["reasoning"]["effort"] == "disabled"
+ 
+@@ -247,6 +305,56 @@ def test_last_good_catalog_keeps_a_persistent_chat(write_config, relay, monkeypa
+     assert _build()["reasoning"]["effort"] == "max" and not _available()
+ 
+ 
++def test_an_empty_model_list_is_not_an_answer(write_config, relay, catalog_clock):
++    """HTTP 200 with no models says nothing about the endpoint: a chat keeps the last catalog that did
++    answer, a first read offers nothing, and either way the endpoint is asked again after the short wait."""
++    write_config(_config())
++    assert _build()["reasoning"]["effort"] == "disabled"
++    catalog_clock.now += tiers._TTL + 1
++    relay.body = {"models": []}
++    assert _build()["reasoning"]["effort"] == "disabled" and _available()
++
++    tiers.clear_route_catalogs()
++    assert not _available()
++    relay.body = _catalog()
++    assert not _available()  # remembered for the short wait, not asked on every call
++    catalog_clock.now += tiers._ROUTE_NEGATIVE_TTL + 1
++    assert _available()
++
++
++def test_an_answer_that_drops_the_level_is_checked_again_soon(write_config, relay, catalog_clock):
++    """A refresh that no longer publishes the level ends the offer, but is held for the short wait only:
++    an endpoint that lists it again a few minutes later is not ignored for an hour."""
++    write_config(_config())
++    assert _available()
++    catalog_clock.now += tiers._TTL + 1
++    relay.body = _catalog(_row(levels=LEVELS[:6]))
++    assert not _available()
++    relay.body = _catalog()
++    reads = len(relay.reads())
++    catalog_clock.now += tiers._ROUTE_NEGATIVE_TTL - 5
++    assert not _available() and len(relay.reads()) == reads
++    catalog_clock.now += 10
++    assert _available() and len(relay.reads()) == reads + 1
++    # An answer that still publishes it is held for the full lifetime.
++    catalog_clock.now += tiers._TTL - 5
++    assert _available() and len(relay.reads()) == reads + 1
++
++
++def test_a_failed_read_does_not_replace_an_answer_stored_meanwhile(write_config, relay):
++    """Two cold reads at once: the one that fails ends after the one that answered, and must leave it."""
++    write_config(_config())
++
++    def another_read_answers():
++        assert _available()
++        relay.status = 503  # the read that was already under way fails
++
++    relay.while_reading = another_read_answers
++    assert _available()  # the caller of the failed read gets the stored answer too
++    relay.status, reads = 200, len(relay.reads())
++    assert _available() and _build()["reasoning"]["effort"] == "disabled" and len(relay.reads()) == reads
++
++
+ # ---- 2. the entry's own credential -----------------------------------------------------------------
+ 
+ 
+@@ -393,3 +501,153 @@ def test_no_catalog_read_for_a_chat_that_never_asks_for_it(write_config, relay):
+     # The first request that asks for the level is the one that reads the catalog, once.
+     assert _build()["reasoning"]["effort"] == "disabled" and _build()["reasoning"]["effort"] == "disabled"
+     assert relay.reads() == ["Bearer sk-relay"]
++
++
++def test_first_request_of_a_process_asks_the_endpoint(write_config, relay, _fresh_catalogs):
++    """A process that has not read the endpoint's catalog yet (a restarted gateway, a chat whose stored
++    level is Persistent) still sends that chat's own turn Persistent: the request asks the endpoint once.
++    A side request asks nothing, and an endpoint that does not list the level gets the ordinary effort."""
++    write_config(_config())
++    persistent = {"enabled": True, "effort": "persistent"}
++    agent = _agent(reasoning_config=dict(persistent))
++
++    assert relay.reads() == []
++    assert cpt.request_reasoning(agent) == (persistent, False)
++    assert len(relay.reads()) == 1
++    assert cpt.request_reasoning(agent) == (persistent, False) and len(relay.reads()) == 1  # from memory
++
++    _fresh_catalogs()
++    relay.calls.clear()
++    child = _agent(reasoning_config=dict(persistent), _delegate_depth=1)
++    config, set_aside = cpt.request_reasoning(child)
++    assert set_aside is True and (config or {}).get("effort") != "persistent" and relay.reads() == []
++
++    # The chat's own turn is not set aside there: it leaves the mode on its ledger (see section 7).
++    relay.body = _catalog(_row(levels=LEVELS[:-1]))
++    config, set_aside = cpt.request_reasoning(agent)
++    assert set_aside is False and (config or {}).get("effort") != "persistent" and len(relay.reads()) == 1
++
++
++# ---- 7. a running chat: the request, the transport and the ledger decide together --------------------
++
++PERSISTENT = {"enabled": True, "effort": "persistent"}
++SYSTEM = {"role": "system", "content": "sys"}
++
++
++@pytest.fixture
++def chat(write_config, relay, tmp_path):
++    """A chat on the endpoint with Persistent selected and ``high`` as the profile's effort: ``chat()`` is
++    the agent a process builds for it (the real one, on the session's durable store)."""
++    from persistence_assembly import open_persistence, profile_scope
++    from run_agent import AIAgent
++    write_config(_config() + "agent:\n  reasoning_effort: high\n")
++    built = []
++    with open_persistence(profile_scope(home=tmp_path)) as db:
++        def build():
++            agent = AIAgent(provider="custom", base_url=RELAY, api_key="sk-relay", api_mode="codex_responses",
++                            model=ASTRA, session_id="chat", quiet_mode=True, platform="cli", skip_memory=True,
++                            reasoning_config=dict(PERSISTENT))
++            agent._session_db = db
++            built.append(agent)
++            return agent
++        yield build
++        for agent in built:
++            agent.close()
++
++
++@pytest.fixture
++def catalog_clock(monkeypatch):
++    """The clock the catalog cache reads: ``catalog_clock.now += seconds`` ages what memory holds."""
++    clock = SimpleNamespace(now=tiers.time.monotonic())
++    monkeypatch.setattr(tiers, "time", SimpleNamespace(monotonic=lambda: clock.now, time=tiers.time.time))
++    return clock
++
++
++def _request(agent, *texts):
++    """The request the agent builds for a conversation of these user messages, each one answered."""
++    from agent.chat_completion_helpers import _build_api_kwargs_for_mode
++    messages = [dict(SYSTEM)]
++    for text in texts:
++        messages += [{"role": "user", "content": text}, {"role": "assistant", "content": f"reply to {text}"}]
++    return _build_api_kwargs_for_mode(agent, messages[:-1])
++
++
++def test_a_stale_catalog_never_sends_the_strongest_level(chat, relay, catalog_clock):
++    """Past the catalog's lifetime memory still lists the level while the transport reads the endpoint
++    again. The request decides on that same fresh answer: an endpoint that no longer lists the level is
++    sent the chat's ordinary effort, not ``max``."""
++    agent = chat()
++    assert _request(agent, "one")["reasoning"]["effort"] == "disabled"
++
++    catalog_clock.now += tiers._TTL + 1
++    relay.body = _catalog(_row(levels=LEVELS[:6]))
++    reads = len(relay.reads())
++    sent = _request(agent, "one", "two")
++    assert sent["reasoning"]["effort"] == "high" and "experimental" not in sent["reasoning"]
++    assert agent._wire_reasoning_config == {"enabled": True, "effort": "high"}
++    assert len(relay.reads()) == reads + 1  # one refresh serves both decisions
++    assert agent.reasoning_config == PERSISTENT  # the selection stays
++
++
++MODE_ITEM = f"<persistent_mode>\n{MODE}\n</persistent_mode>"
++NOTICES = [cpt.REMOVAL_NOTICE, cpt.BUDGET_REMOVAL_NOTICE]
++
++
++def _unconfirmed_warnings(caplog):
++    return [r for r in caplog.records if r.levelname == "WARNING" and "does not confirm" in r.getMessage()]
++
++
++def test_an_endpoint_that_stops_listing_the_level_retires_the_mode_on_the_same_prefix(
++        chat, relay, catalog_clock, caplog):
++    """The chat's own turn on an endpoint that no longer lists the level is not set aside: it leaves
++    Persistent as a level change does. What was sent is replayed, the two removal notices are added
++    once, and when the endpoint lists the level again the chat is Persistent again, each request
++    extending the one before."""
++    agent = chat()
++    first = _request(agent, "one")
++    assert first["reasoning"]["effort"] == "disabled" and _dev_texts(first)[0] == MODE_ITEM
++
++    catalog_clock.now += tiers._TTL + 1
++    relay.body = _catalog(_row(levels=LEVELS[:6]))
++    with caplog.at_level("WARNING", logger="agent.codex_persistent_turn"):
++        second = _request(agent, "one", "two")
++        third = _request(agent, "one", "two", "three")
++    assert second["reasoning"]["effort"] == third["reasoning"]["effort"] == "high"
++    assert agent._persistent_set_aside is False
++    assert second["input"][:len(first["input"])] == first["input"]
++    assert _dev_texts(second) == _dev_texts(first) + NOTICES
++    assert [i.get("role") for i in second["input"]][-3:] == ["developer", "developer", "user"]
++    assert third["input"][:len(second["input"])] == second["input"] and _dev_texts(third) == _dev_texts(second)
++    assert len(_unconfirmed_warnings(caplog)) == 1  # said once, not per request
++
++    catalog_clock.now += tiers._TTL + 1
++    relay.body = _catalog()
++    fourth = _request(agent, "one", "two", "three", "four")
++    assert fourth["reasoning"]["effort"] == "disabled"
++    assert fourth["input"][:len(third["input"])] == third["input"]
++    assert _dev_texts(fourth)[:-2] == _dev_texts(third) and _dev_texts(fourth)[-2] == MODE_ITEM
++    assert _dev_texts(fourth)[-1].startswith("<developer_instructions>")
++    fifth = _request(agent, "one", "two", "three", "four", "five")
++    assert fifth["reasoning"]["effort"] == "disabled" and fifth["input"][:len(fourth["input"])] == fourth["input"]
++
++
++def test_a_restart_while_the_catalog_is_down_keeps_the_prefix(chat, relay, catalog_clock, _fresh_catalogs):
++    """A new process that cannot read the catalog has no evidence for the level: the chat is sent its
++    ordinary effort on the stored ledger, and is Persistent again once the catalog answers."""
++    first = _request(chat(), "one")
++    assert first["reasoning"]["effort"] == "disabled"
++
++    _fresh_catalogs()  # a restarted process holds no catalog
++    relay.status = 503
++    restarted = chat()
++    second = _request(restarted, "one", "two")
++    assert second["reasoning"]["effort"] == "high" and restarted._persistent_set_aside is False
++    assert second["input"][:len(first["input"])] == first["input"]
++    assert _dev_texts(second) == _dev_texts(first) + NOTICES
++
++    relay.status = 200
++    catalog_clock.now += tiers._ROUTE_NEGATIVE_TTL + 1
++    third = _request(restarted, "one", "two", "three")
++    assert third["reasoning"]["effort"] == "disabled"
++    assert third["input"][:len(second["input"])] == second["input"]
++    assert _dev_texts(third)[:-2] == _dev_texts(second) and _dev_texts(third)[-2] == MODE_ITEM

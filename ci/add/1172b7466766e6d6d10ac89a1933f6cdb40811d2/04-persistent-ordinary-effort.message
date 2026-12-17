@@ -1,0 +1,32 @@
+fix(agent): send the ordinary effort where Persistent is not offered
+
+With Persistent selected on GPT-6.3 Astra, picking another model (or
+landing on a route that does not offer the level) kept the selection
+and sent that model its strongest level: a pick of a GPT-6.2 model on
+the Codex subscription provider went out at max. The CLI's /reasoning
+printed the profile's effort instead, and still printed it after
+picking Astra again, when the chat was back in Persistent.
+
+A request to a model or route that does not offer Persistent now goes
+out at the chat's ordinary reasoning effort: the profile's configured
+effort for that model, or the route's default when the profile sets no
+level or itself says persistent. It is never the route's strongest
+level. The selection itself stays with the chat, so back on a model
+that offers Persistent the chat is Persistent again and its stored
+developer items are replayed.
+
+Every surface states what is sent. The label that read "persistent
+(sends max on this route)" names the ordinary effort, for example
+"persistent (sends high on this route)", or the route's default
+("sends medium") when the profile sets none, and the session's wire
+effort reported to the apps is that effort too. In the CLI a model
+pick keeps a committed Persistent selection in the window, so
+/reasoning shows "persistent (sends high on this route)" on the other
+model and "persistent" back on Astra, matching each request.
+
+Three assertions in the Persistent test file encoded the old max and
+now expect the ordinary effort.
+
+Fork-Patch: persistent-ordinary-effort
+Fork-Source: local 97a96b57677b336e670d13217b30c36846f43e32
+Fork-Test: red

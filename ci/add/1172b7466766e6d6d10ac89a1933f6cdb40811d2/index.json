@@ -1,0 +1,50 @@
+{
+  "build": "v0.0.15",
+  "base": "bfc3c81caa2837c53baa6930c3c9a458b1c0acc0",
+  "seed": "35be674276430214fe70a5ccb3298325413bdea7",
+  "tip": "fbd11ee6c071fba1971a33106698a37097d9a726",
+  "commits": [
+    {
+      "name": "01-persistent-refusal-off",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-17T18:08:12+01:00"
+    },
+    {
+      "name": "02-persistent-clock-wording",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-17T18:24:11+01:00"
+    },
+    {
+      "name": "03-persistent-side-requests",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-17T18:42:32+01:00"
+    },
+    {
+      "name": "04-persistent-ordinary-effort",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-17T18:49:08+01:00"
+    },
+    {
+      "name": "05-relay-persistent-catalog",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-17T20:07:33+01:00"
+    },
+    {
+      "name": "06-desktop-route-labels",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-17T21:41:32+01:00"
+    },
+    {
+      "name": "07-desktop-snappiness",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-17T21:41:20+01:00"
+    }
+  ]
+}

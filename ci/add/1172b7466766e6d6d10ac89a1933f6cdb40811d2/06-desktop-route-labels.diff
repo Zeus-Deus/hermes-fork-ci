@@ -1,0 +1,642 @@
+diff --git a/apps/desktop/src/app/shell/model-catalog-menu.test.tsx b/apps/desktop/src/app/shell/model-catalog-menu.test.tsx
+index dbd45c3b417b8345ec60e9baf9215ceb0b4cb4a6..1d7d4594f429546b4f42d3f3ae4dc89ffd9e6942 100644
+--- a/apps/desktop/src/app/shell/model-catalog-menu.test.tsx
++++ b/apps/desktop/src/app/shell/model-catalog-menu.test.tsx
+@@ -495,6 +495,139 @@ function renderMenu(current: Partial<ModelMenuController['current']> = {}, host:
+   return select
+ }
+ 
++describe('custom gateway routes', () => {
++  const relay = { api_url: 'https://relay.example/v1', is_user_defined: true, name: 'Relay', slug: 'custom:relay' }
++  const items = () => screen.getAllByRole('menuitem').filter(row => row.dataset.slot === 'dropdown-menu-sub-trigger')
++  const labels = () => items().map(row => row.querySelector('[data-model-source]')?.textContent)
++
++  it('pairs numeric versions and leaves a fast-only route intact on keyboard selection', async () => {
++    getGlobalModelOptions.mockResolvedValue({
++      providers: [{ ...relay, models: ['claude-opus-5-9', 'river/claude-opus-5-10-fast', 'claude-opus-5-10'] }]
++    })
++    const select = renderMenu()
++    await screen.findByText(/Opus 5\.9/)
++    const input = screen.getByRole('textbox', { name: 'Search models' })
++
++    fireEvent.change(input, { target: { value: 'opus' } })
++    expect(labels()).toEqual(['Claude', 'River', 'Claude'])
++    expect(items().map(row => row.textContent)).toMatchObject([
++      expect.stringContaining('5.10'),
++      expect.stringContaining('Fast'),
++      expect.stringContaining('5.9')
++    ])
++    fireEvent.keyDown(input, { key: 'ArrowDown' })
++    await act(async () => {
++      fireEvent.keyDown(input, { key: 'Enter' })
++    })
++    expect(select).toHaveBeenCalledWith('river/claude-opus-5-10-fast', relay.slug, undefined)
++  })
++
++  it('joins explicitly related views without redirecting the pick to the heading provider', async () => {
++    const child = { ...relay, name: 'Brook via Relay', slug: 'brook', models: ['brook/gemini-8-pro'] }
++    const other = {
++      ...child,
++      name: 'Lake via Relay',
++      slug: 'lake',
++      api_url: 'https://other.example/v1',
++      models: ['lake/gemini-8-pro']
++    }
++
++    getGlobalModelOptions.mockResolvedValue({
++      providers: [child, other, { ...relay, models: ['gemini-7-pro', 'gemini-8-pro'] }]
++    })
++    const select = renderMenu()
++    await screen.findByText(/Gemini 7 Pro/)
++    expect(screen.queryByText('Brook via Relay')).toBeNull()
++    expect(screen.getByText('Lake via Relay')).toBeDefined()
++    const rows = items().filter(row => row.querySelector('[data-model-source]'))
++
++    expect(rows.map(row => row.querySelector('[data-model-source]')?.textContent)).toEqual(['Gemini', 'Brook', 'Gemini'])
++    await act(async () => {
++      fireEvent.click(rows[1])
++    })
++    expect(select).toHaveBeenCalledWith('brook/gemini-8-pro', child.slug, undefined)
++  })
++
++  it('refreshes namespaces and keeps a favorite attached to its own route', async () => {
++    const id = 'pine/claude-opus-10'
++
++    toggleFavoriteModel(relay.slug, id)
++    getGlobalModelOptions.mockResolvedValueOnce({ providers: [{ ...relay, models: [id, 'claude-opus-10'] }] })
++    getGlobalModelOptions.mockResolvedValue({ providers: [{ ...relay, models: ['cedar/claude-opus-10', 'claude-opus-10'] }] })
++    renderMenu()
++    await screen.findByText('Pine')
++    expect(labels()).toEqual(['Pine', 'Claude'])
++    await act(() => queryClient.invalidateQueries({ queryKey: ['model-options'] }))
++    await screen.findByText('Cedar')
++    expect(labels()).toEqual(['Claude', 'Cedar'])
++  })
++
++  it('distinguishes a namespace matching the bare family and searches the visible pair', async () => {
++    getGlobalModelOptions.mockResolvedValue({
++      providers: [{ ...relay, models: ['claude/claude-opus-8', 'claude-opus-8', 'newco/claude-opus-8'] }]
++    })
++    renderMenu()
++    await screen.findByText('Newco')
++    expect(new Set(labels()).size).toBe(3)
++    fireEvent.change(screen.getByRole('textbox', { name: 'Search models' }), { target: { value: 'opus 8 newco' } })
++    expect(labels()).toEqual(['Newco'])
++  })
++
++  it('keeps identically named routes together in mixed gateway favorites', async () => {
++    const models = ['claude-opus-7', 'claude-opus-6', 'sky/claude-opus-7']
++
++    for (const id of models) {
++      toggleFavoriteModel(relay.slug, id)
++    }
++    getGlobalModelOptions.mockResolvedValue({ providers: [{ ...relay, models }] })
++    renderMenu()
++    await screen.findByText('Sky')
++    expect(labels()).toEqual(['Claude', 'Sky', 'Claude'])
++  })
++
++  it('finds the visible source next to a fast-only name without losing the original id match', async () => {
++    getGlobalModelOptions.mockResolvedValue({
++      providers: [{ ...relay, models: ['sky/claude-opus-9-fast', 'claude-opus-9'] }]
++    })
++    renderMenu()
++    await screen.findByText('Sky')
++    const input = screen.getByRole('textbox', { name: 'Search models' })
++
++    for (const value of ['opus 9 sky', 'sky opus', 'sky/claude-opus-9-fast']) {
++      fireEvent.change(input, { target: { value } })
++      expect(labels()).toEqual(['Sky'])
++    }
++  })
++
++  it('disambiguates a bare family and a route whose short names coincide after formatting', async () => {
++    getGlobalModelOptions.mockResolvedValue({
++      providers: [
++        { ...relay, models: ['claude-opus-8'] },
++        { ...relay, name: 'Claude via Relay', slug: 'extra', models: ['claude/opus-8'] }
++      ]
++    })
++    renderMenu()
++    await screen.findAllByText(/Opus 8/)
++    expect(labels()).toHaveLength(2)
++    expect(new Set(labels()).size).toBe(2)
++  })
++
++  it('keeps separate owners when the active id missing from the parent is offered by the child', async () => {
++    const model = 'brook/gemini-8-pro'
++
++    getGlobalModelOptions.mockResolvedValue({
++      providers: [
++        { ...relay, models: ['gemini-8-pro'] },
++        { ...relay, name: 'Brook via Relay', slug: 'brook', models: [model] }
++      ]
++    })
++    renderMenu({ model, provider: relay.slug })
++    await screen.findAllByText(/Gemini 8 Pro/)
++    expect(items()).toHaveLength(3)
++    expect(screen.queryByText('Brook via Relay')).not.toBeNull()
++  })
++})
++
+ // Curation is ONE global preference, so it belongs to the catalog rather than
+ // to whichever surface mounted it. If a host had to opt in, the composer and
+ // the kanban board would end up disagreeing about what "my models" means —
+diff --git a/apps/desktop/src/app/shell/model-catalog-menu.tsx b/apps/desktop/src/app/shell/model-catalog-menu.tsx
+index 9952d31feb1a5a966ce54466de015547014c582a..27a4e6ee7ab9290356f7e4405340bd50f673d625 100644
+--- a/apps/desktop/src/app/shell/model-catalog-menu.tsx
++++ b/apps/desktop/src/app/shell/model-catalog-menu.tsx
+@@ -55,6 +55,14 @@ import {
+   persistentReasoningOffered,
+   requestModelOptions
+ } from '@/lib/model-options'
++import {
++  type CatalogRow,
++  groupCatalogRows,
++  type RouteCatalog,
++  routeCatalogs,
++  routeLabel,
++  type RouteOrder
++} from '@/lib/model-route-labels'
+ import { displayModelName, modelDisplayParts } from '@/lib/model-status-label'
+ import { accountResetMs, formatReset, modelResetMs } from '@/lib/provider-limit'
+ import { reasoningEffortLabel } from '@/lib/reasoning-effort'
+@@ -242,7 +250,7 @@ interface ModelCatalogMenuProps {
+ }
+ 
+ interface ProviderGroup {
+-  families: ModelFamily[]
++  rows: CatalogRow[]
+   provider: ModelOptionProvider
+ }
+ 
+@@ -445,14 +453,27 @@ export function ModelCatalogMenu({
+   // Favorite models, same reasoning as the shortlist above: one global preference owned by the catalog,
+   // so the composer pill, session tiles and the kanban override all show the same Favorites section.
+   const favoriteKeys = useFavoriteKeys(pickerProviders)
++  const routes = useMemo(
++    () => routeCatalogs(pickerProviders, { model: current.model, provider: current.provider }),
++    [pickerProviders, current.model, current.provider]
++  )
+ 
+   // Portal only. Classic renders the full catalog exactly as before.
+   const displayedProviders = useFilteredPickerProviders({ favoriteKeys, portal, providers: pickerProviders, state: filterState })
+ 
+-  const favoriteRows = useMemo(
+-    () => (q ? [] : resolveFavoriteRows(displayedProviders, favoriteKeys, portal && (filterState.favoritesOnly || filterState.sort !== 'alphabetical'))),
+-    [displayedProviders, favoriteKeys, q, portal, filterState.favoritesOnly, filterState.sort]
+-  )
++  // A scoped provider keeps its own heading; an explicit ranking owns its order.
++  const routeOrder: RouteOrder = portal && filterState.sort !== 'alphabetical' ? 'ranked'
++    : portal && filterState.providerId !== null ? 'scoped' : 'paired'
++  const favoriteRows = useMemo(() => {
++    if (q) {
++      return []
++    }
++
++    const ranked = portal && (filterState.favoritesOnly || filterState.sort !== 'alphabetical')
++    const rows = resolveFavoriteRows(displayedProviders, favoriteKeys, ranked)
++
++    return groupCatalogRows(rows, routes, routeOrder).flatMap(group => group.rows.map(row => ({ ...row, heading: group.provider })))
++  }, [displayedProviders, favoriteKeys, q, portal, filterState.favoritesOnly, filterState.sort, routes, routeOrder])
+ 
+   // The same rows are dropped from the provider groups, so no model is ever
+   // listed twice in one open menu. Not while searching: a query lists every
+@@ -461,7 +482,7 @@ export function ModelCatalogMenu({
+   // Favorites that mix providers name each provider once, as a quiet label
+   // over its rows (two labs can serve the same model name). With one provider
+   // the label would only repeat the section.
+-  const favoritesSpanProviders = new Set(favoriteRows.map(row => row.provider.slug)).size > 1
++  const favoritesSpanProviders = new Set(favoriteRows.map(row => row.heading.slug)).size > 1
+ 
+   const groups = useMemo(
+     () =>
+@@ -471,9 +492,11 @@ export function ModelCatalogMenu({
+         { model: current.model, provider: current.provider },
+         shownKeys,
+         q ? null : favoriteSet,
++        routes,
++        routeOrder,
+         !(portal && filterState.favoritesOnly)
+       ),
+-    [displayedProviders, search, current.model, current.provider, shownKeys, q, favoriteSet, portal, filterState]
++    [displayedProviders, search, current.model, current.provider, shownKeys, q, favoriteSet, routes, routeOrder, portal, filterState]
+   )
+ 
+   const hideCatalog = slugEntry && !search
+@@ -523,11 +546,11 @@ export function ModelCatalogMenu({
+       ...groups.flatMap(group =>
+         collapsedProviders.includes(group.provider.slug) && !search
+           ? []
+-          : group.families.map((family): KbRow => ({
++          : group.rows.map(({ family, provider }): KbRow => ({
+               family,
+-              key: `${group.provider.slug}:${family.id}`,
++              key: `${provider.slug}:${family.id}`,
+               kind: 'family',
+-              provider: group.provider
++              provider
+             }))
+       ),
+       ...(customSlug
+@@ -795,11 +818,11 @@ export function ModelCatalogMenu({
+           {favoriteRows.length > 0 ? (
+             <DropdownMenuGroup className="py-0.5">
+               <DropdownMenuLabel className={catalogGroupLabel} data-model-picker-heading="true">{copy.favorites}</DropdownMenuLabel>
+-              {favoriteRows.map(({ family, provider }, index) => (
++              {favoriteRows.map(({ family, heading, provider }, index) => (
+                 <Fragment key={`${provider.slug}:${family.id}`}>
+-                  {favoritesSpanProviders && favoriteRows[index - 1]?.provider.slug !== provider.slug ? (
++                  {favoritesSpanProviders && favoriteRows[index - 1]?.heading.slug !== heading.slug ? (
+                     <DropdownMenuLabel className={favoriteProviderLabel} data-model-picker-heading="subheading">
+-                      {providerDisplayName(provider.name)}
++                      {providerDisplayName(heading.name)}
+                     </DropdownMenuLabel>
+                   ) : null}
+                   <ModelFamilyRow
+@@ -814,6 +837,7 @@ export function ModelCatalogMenu({
+                     onSubOpenChange={handleSubOpenChange}
+                     provider={provider}
+                     search={search}
++                    source={routeLabel(routes.get(provider.slug), family.id)}
+                   />
+                 </Fragment>
+               ))}
+@@ -840,8 +864,8 @@ export function ModelCatalogMenu({
+                 {/* Window plans: what every multiplier is against, once under the group heading. */}
+                 {!collapsed && !search ? <GroupUsageBasis group={group} /> : null}
+                 {!collapsed &&
+-                  group.families.map((family, familyIdx) => (
+-                    <Fragment key={`${group.provider.slug}:${family.id}`}>
++                  group.rows.map(({ family, provider }, familyIdx) => (
++                    <Fragment key={`${provider.slug}:${family.id}`}>
+                       {!search && sectionTitle(group, familyIdx, copyPicker) ? (
+                         <DropdownMenuLabel className="px-2 pb-0.5 pt-1.5 text-[0.6rem] font-medium uppercase tracking-wide text-(--ui-text-tertiary)" data-model-picker-heading="true">
+                           {sectionTitle(group, familyIdx, copyPicker)}
+@@ -852,13 +876,14 @@ export function ModelCatalogMenu({
+                         current={current}
+                         defaultEffort={defaultEffort}
+                         family={family}
+-                        favorite={favoriteSet.has(favoriteModelKey(group.provider.slug, family.id))}
+-                        kbProps={kbRowProps(`${group.provider.slug}:${family.id}`)}
++                        favorite={favoriteSet.has(favoriteModelKey(provider.slug, family.id))}
++                        kbProps={kbRowProps(`${provider.slug}:${family.id}`)}
+                         loadingModels={loadingModels}
+                         onSelect={selectFamily}
+                         onSubOpenChange={handleSubOpenChange}
+-                        provider={group.provider}
++                        provider={provider}
+                         search={search}
++                        source={routeLabel(routes.get(provider.slug), family.id)}
+                       />
+                     </Fragment>
+                   ))}
+@@ -925,22 +950,14 @@ interface KbRowProps {
+   className: string
+ }
+ 
+-/** One favorite model, resolved against the live catalog. */
+-interface FavoriteRow {
+-  family: ModelFamily
+-  provider: ModelOptionProvider
+-}
+-
+-/** Resolve stored favorites into paintable rows, in the order the user
+- *  starred them, gathered under the provider each first appeared with so the
+- *  section can name a provider once rather than on every row. A key with no
++/** Resolve stored favorites before grouping them for display. A key with no
+  *  family in THIS catalog yields no row — and is not dropped, so it comes back
+  *  when its provider reconnects. */
+ function resolveFavoriteRows(
+   providers: readonly ModelOptionProvider[],
+   keys: readonly string[],
+   catalogOrder = false
+-): FavoriteRow[] {
++): CatalogRow[] {
+   if (catalogOrder) {
+     const favorites = new Set(keys)
+ 
+@@ -951,7 +968,7 @@ function resolveFavoriteRows(
+     )
+   }
+ 
+-  const byKey = new Map<string, FavoriteRow>()
++  const byKey = new Map<string, CatalogRow>()
+ 
+   for (const provider of providers) {
+     for (const family of collapseModelFamilies(provider)) {
+@@ -959,17 +976,17 @@ function resolveFavoriteRows(
+     }
+   }
+ 
+-  const byProvider = new Map<string, FavoriteRow[]>()
++  const rows: CatalogRow[] = []
+ 
+   for (const key of keys) {
+     const row = byKey.get(key)
+ 
+     if (row) {
+-      byProvider.set(row.provider.slug, [...(byProvider.get(row.provider.slug) ?? []), row])
++      rows.push(row)
+     }
+   }
+ 
+-  return [...byProvider.values()].flat()
++  return rows
+ }
+ 
+ interface ModelFamilyRowProps {
+@@ -989,6 +1006,7 @@ interface ModelFamilyRowProps {
+   onSubOpenChange?: (open: boolean, key: string) => void
+   provider: ModelOptionProvider
+   search: string
++  source?: string
+ }
+ 
+ function rowSpeedSetting(
+@@ -1032,7 +1050,8 @@ function ModelFamilyRow({
+   onSelect,
+   onSubOpenChange,
+   provider,
+-  search
++  search,
++  source
+ }: ModelFamilyRowProps): ReactElement {
+   const { t } = useI18n()
+   const copy = t.shell.modelMenu
+@@ -1190,8 +1209,16 @@ function ModelFamilyRow({
+         </Tip>
+         <span className={cn('flex min-w-28 flex-1 items-center gap-1.5', limit.tone)}>
+           {decoration.icon !== undefined ? <ModelMenuRowIcon icon={decoration.icon} /> : null}
+-          <span className="min-w-0 truncate">
++          <span className={source ? 'min-w-0 whitespace-normal text-pretty leading-snug [overflow-wrap:anywhere]' : 'min-w-0 truncate'}>
+             <HighlightMatches foldSeparators query={search} text={name} />
++            {source ? (
++              <>
++                {' '}
++                <span className="ms-0.5 text-xs font-medium text-(--ui-text-tertiary)" data-model-source="">
++                  {source}
++                </span>
++              </>
++            ) : null}
+           </span>
+           {tag ? <ModelChip>{tag}</ModelChip> : null}
+           {decoration.badge ? (
+@@ -1228,6 +1255,7 @@ function ModelFamilyRow({
+           </span>
+         ) : null}
+         {isCurrent ? <Codicon className="text-foreground" name="check" size="0.75rem" /> : null}
++        {source && !isCurrent ? <span aria-hidden="true" className="w-3 shrink-0" /> : null}
+       </DropdownMenuSubTrigger>
+       <ModelEditSubmenu
+         canDisableReasoning={caps?.can_disable_reasoning ?? undefined}
+@@ -1392,11 +1420,13 @@ function groupModels(
+   visible: Set<string> | null,
+   /** Favorites to leave out (they paint in their own section); null lists every row. */
+   favorites: ReadonlySet<string> | null,
++  routes: ReadonlyMap<string, RouteCatalog>,
++  routeOrder: RouteOrder,
+   /** False under Favorites only: a non-favorite current model must not be re-pinned. */
+   includeCurrent = true
+ ): ProviderGroup[] {
+   const q = normalize(search)
+-  const groups: ProviderGroup[] = []
++  const rows: CatalogRow[] = []
+ 
+   for (const provider of providers) {
+     let allFamilies = collapseModelFamilies(provider)
+@@ -1417,11 +1447,23 @@ function groupModels(
+       continue
+     }
+ 
+-    const matches = (family: ModelFamily) =>
+-      foldIncludes(
+-        `${familyModelIds(family).join(' ')} ${provider.name} ${provider.slug} ${displayModelName(family.id)}`,
+-        q
+-      )
++    const matches = (family: ModelFamily) => {
++      const text = `${familyModelIds(family).join(' ')} ${provider.name} ${provider.slug} ${displayModelName(family.id)}`
++
++      if (foldIncludes(text, q)) {
++        return true
++      }
++
++      const source = routeLabel(routes.get(provider.slug), family.id)
++
++      if (!source) {
++        return false
++      }
++
++      const { name } = modelDisplayParts(family.id)
++
++      return foldIncludes(`${name} ${source}`, q) || foldIncludes(`${source} ${name}`, q)
++    }
+ 
+     let shown: Set<string>
+ 
+@@ -1452,11 +1494,13 @@ function groupModels(
+         (shown.has(family.id) || family.id === activeId) && !favorites?.has(favoriteModelKey(provider.slug, family.id))
+     )
+ 
+-    if (families.length > 0) {
+-      groups.push({ families, provider })
++    for (const family of families) {
++      rows.push({ family, provider })
+     }
+   }
+ 
++  const groups = groupCatalogRows(rows, routes, routeOrder)
++
+   // Stable group order: Nous first, then alphabetical. (The backend floats the
+   // current provider first, which would reshuffle on every switch.)
+   groups.sort((a, b) => compareCatalogProviders(a.provider, b.provider))
+@@ -1506,7 +1550,7 @@ function recommendedFirst(provider: ModelOptionProvider, families: ModelFamily[]
+ 
+ // Window plans: the `1× = <base model> price` line when any family in the group shows a multiplier.
+ function GroupUsageBasis({ group }: { group: ProviderGroup }): ReactElement | null {
+-  const basis = usageBasis(group.provider, group.families.map(family => family.id))
++  const basis = usageBasis(group.provider, group.rows.map(row => row.family.id))
+ 
+   return basis ? <UsageBasisLine basis={basis} className="px-2 pb-0.5" /> : null
+ }
+@@ -1520,7 +1564,7 @@ function sectionTitle(
+ ): null | string {
+   const section = sectionAt(
+     group.provider,
+-    group.families.map(family => family.id),
++    group.rows.map(row => row.family.id),
+     familyIdx
+   )
+ 
+diff --git a/apps/desktop/src/lib/model-route-labels.ts b/apps/desktop/src/lib/model-route-labels.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b45ca5890a5d6469342e8c04f9ec9d128b76570
+--- /dev/null
++++ b/apps/desktop/src/lib/model-route-labels.ts
+@@ -0,0 +1,166 @@
++import type { ModelOptionProvider } from '@hermes/shared'
++
++import type { ModelFamily } from '@/store/model-visibility'
++
++import { catalogProviderMatches } from './model-options'
++import { modelDisplayParts } from './model-status-label'
++import { capitalize } from './text'
++
++export interface CatalogRow {
++  family: ModelFamily
++  provider: ModelOptionProvider
++}
++
++export interface RouteCatalog {
++  provider: ModelOptionProvider
++  bareFamilies: ReadonlySet<string>
++}
++
++function familyName(id: string): string {
++  return id.split(/[-_.:]/, 1)[0]
++}
++
++/** A display hint, never a credential or billing claim. Keep the whole namespace:
++ *  two relays can expose the same nested vendor/model. A bare id has only its
++ *  family to identify it (the normal pretty-printer drops e.g. `claude-`). */
++export function routeLabel(route: RouteCatalog | undefined, id: string): string | undefined {
++  if (!route) {
++    return undefined
++  }
++
++  const slash = id.lastIndexOf('/')
++  const namespace = id.slice(0, Math.max(0, slash))
++  const family = familyName(id.slice(slash + 1))
++
++  if (!namespace) {
++    const display = modelDisplayParts(id).name.split(/[- .]/, 1)[0]
++
++    return display.toLowerCase() === family.toLowerCase() ? display : capitalize(family)
++  }
++
++  // The formatter can drop a bare family prefix (claude-opus-8 vs claude/opus-8).
++  const key = namespace.toLowerCase()
++
++  return key === family.toLowerCase() || route.bareFamilies.has(key) ? `${namespace}/` : capitalize(namespace)
++}
++
++/** Index the full catalog, not the current query or visibility shortlist. A
++ *  shared URL alone is NOT permission to combine separate accounts. Only join
++ *  an explicitly named "X via Y" view whose ids actually carry the X prefix. */
++export function routeCatalogs(
++  providers: readonly ModelOptionProvider[],
++  current: { model: string; provider: string }
++): Map<string, RouteCatalog> {
++  const routes = new Map<string, RouteCatalog>()
++  const custom = providers
++    .filter(p => p.is_user_defined && !p.plan_usage && !p.featured_models?.length)
++    .map(provider => {
++      // Account for the row groupModels can pin, without advertising it as a catalog model.
++      const ids = provider.models ?? []
++      const models =
++        current.model && catalogProviderMatches(provider, current.provider) && !ids.includes(current.model)
++          ? [...ids, current.model]
++          : ids
++      const bareFamilies = new Set(models.filter(id => !id.includes('/')).map(id => familyName(id).toLowerCase()))
++
++      return { bareFamilies, models, provider }
++    })
++
++  for (const source of custom) {
++    const { models, provider } = source
++    const paths = new Set(models.map(id => id.slice(0, id.lastIndexOf('/') + 1)))
++
++    if (paths.size > 1) {
++      routes.set(provider.slug, source)
++    }
++
++    const view = /^([^/]+) via (.+)$/i.exec(provider.name)
++
++    if (!view || !provider.api_url || !provider.models?.length) {
++      continue
++    }
++
++    const prefix = `${view[1].toLowerCase()}/`
++
++    if (!models.every(id => id.toLowerCase().startsWith(prefix))) {
++      continue
++    }
++
++    const parents = custom.filter(
++      ({ provider: p }) => p !== provider && p.api_url === provider.api_url && p.name === view[2]
++    )
++    const views = custom.filter(
++      ({ provider: p }) => p.api_url === provider.api_url && p.name.toLowerCase() === provider.name.toLowerCase()
++    )
++
++    if (parents.length !== 1 || views.length !== 1) {
++      continue
++    }
++
++    const [parent] = parents
++
++    // A duplicated namespace could be a different account. Keep its header.
++    if (parent.models.some(id => id.toLowerCase().startsWith(prefix))) {
++      continue
++    }
++
++    // Only the parent can contribute bare families: every child id has its prefix.
++    routes.set(parent.provider.slug, parent)
++    routes.set(provider.slug, parent)
++  }
++
++  return routes
++}
++
++const natural = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
++
++/** Sort the visible rows only. A model's version is numeric, not a decimal:
++ *  5.10 precedes 5.9. Tags (including a fast-only variant) stay with the name. */
++function byModelVersion(rows: CatalogRow[]): CatalogRow[] {
++  const keys = rows.map(row => {
++    const { id } = row.family
++    const { name } = modelDisplayParts(id)
++    const version = /[0-9]+(?:[.][0-9]+)*/.exec(name)
++    const stem = version ? name.slice(0, version.index) : name
++
++    return { id, name, row, stem, version: version?.[0] ?? '' }
++  })
++
++  return keys
++    .sort((a, b) =>
++      natural.compare(a.stem, b.stem) ||
++      natural.compare(b.version, a.version) ||
++      natural.compare(a.name, b.name) ||
++      Number(a.id.includes('/')) - Number(b.id.includes('/')) ||
++      natural.compare(a.id, b.id)
++    )
++    .map(key => key.row)
++}
++
++export type RouteOrder = 'ranked' | 'scoped' | 'paired'
++
++/** Group only after each provider has resolved its own visibility, variants and
++ *  favorites. Owners on the rows never change, including for keyboard picks. */
++export function groupCatalogRows(
++  rows: CatalogRow[],
++  routes: ReadonlyMap<string, RouteCatalog>,
++  order: RouteOrder
++) {
++  const groups = new Map<string, { provider: ModelOptionProvider; rows: CatalogRow[] }>()
++
++  for (const row of rows) {
++    const provider = order === 'paired' ? routes.get(row.provider.slug)?.provider ?? row.provider : row.provider
++    const group = groups.get(provider.slug) ?? { provider, rows: [] as CatalogRow[] }
++
++    group.rows.push(row)
++    groups.set(provider.slug, group)
++  }
++
++  for (const group of groups.values()) {
++    if (order !== 'ranked' && routes.has(group.provider.slug)) {
++      group.rows = byModelVersion(group.rows)
++    }
++  }
++
++  return [...groups.values()]
++}
