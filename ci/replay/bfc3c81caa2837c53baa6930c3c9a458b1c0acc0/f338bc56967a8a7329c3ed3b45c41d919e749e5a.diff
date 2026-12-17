@@ -1,0 +1,28 @@
+diff --git a/agent/codex_service_tiers.py b/agent/codex_service_tiers.py
+index ce9203b34ba3cf4965f5f3043a4c340d44226589..57adcaf3ae32074c3809350ebdc9746cfe23f78b 100644
+--- a/agent/codex_service_tiers.py
++++ b/agent/codex_service_tiers.py
+@@ -206 +205,0 @@ def codex_account_offers_tier(
+-<<<<<<< ours
+@@ -277,2 +275,0 @@ def persistent_offered(
+-def daybreak_offered(model: Any, *, provider: Any = None, base_url: Any = None, access_token: Any = None) -> bool:
+-=======
+@@ -418 +414,0 @@ def daybreak_offered(model: Any, *, provider: Any = None, base_url: Any = None,
+->>>>>>> theirs
+diff --git a/hermes_cli/inventory.py b/hermes_cli/inventory.py
+index 563ceaa7b9586d31e6d208bafc14346e435fd404..74e29f1d371e4da352de6da55ea09fa48a9ebff1 100644
+--- a/hermes_cli/inventory.py
++++ b/hermes_cli/inventory.py
+@@ -654,6 +653,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-<<<<<<< ours
+-    model's explicit declaration (config ``reasoning_efforts`` or the managed catalog), present only then."""
+-    from agent.codex_service_tiers import (
+-        daybreak_offered, extended_context_window, persistent_offered, ultrafast_offered,
+-    )
+-=======
+@@ -663,2 +657,3 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-    from agent.codex_service_tiers import daybreak_models, extended_context_window, ultrafast_offered
+->>>>>>> theirs
++    from agent.codex_service_tiers import (
++        daybreak_models, extended_context_window, persistent_offered, ultrafast_offered,
++    )

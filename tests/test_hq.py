@@ -195,6 +195,24 @@ class TestReplay(Lab):
             with self.subTest(args=args):
                 self.assertFalse(hosted.retired(*args))
 
+    def test_only_the_three_persistent_follow_ups_retire_on_the_v1_0_6_pair(self):
+        from hqlib import hosted
+
+        base = 'bfc3c81caa2837c53baa6930c3c9a458b1c0acc0'
+        seed = '45bd20e8b3263f3425668ab3452dade275a163ed'
+        gone = ['93737cd6af2aa2c2188527e1d644ec274545f8be', '8b6566003816acd8d4a893d57acae1d5c876f06a',
+                '340a797c07292c1cba327aaeddcd46f0dce98a0e']
+        for patch_sha in gone:
+            with self.subTest(patch=patch_sha):
+                self.assertTrue(hosted.retired(base, seed, patch_sha))
+                for args in [('0' * 40, seed, patch_sha), (base, '0' * 40, patch_sha),
+                             ('0d1146454c1f98757ec420f14ab480c29dc8367e', seed, patch_sha)]:
+                    self.assertFalse(hosted.retired(*args))
+        # The narrowed patch itself and every other published patch are replayed.
+        self.assertFalse(hosted.retired(base, seed, 'ebf6463f41d179b941adb1c3473766744dc932ee'))
+        self.assertEqual(sum(1 for key in hosted.RETIRED if key[:2] == (base, seed)), 3)
+        self.assertTrue(all(isinstance(why, str) and why.strip() for why in hosted.RETIRED.values()))
+
     def test_hosted_repair_requires_both_exact_trees_and_preserves_source(self):
         from hqlib import hosted
 

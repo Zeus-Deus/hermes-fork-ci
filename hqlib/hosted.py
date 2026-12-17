@@ -56,14 +56,29 @@ def manifest(git, tip):
                   if Path(p).match('test_*.py') and not {'docker', 'e2e', 'integration'}.intersection(Path(p).parts))
 
 
-def retired(base: str, build_commit: str, patch_sha: str) -> bool:
+# A published patch that must not be replayed onto one exact official release, with the reason the
+# gate prints. Keyed by (official base commit, published build commit, patch commit): nothing else retires.
+RETIRED = {
     # v1.0.3 distinguishes needs_user from a hard block. Do not revive the latter on any reply.
-    # Only retire the exact goals-resume-blocked commit from v0.0.6 on this official base.
-    return (base, build_commit, patch_sha) == (
-        '0d1146454c1f98757ec420f14ab480c29dc8367e',
-        'fb026abff611e005822120608fca049a4da2ca0c',
-        '5798b7f16d84551286c47b290403cb8182f7a554',
-    )
+    # Only the exact goals-resume-blocked commit from v0.0.6 on this official base.
+    ('0d1146454c1f98757ec420f14ab480c29dc8367e', 'fb026abff611e005822120608fca049a4da2ca0c',
+     '5798b7f16d84551286c47b290403cb8182f7a554'): 'use the official needs_user flow',
+    # v1.0.6 ships Persistent reasoning itself (a stored level with a durable, append-only turn ledger,
+    # model-picker rows and a choice before the first message). relay-persistent-mode is narrowed onto
+    # that machinery by its reviewed replay; these three follow-ups of the old switch from v0.0.14 would
+    # run a second implementation beside it.
+    ('bfc3c81caa2837c53baa6930c3c9a458b1c0acc0', '45bd20e8b3263f3425668ab3452dade275a163ed',
+     '93737cd6af2aa2c2188527e1d644ec274545f8be'): 'the official turn ledger replays Persistent items append-only',
+    ('bfc3c81caa2837c53baa6930c3c9a458b1c0acc0', '45bd20e8b3263f3425668ab3452dade275a163ed',
+     '8b6566003816acd8d4a893d57acae1d5c876f06a'): 'the official model picker offers Persistent on every row that supports it',
+    ('bfc3c81caa2837c53baa6930c3c9a458b1c0acc0', '45bd20e8b3263f3425668ab3452dade275a163ed',
+     '340a797c07292c1cba327aaeddcd46f0dce98a0e'): 'the official level is chosen before the first message',
+}
+
+
+def retired(base: str, build_commit: str, patch_sha: str) -> str | None:
+    """The reason this exact patch of this exact published build is not replayed onto this exact base."""
+    return RETIRED.get((base, build_commit, patch_sha))
 
 
 def replay_pick(git, cfg, base, patch):
@@ -186,8 +201,8 @@ def prepare(mode):
         applied = []
         build_commit = git('rev-parse', build + '^{commit}')
         for patch in patches:
-            if mode == 'latest' and retired(base, build_commit, patch.sha):
-                print(f'Retired {patch.slug}: use the official needs_user flow')
+            if mode == 'latest' and (why := retired(base, build_commit, patch.sha)) is not None:
+                print(f'Retired {patch.slug}: {why}')
                 continue
             if fix := repairs.find(table, git, patch):
                 repairs.apply(git, patch, fix); applied.append(str(fix.number)); continue

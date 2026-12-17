@@ -1,0 +1,45 @@
+feat(providers): Persistent reasoning on a custom Responses endpoint that offers it
+
+Persistent reasoning for GPT-6.3 Astra was limited to OpenAI's own hosts. A providers: entry
+with transport codex_responses is now a Persistent route too when its own /models catalog
+lists the persistent level for the model, with model_messages.persistent_instructions and a
+usable persistent_turn_budget (its instructions, a positive budget_seconds and a deadline
+template naming {{ deadline }}). No setting is needed: such an entry gets the level in the
+effort menu, the model picker (capabilities.persistent_reasoning in the model list) and
+/reasoning persistent, for the model and its -900k variant.
+
+A Persistent turn on such an endpoint runs through the existing machinery and goes out as it
+does on the Codex subscription provider: reasoning.effort "disabled", the catalog's
+<persistent_mode> block and per-turn budget as developer items, replayed from the durable
+turn ledger, renewed after the refresh interval and retired with the removal notices when
+the chat leaves the mode. It never takes the public API shape (experimental.persistent, the
+hosted clock tool). The request sanitizer for OpenAI's hosts stays off there: it enforces
+that API's fixed-effort and sampling rules on every GPT-6.2/6.3 request, which is the
+endpoint's own business, and it changes nothing in a Persistent request the transport built.
+
+The endpoint's catalog is the only evidence. It is read with the entry's own credential,
+api_key or key_cmd, so an entry whose key comes from a command gets the catalog's texts and
+budget like any other. Entries that share a URL must publish the same texts, the answer must
+come from the configured endpoint itself and not a redirect, and
+capabilities.persistent_reasoning: false on an entry withholds the mode. A catalog that was
+never read, does not list the model or the level, or carries a malformed budget means the
+level is not offered: /reasoning persistent is refused with a sentence that says what the
+endpoint lacks, a stored persistent level is sent as an ordinary one, and the bundled
+fallback text is never sent there. Once a catalog confirmed the mode, a refresh that fails
+keeps the last answer, so a chat stays Persistent through a short outage; a refresh that
+answers without the level ends it.
+
+A chat that never asks for the level reads no catalog. Labels and session info answer from
+memory, the model list asks an endpoint only where its speed tiers are read anyway, and only
+an explicit selection or a Persistent request reads it otherwise (cached for an hour, five
+minutes after a failure).
+
+The terminal CLI's /reasoning status line now judges the level on the chat's endpoint URL as
+its level list already did; without it a chat on a custom endpoint read "persistent (sends
+max on this route)" while the request was sent as Persistent.
+
+Co-authored-by: Heazer13 <155463609+Heazer13@users.noreply.github.com>
+
+Fork-Patch: relay-persistent-mode
+Fork-Source: NousResearch/hermes-agent#168816 @0224dd593c
+Fork-Test: red
