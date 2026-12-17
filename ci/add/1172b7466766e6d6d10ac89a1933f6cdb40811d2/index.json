@@ -2,7 +2,7 @@
   "build": "v0.0.15",
   "base": "bfc3c81caa2837c53baa6930c3c9a458b1c0acc0",
   "seed": "35be674276430214fe70a5ccb3298325413bdea7",
-  "tip": "fbd11ee6c071fba1971a33106698a37097d9a726",
+  "tip": "bc310f9a67538de6fdb53327a324e186704ab3d1",
   "commits": [
     {
       "name": "01-persistent-refusal-off",
@@ -38,7 +38,7 @@
       "name": "06-desktop-route-labels",
       "author": "Zeus-Deus",
       "email": "github.commits@widow.cc",
-      "date": "2026-12-17T21:41:32+01:00"
+      "date": "2026-12-17T22:13:31+01:00"
     },
     {
       "name": "07-desktop-snappiness",

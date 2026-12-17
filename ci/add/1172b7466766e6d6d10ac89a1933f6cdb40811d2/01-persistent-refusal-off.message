@@ -47,5 +47,5 @@ answer that came from a fallback provider records no acceptance, and
 the route a fallback returns to is reset with the chat.
 
 Fork-Patch: persistent-refusal-off
-Fork-Source: local 9b776f5fe360e909d8bf0aabb26c79db24419898
+Fork-Source: local 0574867517b38eccfbe8a2588ca9a5d7dded9376
 Fork-Test: red

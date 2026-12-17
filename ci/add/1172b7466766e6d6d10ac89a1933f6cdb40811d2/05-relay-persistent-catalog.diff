@@ -1,5 +1,5 @@
 diff --git a/agent/codex_persistent_turn.py b/agent/codex_persistent_turn.py
-index 69ca704b5a76ec93522e3ff4031239aa4745cf0e..f80412c364c38223d75a3ab4ae0bc55a71efc5b9 100644
+index d443d4c1afa229a67d6f04b4c6a81773dc88b931..1b5cc3c2ddc74a45efd1456a3a165e4cfa63bb5f 100644
 --- a/agent/codex_persistent_turn.py
 +++ b/agent/codex_persistent_turn.py
 @@ -44,6 +44,8 @@ UNSENT_ATTR = "_codex_persistent_turn_unsent"

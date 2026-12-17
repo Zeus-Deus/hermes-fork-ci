@@ -28,5 +28,5 @@ Three assertions in the Persistent test file encoded the old max and
 now expect the ordinary effort.
 
 Fork-Patch: persistent-ordinary-effort
-Fork-Source: local 97a96b57677b336e670d13217b30c36846f43e32
+Fork-Source: local 7f278986bad5e9f7950cc150a9837a890b65c03b
 Fork-Test: red

@@ -21,7 +21,7 @@ index 74f838c5c962230bd61d0adab9db26fc610329df..b10bf122a92dd5f214e09f692fd0c02f
          ant_kw = _merge_nous_portal_messages_extra_body(agent, ant_kw, api_messages)
          response = _managed_summary_call(
 diff --git a/agent/codex_persistent_turn.py b/agent/codex_persistent_turn.py
-index ac78cbdfa18cbc70a94706a43423470be238379d..69ca704b5a76ec93522e3ff4031239aa4745cf0e 100644
+index ae36283c3f95863ee9a3ccfcad02b9d28ff16ce9..d443d4c1afa229a67d6f04b4c6a81773dc88b931 100644
 --- a/agent/codex_persistent_turn.py
 +++ b/agent/codex_persistent_turn.py
 @@ -174,13 +174,13 @@ def _persistent_requested(kwargs: dict[str, Any]) -> bool:

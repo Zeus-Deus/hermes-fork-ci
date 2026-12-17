@@ -19,5 +19,5 @@ middle of a chat, and for items stored before this change, so the
 cached prefix is kept. Deadline renewals follow the same rule.
 
 Fork-Patch: persistent-clock-wording
-Fork-Source: local 8569126f8db7093169114a5201e98368a3a29e9d
+Fork-Source: local e308250ceee0bc014f908192a9355eb0ab168030
 Fork-Test: red

@@ -32,5 +32,5 @@ reasoning levels still lists persistent when its catalog offers it, so
 its label shows no clamp.
 
 Fork-Patch: relay-persistent-catalog
-Fork-Source: local 728f3483ea6afbed0616d865dfe924fedabb2be7
+Fork-Source: local 3aa456e70dd141cdc2402c37eb64e6454323e642
 Fork-Test: red

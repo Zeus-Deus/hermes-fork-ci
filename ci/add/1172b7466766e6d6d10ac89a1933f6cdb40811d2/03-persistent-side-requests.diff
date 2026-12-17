@@ -30,7 +30,7 @@ index 69b9f972f3e46791b75e23563761641d284e5f57..74f838c5c962230bd61d0adab9db26fc
          # One block in transports/codex.py build_kwargs; strict backends 400 on tool_choice without tools.
          for key in ("tools", "tool_choice", "parallel_tool_calls"):
 diff --git a/agent/codex_persistent_turn.py b/agent/codex_persistent_turn.py
-index 894c47503e0edc2b3dc7711b263771ee65b7cdc6..ac78cbdfa18cbc70a94706a43423470be238379d 100644
+index b3a022bb3e3b65d55e7204703aab5e187f17de7b..ae36283c3f95863ee9a3ccfcad02b9d28ff16ce9 100644
 --- a/agent/codex_persistent_turn.py
 +++ b/agent/codex_persistent_turn.py
 @@ -22,6 +22,7 @@ the stale ledger and resends current state in full.

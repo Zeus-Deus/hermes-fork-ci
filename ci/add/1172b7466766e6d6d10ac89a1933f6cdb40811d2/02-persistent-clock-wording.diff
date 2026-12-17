@@ -1,5 +1,5 @@
 diff --git a/agent/codex_persistent_turn.py b/agent/codex_persistent_turn.py
-index 9a6a9c82fe7bc5f01f4ffea9686d89f5e39fcb37..894c47503e0edc2b3dc7711b263771ee65b7cdc6 100644
+index 9d8fa0db6f599fd9db2a9a6e61f878e82cf7126e..b3a022bb3e3b65d55e7204703aab5e187f17de7b 100644
 --- a/agent/codex_persistent_turn.py
 +++ b/agent/codex_persistent_turn.py
 @@ -131,6 +131,26 @@ def render_persistent_instructions(template: str, kwargs: dict[str, Any]) -> str

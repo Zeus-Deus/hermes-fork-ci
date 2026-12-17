@@ -1,5 +1,5 @@
 diff --git a/agent/codex_persistent_turn.py b/agent/codex_persistent_turn.py
-index 115d4b6895d79beee79feadd4456520746e166e5..9a6a9c82fe7bc5f01f4ffea9686d89f5e39fcb37 100644
+index 115d4b6895d79beee79feadd4456520746e166e5..9d8fa0db6f599fd9db2a9a6e61f878e82cf7126e 100644
 --- a/agent/codex_persistent_turn.py
 +++ b/agent/codex_persistent_turn.py
 @@ -26,6 +26,7 @@ import copy
@@ -58,7 +58,7 @@ index 115d4b6895d79beee79feadd4456520746e166e5..9a6a9c82fe7bc5f01f4ffea9686d89f5
  
      _save_state(agent, state)
      if not state.ledger:
-@@ -357,6 +384,111 @@ def apply_codex_persistent_turn(api_kwargs: dict[str, Any], agent: Any, *, model
+@@ -357,6 +384,121 @@ def apply_codex_persistent_turn(api_kwargs: dict[str, Any], agent: Any, *, model
  
  def reset_codex_persistent_turn(agent: Any) -> None:
      """Forget the ledger (new session / ``/new``); the next Persistent request sends full context."""
@@ -171,6 +171,16 @@ index 115d4b6895d79beee79feadd4456520746e166e5..9a6a9c82fe7bc5f01f4ffea9686d89f5
 +    return {"final_response": notice, "messages": messages, "api_calls": api_calls, "completed": False,
 +            "failed": True, "error": f"{notice} ({detail})", "failure_reason": PERSISTENT_REJECTED,
 +            "failure_retryable": False}
++
++
++def refused_request_status(error: Any) -> Any:
++    """The HTTP status a refused Persistent request came back with, as the request-error hook reports it."""
++    return getattr(error, "status_code", None)
++
++
++def refused_response_status(response: Any) -> Any:
++    """The error code of a failed response body that refused a Persistent request, for the same hook."""
++    return getattr(getattr(response, "error", None), "code", None)
 diff --git a/agent/error_surface.py b/agent/error_surface.py
 index 316bbbea9cd14f05d42537c7b85e7ba781feccc3..26f8dd8934a553a24d22a409baca08b1c65b3396 100644
 --- a/agent/error_surface.py
@@ -188,18 +198,20 @@ index 316bbbea9cd14f05d42537c7b85e7ba781feccc3..26f8dd8934a553a24d22a409baca08b1
          if surface.get("auth_kind") == "api_key" and result.get("auth_kind") == "oauth":
              # The turn sent a sign-in on an API-keys-tab provider (#158828): offer a re-login.
 diff --git a/agent/turn_api_error.py b/agent/turn_api_error.py
-index 46b309354fc23bb8f884cab67ddc8cca2388cd33..5872a2321739490f65336c11b976aa44e5e71982 100644
+index 46b309354fc23bb8f884cab67ddc8cca2388cd33..608a8ff1c0421478e694c02d372f5313bfe2d3fa 100644
 --- a/agent/turn_api_error.py
 +++ b/agent/turn_api_error.py
-@@ -16,6 +16,7 @@ import time
+@@ -16,6 +16,9 @@ import time
  from typing import Any, Dict, Optional
  
  from agent.api_error_summary import is_provider_stream_parse_error
-+from agent.codex_persistent_turn import PERSISTENT_REJECTED, leave_refused_persistent, refused_persistent_result
++from agent.codex_persistent_turn import (
++    PERSISTENT_REJECTED, leave_refused_persistent, refused_persistent_result, refused_request_status,
++)
  from agent.error_classifier import RETRYABLE_CLIENT_REASONS, FailoverReason, classify_api_error
  from agent.route_verdicts import count_failed_route_attempt, route_visit
  from agent.turn_retry_state import RouteAttemptTally
-@@ -86,6 +87,21 @@ def handle_api_error(
+@@ -86,6 +89,21 @@ def handle_api_error(
      if agent.thinking_callback:
          agent.thinking_callback("")
  
@@ -211,7 +223,7 @@ index 46b309354fc23bb8f884cab67ddc8cca2388cd33..5872a2321739490f65336c11b976aa44
 +            task_id=effective_task_id, turn_id=turn_id, api_request_id=api_request_id,
 +            api_call_count=api_call_count, api_start_time=api_start_time, api_kwargs=api_kwargs,
 +            error_type=type(api_error).__name__, error_message=str(api_error),
-+            status_code=getattr(api_error, "status_code", None), retry_count=retry_count, max_retries=max_retries,
++            status_code=refused_request_status(api_error), retry_count=retry_count, max_retries=max_retries,
 +            retryable=False, reason=PERSISTENT_REJECTED,
 +        )
 +        agent._flush_status_buffer()
@@ -222,20 +234,21 @@ index 46b309354fc23bb8f884cab67ddc8cca2388cd33..5872a2321739490f65336c11b976aa44
          agent, api_error, messages=messages, api_messages=api_messages, api_kwargs=api_kwargs,
          active_system_prompt=active_system_prompt,
 diff --git a/agent/turn_response_check.py b/agent/turn_response_check.py
-index ab4460c05c20db00f21e8bbd4b6838aa91492b4c..fa20a01c659c62f56a4da2b22bf84782bb301b42 100644
+index ab4460c05c20db00f21e8bbd4b6838aa91492b4c..5ed67186481db464f14a6a36dffab944ed040475 100644
 --- a/agent/turn_response_check.py
 +++ b/agent/turn_response_check.py
-@@ -13,6 +13,9 @@ import logging
+@@ -13,6 +13,10 @@ import logging
  import time
  from typing import Any, Dict, Optional
  
 +from agent.codex_persistent_turn import (
-+    PERSISTENT_REJECTED, refused_persistent_response, refused_persistent_result, request_accepted,
++    PERSISTENT_REJECTED, refused_persistent_response, refused_persistent_result, refused_response_status,
++    request_accepted,
 +)
  from agent.credential_auth_recovery import end_auth_episodes
  from agent.error_classifier import FailoverReason
  from agent.prompt_cache_lifecycle import start_prompt_cache_warming
-@@ -132,6 +135,19 @@ def check_api_response(
+@@ -132,6 +136,19 @@ def check_api_response(
          resp_model = getattr(response, 'model', 'N/A') if response else 'N/A'
          logging.debug(f"API Response received - Model: {resp_model}, Usage: {response.usage if hasattr(response, 'usage') else 'N/A'}")
  
@@ -246,7 +259,7 @@ index ab4460c05c20db00f21e8bbd4b6838aa91492b4c..fa20a01c659c62f56a4da2b22bf84782
 +            task_id=effective_task_id, turn_id=turn_id, api_request_id=api_request_id,
 +            api_call_count=api_call_count, api_start_time=api_start_time, api_kwargs=api_kwargs,
 +            error_type="InvalidAPIResponse", error_message=_refused[1],
-+            status_code=getattr(getattr(response, "error", None), "code", None),
++            status_code=refused_response_status(response),
 +            retry_count=retry_count, max_retries=max_retries, retryable=False, reason=PERSISTENT_REJECTED,
 +        )
 +        agent._flush_status_buffer()
@@ -255,7 +268,7 @@ index ab4460c05c20db00f21e8bbd4b6838aa91492b4c..fa20a01c659c62f56a4da2b22bf84782
      response_invalid, error_details = validate_response_shape(agent, response)
      if response_invalid:
          _iv = retry_invalid_response(
-@@ -152,6 +168,7 @@ def check_api_response(
+@@ -152,6 +169,7 @@ def check_api_response(
              return _verdict(_iv.action, _iv.result)
  
      agent._turn_received_provider_response = True

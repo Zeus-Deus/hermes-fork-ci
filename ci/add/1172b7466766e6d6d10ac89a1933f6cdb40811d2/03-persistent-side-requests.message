@@ -28,5 +28,5 @@ now shares only the system item with the chat's cached prefix, as the
 background review already did.
 
 Fork-Patch: persistent-side-requests
-Fork-Source: local 504c56aae45ae890f100793009592720f83cc250
+Fork-Source: local 8b8ff1d845aea06095020dc5e7fdeedc26153e2f
 Fork-Test: red
