@@ -1,0 +1,7 @@
+diff --git a/tui_gateway/session_auto_continue.py b/tui_gateway/session_auto_continue.py
+index 7cfa153b5c104adeb343d7d5f6141099047f801c..1681cce64cbf0e30504802977c7511956af5c6b8 100644
+--- a/tui_gateway/session_auto_continue.py
++++ b/tui_gateway/session_auto_continue.py
+@@ -628 +628 @@ def _drain_queued_prompt(rid, sid: str, session: dict) -> bool:
+-        if queued.get("_user_input"):
++        if any(envelope.get("_user_input") for envelope in batch):

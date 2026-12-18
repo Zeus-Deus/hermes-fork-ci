@@ -1,0 +1,12 @@
+diff --git a/apps/desktop/src/app/shell/model-catalog-menu.test.tsx b/apps/desktop/src/app/shell/model-catalog-menu.test.tsx
+index 7fa484625962b8f24a8854ba53413322a989a261..ba599cf90fca996bdfb20d08f8271e743fa84d94 100644
+--- a/apps/desktop/src/app/shell/model-catalog-menu.test.tsx
++++ b/apps/desktop/src/app/shell/model-catalog-menu.test.tsx
+@@ -501 +500,0 @@ function renderMenu(current: Partial<ModelMenuController['current']> = {}, host:
+-<<<<<<< ours
+@@ -519 +518,2 @@ it.each(['click', 'keyboard'])('replaces expired models and favorites with a sig
+-=======
++})
++
+@@ -651 +650,0 @@ describe('custom gateway routes', () => {
+->>>>>>> theirs

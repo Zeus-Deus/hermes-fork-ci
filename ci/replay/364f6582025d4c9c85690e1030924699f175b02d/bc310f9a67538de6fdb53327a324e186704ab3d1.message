@@ -1,0 +1,43 @@
+perf(desktop): cut transcript, sidebar and pane work when switching and streaming
+
+Switching between chats, streaming a reply and opening media did work
+that changed nothing on screen: the whole transcript, the sidebar rows
+and every pane tab re-rendered on unrelated store changes, and a
+session resume waited up to half a second for the passive update
+check.
+
+Transcript rows, sidebar rows, pane tabs and the timeline now
+subscribe to the slices they show, hidden tab transcripts and
+off-screen diff cards are skipped by the browser, long diffs highlight
+in chunks as they scroll into view, and a warm chat resumes in the
+click instead of after the route change. The session attach and
+session info read the update check's result without waiting for it.
+
+Fast switches keep each transcript with its own chat: rows of the
+previous chat are never shown under the next one, task snapshots and
+tab state follow the chat they belong to, and an inline edit survives
+the handoff from the live turn to the stored one. For that, the
+gateway's local-viewer turns store an edit's rendered diff with the
+tool result (the hook the terminal UI gateway already uses), so the
+diff is the same after reopening the chat.
+
+Left out of this build's copy: the five specs under
+apps/desktop/e2e/core that the change also edits. The release gate
+cannot run that suite; unit tests and the other specs are included.
+
+On official 1.0.7, which has its own layout work in the same places,
+these are left to official: the sidebar row's title width record, the
+tab strip's overflow measuring, and the single geometry read before
+the switch mask in the transcript restore, reused as the resize
+baseline. The change keeps its tab label measuring, its bottom lock in
+the resize pin, and skipping the mask for a chat that is already in
+place; that choice is now made before the restore target is applied,
+and the mask is set after it. Official's status mark and spoken status
+on Portal chat tabs are carried into the change's tab component.
+Dropped with the pieces left to official: the two tab strip measuring
+tests in pane-tab.test.tsx and the additions to the title reveal test
+in simplified-session-list.test.tsx.
+
+Fork-Patch: desktop-snappiness
+Fork-Source: local a5526110bf6ec125a3de1beb30ff277adfdf5377
+Fork-Test: red

@@ -1,0 +1,340 @@
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-row-indicator.ts b/apps/desktop/src/app/chat/sidebar/portal/portal-row-indicator.ts
+index 91e99d0244e19222d1f0e17accdd9b99e3b5b95a..4146369aa4d09585fc04b39a712dc205e598d15d 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-row-indicator.ts
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-row-indicator.ts
+@@ -3 +2,0 @@ import { type CSSProperties, type RefObject, useCallback, useEffect, useLayoutEf
+-import { useResizeObserver } from '@/hooks/use-resize-observer'
+@@ -131 +129,0 @@ export function useTitleRevealMask(): TitleRevealMaskState {
+-<<<<<<< ours
+@@ -136,5 +133,0 @@ export function useTitleRevealMask(): TitleRevealMaskState {
+-=======
+-  // Keep the last painted width, including sidebar resizes. The label's layout effect
+-  // sees the old width before the observer delivers the new one. Measuring every
+-  // row synchronously on selection would also lay out the switching transcript.
+->>>>>>> theirs
+@@ -142,3 +134,0 @@ export function useTitleRevealMask(): TitleRevealMaskState {
+-  useResizeObserver(([entry]) => {
+-    committedWidthRef.current = entry ? Math.round(entry.contentRect.width) : (titleRef.current?.clientWidth ?? 0)
+-  }, titleRef)
+@@ -174 +163,0 @@ export function useTitleRevealMask(): TitleRevealMaskState {
+-<<<<<<< ours
+@@ -198,2 +186,0 @@ export function useTitleRevealMask(): TitleRevealMaskState {
+-=======
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/sidebar/simplified-session-list.test.tsx b/apps/desktop/src/app/chat/sidebar/simplified-session-list.test.tsx
+index 86995db65cef9eb3ced1d2cbb16d740a24544243..2ba8c37a6d745aa1d9845e40ee07d6d82cd5590c 100644
+--- a/apps/desktop/src/app/chat/sidebar/simplified-session-list.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/simplified-session-list.test.tsx
+@@ -11 +10,0 @@ import type { SessionInfo } from '@/hermes'
+-import * as resize from '@/hooks/use-resize-observer'
+@@ -845,2 +843,0 @@ describe('active running indicators (HADESK-284)', () => {
+-    const observe = vi.spyOn(resize, 'useResizeObserver')
+-    const titleMeasurements: number[] = []
+@@ -848,4 +844,0 @@ describe('active running indicators (HADESK-284)', () => {
+-      if (isTitle(this)) {
+-        titleMeasurements.push(titleWidth(this))
+-      }
+-
+@@ -894,11 +886,0 @@ describe('active running indicators (HADESK-284)', () => {
+-      expect(titleMeasurements).toEqual([])
+-      const measure = observe.mock.calls.find(([, ref]) => ref?.current === title)?.[0]
+-      measure?.([
+-        {
+-          borderBoxSize: [],
+-          contentBoxSize: [],
+-          contentRect: new DOMRect(0, 0, titleWidth(title), 20),
+-          devicePixelContentBoxSize: [],
+-          target: title
+-        }
+-      ])
+diff --git a/apps/desktop/src/app/redesign/portal-conversation-header.tsx b/apps/desktop/src/app/redesign/portal-conversation-header.tsx
+index 7d6e6d381af6cb5af696ff08b0265267ad178d28..06a01e06ad1de05330d76c009471ab76fb4c31ab 100644
+--- a/apps/desktop/src/app/redesign/portal-conversation-header.tsx
++++ b/apps/desktop/src/app/redesign/portal-conversation-header.tsx
+@@ -13,3 +12,0 @@ import { $narrowOverlayPaneIds } from '@/components/pane-shell/narrow-overlay-st
+-<<<<<<< ours
+-import type { GroupNode } from '@/components/pane-shell/tree/model'
+-=======
+@@ -17 +14 @@ import { usePaneVisible } from '@/components/pane-shell/pane-visibility'
+->>>>>>> theirs
++import type { GroupNode } from '@/components/pane-shell/tree/model'
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list.tsx b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+index 7f30cedbfbdc0a0882f30237e2d2a0d6910b60cc..0657f11caeb0ea1c87c69882323f2645ccd7320d 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+@@ -52 +52 @@ import { transcriptIdentitySignature, TranscriptRowKeys, TranscriptRowKeysContex
+-import { holdScrollRestore, holdSessionSwitching, releaseHiddenTranscriptCaret } from './session-switching'
++import { holdSessionSwitching, releaseHiddenTranscriptCaret, scrollRestoreNeedsMask } from './session-switching'
+@@ -1186,0 +1187,7 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
++    // Whether this restore moves anything has to be judged before the target
++    // is written: afterwards every bottom restore looks like a no-op.
++    const maskRestore = scrollRestoreNeedsMask(
++      { ...initialMetrics, scrollTop: el.scrollTop },
++      remembered,
++      settledReveal
++    )
+@@ -1194,4 +1201,4 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-    const releaseSwitching = holdScrollRestore(el, remembered, settledReveal)
+-    const restoreResizeMetrics = () => readThreadScrollResizeMetrics(el, clearanceRef.current)
+-    let lastRestoreMetrics = restoreResizeMetrics()
+-    applyTarget(el, lastRestoreMetrics)
++    // The rows are in and about to be glued to their target: theme CSS may
++    // hide this phase (data-session-switching) so the jump never paints. A
++    // viewport that already sat on its target has no jump to hide.
++    const releaseSwitching = maskRestore ? holdSessionSwitching(el) : () => {}
+@@ -1210 +1217 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-    let lastHeight = lastRestoreMetrics.scrollHeight
++    let lastHeight = initialMetrics.scrollHeight
+@@ -1292 +1298,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+@@ -1297,2 +1302,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-=======
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/session-switching.ts b/apps/desktop/src/components/assistant-ui/thread/session-switching.ts
+index e361c65ca4cf27129f8f6a6495ad03bb80874d3b..c849504c698faa76d685e11d568ae4b1c47cbac1 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/session-switching.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/session-switching.ts
+@@ -1 +1 @@
+-import { threadScrollDistanceFromBottom, type ThreadScrollState } from '@/store/thread-scroll'
++import { threadScrollDistanceFromBottom, type ThreadScrollMetrics, type ThreadScrollState } from '@/store/thread-scroll'
+@@ -55,3 +55,5 @@ export function releaseHiddenTranscriptCaret(viewport: HTMLElement): void {
+- *  Keep the settle loop for late growth and any independent loading hold. */
+-export function holdScrollRestore(
+-  viewport: HTMLElement,
++ *  Keep the settle loop for late growth and any independent loading hold.
++ *  `position` is the viewport as the restore found it, before its target is
++ *  applied: the caller reads once, applies, and only then takes the hold. */
++export function scrollRestoreNeedsMask(
++  position: ThreadScrollMetrics,
+@@ -60 +62 @@ export function holdScrollRestore(
+-) {
++): boolean {
+@@ -63,5 +65 @@ export function holdScrollRestore(
+-  if (returningAtBottom && viewport.clientHeight > 0 && threadScrollDistanceFromBottom(viewport) <= 1) {
+-    return () => {}
+-  }
+-
+-  return holdSessionSwitching(viewport)
++  return !(returningAtBottom && position.clientHeight > 0 && threadScrollDistanceFromBottom(position) <= 1)
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+index 558a7bb76e76f6291934191d52cd2e4c24ff86cf..f5de6609396645ef51e843e383bbdc7a8c3414c3 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+@@ -112 +112,2 @@ export interface UseThreadResizePinOptions {
+-  settleActiveRef: RefObject<boolean>
++  /** Absent for a caller without a restore loop: the viewport is then followed once the load settled. */
++  settleActiveRef?: RefObject<boolean>
+@@ -310 +311 @@ export function useThreadResizePin({
+-          followViewport: !isHistorical && (loadSettledRef.current || settleActiveRef.current),
++          followViewport: !isHistorical && (loadSettledRef.current || settleActiveRef?.current === true),
+@@ -315 +315,0 @@ export function useThreadResizePin({
+-<<<<<<< ours
+@@ -320 +319,0 @@ export function useThreadResizePin({
+-          ownPinnedScrollTop = pinnedTop
+@@ -323,3 +321,0 @@ export function useThreadResizePin({
+-=======
+-        el.scrollTop = threadScrollTargetTop(THREAD_SCROLL_BOTTOM, nextResizeMetrics)
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx b/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx
+index e44e9d8c94349dabdaec0380c2af19c3d27c3d9c..51cf239f4c0f815666cbaa682ef8bcb0fb14f748 100644
+--- a/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx
++++ b/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx
+@@ -717,0 +718 @@ function StripTab({
++      aria-describedby={chrome.tabDescription ? `${paneId}-tab-description` : undefined}
+@@ -805,5 +806,6 @@ function StripTab({
+-        <span className="ml-2 -mr-1 flex shrink-0 items-center">
+-          <TabKeyHint groupId={groupId} slot={slot}>
+-            {chrome.tabLead()}
+-          </TabKeyHint>
+-        </span>
++        <TabKeyHint groupId={groupId} slot={slot}>
++          {/* An idle chat's lead renders nothing; `empty:` drops
++              the spacing wrapper so its margins don't widen the
++              tab or clip the label sooner. */}
++          <span className="ml-2 -mr-1 flex shrink-0 items-center empty:hidden">{chrome.tabLead()}</span>
++        </TabKeyHint>
+@@ -811,0 +814,5 @@ function StripTab({
++      {chrome.tabDescription && (
++        <span className="sr-only" id={`${paneId}-tab-description`}>
++          {chrome.tabDescription()}
++        </span>
++      )}
+@@ -1233,112 +1239,0 @@ export function TreeGroup({
+-<<<<<<< ours
+-                  const isActive = paneId === activeId && !node.minimized
+-                  const chrome = paneChrome(paneFor(paneId))
+-                  const isPinnedFirst = paneId === pinFirstPaneId
+-                  const closeable = tabCloseableFlag(isPinnedFirst, closeableTab(paneId))
+-                  const title = tabText(paneId)
+-                  const isSelected = tabSelection?.groupId === node.id && tabSelection.ids.has(paneId)
+-
+-                  const tab = (
+-                    <PaneTab
+-                      {...tabKeyboardProps(paneId)}
+-                      active={isActive}
+-                      aria-describedby={chrome.tabDescription ? `${paneId}-tab-description` : undefined}
+-                      aria-label={title}
+-                      aria-selected={paneId === activeId}
+-                      data-pinned-tab={tabPinnedFlag(isPinnedFirst)}
+-                      data-tree-tab={paneId}
+-                      key={paneId}
+-                      onActivate={() => activateTab(paneId)}
+-                      onClose={closeable ? () => closeTab(paneId) : undefined}
+-                      onPointerDown={e => {
+-                        // Chrome's tab-selection grammar, ahead of activate/drag:
+-                        // off-Mac) toggles. Neither activates nor starts a drag —
+-                        // the press IS the selection edit. ⌘-click stays close
+-                        // (PaneTab claims it first) and ⌃-click stays the macOS
+-                        // context menu.
+-                        if (e.button === 0 && e.shiftKey) {
+-                          e.preventDefault()
+-                          e.stopPropagation()
+-                          selectTabRange(node.id, shown, paneId, activeId)
+-
+-                          return
+-                        }
+-
+-                        if (isToggleSelectClick(e)) {
+-                          e.preventDefault()
+-                          e.stopPropagation()
+-                          toggleTabSelected(node.id, paneId, activeId)
+-
+-                          return
+-                        }
+-
+-                        // Tabs ACTIVATE (restoring a collapsed group). Minimize
+-                        // lives on the chevron — overloading the active tab made
+-                        // double-click a minimize/restore/hide lottery. A plain
+-                        // click also collapses any multi-tab selection back to the
+-                        // one tab (Chrome semantics).
+-                        const onTap = () => activateTab(paneId)
+-
+-                        // Claim the press so the STRIP's own pane-drag handler
+-                        // (parent onPointerDown) can't also fire. startPaneDrag
+-                        // does this internally; the session drag (shared with
+-                        // sidebar rows) doesn't, so do it here for both paths.
+-                        if (e.button === 0) {
+-                          e.preventDefault()
+-                          e.stopPropagation()
+-                        }
+-
+-                        // Dragging a SELECTED tab carries the whole selection as
+-                        // one block through the generic pane move — a multi-tab
+-                        // drag outranks the pane's own tab drag (the session drop
+-                        // language is single-session).
+-                        const dragSelection = selectionFor(node.id, shown, paneId)
+-
+-                        if (dragSelection) {
+-                          startPaneDrag(
+-                            paneId,
+-                            e,
+-                            onTap,
+-                            stripRef.current ? { groupId: node.id, strip: stripRef.current } : undefined,
+-                            t.zones.tabCount(dragSelection.length),
+-                            dragSelection
+-                          )
+-
+-                          return
+-                        }
+-
+-                        // A pane may own its tab drag (a session tab speaks the
+-                        // session drop language — link/stack/split); `false` defers
+-                        // to the generic pane move (the workspace tab on a fresh
+-                        // draft has no session to link).
+-                        beginOrTapTabDrag({
+-                          chrome,
+-                          e,
+-                          groupId: node.id,
+-                          onTap,
+-                          paneId,
+-                          pinned: isPinnedFirst,
+-                          strip: stripRef.current,
+-                          title
+-                        })
+-                      }}
+-                      role="tab"
+-                      selected={isSelected}
+-                      style={tabCursorStyle(isPinnedFirst)}
+-                    >
+-                      {chrome.tabLead ? (
+-                        <TabKeyHint groupId={node.id} slot={index + 1}>
+-                          {/* An idle chat's lead renders nothing; `empty:` drops
+-                              the spacing wrapper so its margins don't widen the
+-                              tab or clip the label sooner. */}
+-                          <span className="ml-2 -mr-1 flex shrink-0 items-center empty:hidden">{chrome.tabLead()}</span>
+-                        </TabKeyHint>
+-                      ) : null}
+-                      <PaneTabLabel>{tabLabel(paneId)}</PaneTabLabel>
+-                      {chrome.tabDescription && (
+-                        <span className="sr-only" id={`${paneId}-tab-description`}>
+-                          {chrome.tabDescription()}
+-                        </span>
+-                      )}
+-                    </PaneTab>
+-=======
+@@ -1365 +1259,0 @@ export function TreeGroup({
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/ui/pane-tab.test.tsx b/apps/desktop/src/components/ui/pane-tab.test.tsx
+index 64c569bf60c5cf5a0aefb491b4ab13b833d57317..74b0285c4f111fd5402bd41e057bb7f19e787824 100644
+--- a/apps/desktop/src/components/ui/pane-tab.test.tsx
++++ b/apps/desktop/src/components/ui/pane-tab.test.tsx
+@@ -596,20 +595,0 @@ describe('clipped tab title fade marker', () => {
+-  it('lets the initial resize delivery measure a new tab strip instead of forcing layout during the switch', () => {
+-    const readWidth = vi.fn(() => 580)
+-    render(
+-      <PaneTabStrip
+-        listRef={node => {
+-          if (node) {
+-            Object.defineProperty(node, 'scrollWidth', { configurable: true, get: readWidth })
+-            Object.defineProperty(node, 'clientWidth', { configurable: true, value: 300 })
+-          }
+-        }}
+-      >
+-        <PaneTab role="tab">Chat</PaneTab>
+-      </PaneTabStrip>
+-    )
+-    const strip = screen.getByRole('tablist')
+-    expect(readWidth).not.toHaveBeenCalled()
+-    act(() => resizeObserving(strip).fire())
+-    expect(strip.getAttribute('data-overflow-right')).toBe('true')
+-  })
+-
+@@ -669,21 +648,0 @@ describe('clipped tab title fade marker', () => {
+-  it('updates overflow after a tab rename without forcing a layout in the mutation callback', () => {
+-    render(strip(<PaneTabLabel>Short</PaneTabLabel>))
+-    const list = screen.getByRole('tablist')
+-    const resize = resizeObserving(list)
+-    const mutation = ControllableMutationObserver.all.find(observer => observer.targets.includes(list))!
+-    setBox(list, 280, 300)
+-    act(() => resize.fire())
+-    const readWidth = vi.fn(() => 580)
+-    Object.defineProperty(list, 'scrollWidth', { configurable: true, get: readWidth })
+-
+-    act(() => {
+-      mutation.fire()
+-      mutation.fire()
+-    })
+-
+-    expect(readWidth).not.toHaveBeenCalled()
+-    act(() => resize.deliverUnchangedBox())
+-    expect(readWidth).toHaveBeenCalledTimes(1)
+-    expect(list.getAttribute('data-overflow-right')).toBe('true')
+-  })
+-
+diff --git a/apps/desktop/src/components/ui/pane-tab.tsx b/apps/desktop/src/components/ui/pane-tab.tsx
+index 3ac12c8a1bee1e88bb76edf4a87abf236ac1767c..11b153230799a297972073139c648c233587c77a 100644
+--- a/apps/desktop/src/components/ui/pane-tab.tsx
++++ b/apps/desktop/src/components/ui/pane-tab.tsx
+@@ -472 +471,0 @@ function useTabStripOverflow(scrollerRef: React.RefObject<HTMLDivElement | null>
+-<<<<<<< ours
+@@ -490,6 +488,0 @@ function useTabStripOverflow(scrollerRef: React.RefObject<HTMLDivElement | null>
+-=======
+-    el.addEventListener('scroll', measure, { passive: true })
+-    el.addEventListener('wheel', onWheel, { passive: false })
+-
+-    const disconnect = observeOverflow(el, measure)
+->>>>>>> theirs
+@@ -505 +498,2 @@ function useTabStripOverflow(scrollerRef: React.RefObject<HTMLDivElement | null>
+-      disconnect()
++      ro?.disconnect()
++      mo?.disconnect()

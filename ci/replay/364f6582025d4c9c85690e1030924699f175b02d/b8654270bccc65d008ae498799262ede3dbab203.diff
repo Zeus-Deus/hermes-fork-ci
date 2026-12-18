@@ -1,0 +1,155 @@
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash-sequence-files.test.ts b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash-sequence-files.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9bf5453791024a45df182c15299fda9b228318f0
+--- /dev/null
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash-sequence-files.test.ts
+@@ -0,0 +1,90 @@
++// @vitest-environment jsdom
++import { act, cleanup, renderHook } from '@testing-library/react'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++
++import { en } from '@/i18n/en'
++import { createClientSessionState } from '@/lib/chat-runtime'
++import type { ComposerAttachment } from '@/store/composer'
++import { $activeGatewayProfile } from '@/store/profile'
++import { $connection, $sessions } from '@/store/session'
++import { $sessionStates } from '@/store/session-states'
++
++import { type SlashCommandOptions, useSlashCommand } from './slash'
++import type { GatewayRequest } from './utils'
++
++// What the dispatcher hands to the sequence runner; the runner itself is covered by the
++// sequencing tests in index.test.tsx.
++const sequences = vi.hoisted(() => [] as { rawCommand: string; remainingSequence?: string[] }[])
++
++vi.mock('./slash-sequence', () => ({
++  runSlashSequence: async (env: { rawCommand: string; remainingSequence?: string[] }) => {
++    sequences.push({ rawCommand: env.rawCommand, remainingSequence: env.remainingSequence })
++
++    return true
++  }
++}))
++
++const IMAGE = { id: 'img-1', kind: 'image', label: 'shot.png', path: '/tmp/shot.png' } as ComposerAttachment
++
++function mount() {
++  const requestGateway = vi.fn(async () => ({})) as unknown as GatewayRequest
++
++  const { result } = renderHook(() =>
++    useSlashCommand({
++      activeSessionIdRef: { current: 'runtime-a' },
++      selectedStoredSessionIdRef: { current: 'stored-a' },
++      busyRef: { current: false },
++      copy: en.desktop,
++      createBackendSessionForSend: (async () => null) as never,
++      getRoutedStoredSessionId: () => 'stored-a',
++      getRuntimeIdForStoredSession: () => 'runtime-a',
++      requestGateway,
++      resumeStoredSession: vi.fn(),
++      updateSessionState: vi.fn((_sid, updater) => updater(createClientSessionState())),
++      submitPromptText: vi.fn(async () => true),
++      syncAttachmentsForSubmit: vi.fn() as never,
++      appendSessionTextMessage: vi.fn(),
++      branchCurrentSession: async () => true,
++      handleSkinCommand: () => '',
++      handoffSession: async () => ({ ok: true }),
++      openMemoryGraph: vi.fn(),
++      refreshSessions: async () => undefined,
++      startFreshSessionDraft: vi.fn()
++    })
++  )
++
++  return async (command: string, options: SlashCommandOptions = {}) => {
++    await act(async () => {
++      await result.current(command, options)
++    })
++  }
++}
++
++beforeEach(() => {
++  sequences.length = 0
++  $sessions.set([])
++  $connection.set(null)
++  $activeGatewayProfile.set('default')
++  $sessionStates.set({ 'runtime-a': { ...createClientSessionState(), storedSessionId: 'stored-a' } })
++})
++
++afterEach(() => {
++  cleanup()
++  $sessionStates.set({})
++})
++
++it('keeps a line that carries files as one command, so no later command takes the same files', async () => {
++  const run = mount()
++
++  await run('/retry /goal ship it', { attachments: [IMAGE], onAttachmentsUnconsumed: vi.fn() })
++
++  expect(sequences).toEqual([{ rawCommand: '/retry /goal ship it', remainingSequence: ['/retry /goal ship it'] }])
++})
++
++it('hands a line without files to the sequence splitter', async () => {
++  const run = mount()
++
++  await run('/retry /goal ship it')
++
++  expect(sequences).toEqual([{ rawCommand: '/retry /goal ship it', remainingSequence: undefined }])
++})
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
+index 950543c03dd10b45a4ed4dc3d581d02920b26f6e..33036c1dadda124150168ef2e6a6639b0e662cd1 100644
+--- a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
+@@ -90 +89,0 @@ import { desktopReadCommandHandlers } from './slash-desktop-commands'
+-<<<<<<< ours
+@@ -92 +90,0 @@ import { createSlashMessage, type SlashAttachmentSync } from './slash-message'
+-=======
+@@ -94 +91,0 @@ import { runSlashSequence } from './slash-sequence'
+->>>>>>> theirs
+@@ -183 +180,2 @@ interface SlashCommandDeps {
+-  getRouteToken: () => string
++  /** Optional only for harnesses that never navigate; `/new` waits on it before a sequenced command. */
++  getRouteToken?: () => string
+@@ -232,0 +231,2 @@ export interface SlashCommandOptions extends SubmitTextOptions {
++  /** Segments already split by an earlier invocation that re-homed them (see runSlashSequence). */
++  remainingSequence?: string[]
+@@ -246,0 +247 @@ function forwardableOptions(options: SlashCommandOptions | undefined): SubmitTex
++    remainingSequence: _remainingSequence,
+@@ -359,2 +360 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+-<<<<<<< ours
+-    async (rawCommand: string, options?: SlashCommandOptions) => {
++    async function executeSlash(rawCommand: string, options?: SlashCommandOptions): Promise<boolean> {
+@@ -366,6 +365,0 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+-=======
+-    async function executeSlash(
+-      rawCommand: string,
+-      options?: SubmitTextOptions & { recordInput?: boolean; remainingSequence?: string[]; typed?: boolean }
+-    ): Promise<boolean> {
+->>>>>>> theirs
+@@ -883 +877 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+-          const routeBefore = getRouteToken()
++          const routeBefore = getRouteToken?.()
+@@ -904,2 +898,4 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+-          for (let attempt = 0; attempt < 20 && getRouteToken() === routeBefore; attempt += 1) {
+-            await new Promise<void>(resolve => window.setTimeout(resolve, 0))
++          if (getRouteToken) {
++            for (let attempt = 0; attempt < 20 && getRouteToken() === routeBefore; attempt += 1) {
++              await new Promise<void>(resolve => window.setTimeout(resolve, 0))
++            }
+@@ -1817 +1812,0 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+-<<<<<<< ours
+@@ -1819,6 +1813,0 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+-      await runSlash(rawCommand, options?.sessionId ?? undefined, options?.recordInput ?? true)
+-
+-      finish()
+-
+-      return submitted
+-=======
+@@ -1835 +1824,3 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+-        remainingSequence: options?.remainingSequence,
++        // A line that carries files keeps its single-command meaning: each command of a
++        // sequence would otherwise take the same files, and a file could be sent twice.
++        remainingSequence: options?.remainingSequence ?? (invocationAttachments ? [rawCommand] : undefined),
+@@ -1841,0 +1833,2 @@ export function useSlashCommand(deps: SlashCommandDeps) {
++      finish()
++
+@@ -1843 +1835,0 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+->>>>>>> theirs
