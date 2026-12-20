@@ -1,0 +1,40 @@
+diff --git a/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx b/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
+index ebd45ee1fd6cb61bcf74cf8cd36144851f8cfbe5..62e728b9abc20d5404dee3d43fea250e443eb6ba 100644
+--- a/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
++++ b/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
+@@ -1424,31 +1423,0 @@ export const PluginsTab = memo(function PluginsTab({
+-<<<<<<< ours
+-    <CatalogBrowser
+-      agentLayout={agentLayout}
+-      drilldownActive={drilldownActive}
+-      // Installing is the Capabilities page's, which reaches only the open machine's agents: an agent
+-      // on another machine keeps its one way in here.
+-      headerActions={headerActions}
+-      installedEntries={installedEntries}
+-      installedFailed={status === 'error'}
+-      // An agent's own Plugins page is its installed plugins and nothing else, like a phone's list
+-      // of installed apps: switch one, or uninstall it. Installing is the Capabilities page's.
+-      installedOnly={installedOnly}
+-      installedPending={status !== 'ready' || !ownsList}
+-      isInstalled={isInstalled}
+-      isSuperseded={installedOnly ? undefined : isPreinstalled}
+-      kind="plugins"
+-      matchInstalled={matchInstalled}
+-      notice={notice}
+-      onDrilldownChange={onDrilldownChange}
+-      // A plugin row's `source` IS its catalog tier (catalog-data.ts::catalogEntry);
+-      // CatalogEntry has no `tier` field, so don't "fix" this to entry.tier.
+-      onInstall={handleInstall}
+-      onQueryChange={onQueryChange}
+-      onUpdateAll={onUpdateAll}
+-      query={query}
+-      renderInstalledAction={renderInstalledAction}
+-      renderInstalledDetail={renderInstalledDetail}
+-      selectedEntryId={selectedEntryId}
+-      updateAllRunning={updateAllRunning}
+-    />
+-=======
+@@ -1468,0 +1438 @@ export const PluginsTab = memo(function PluginsTab({
++        isSuperseded={installedOnly ? undefined : isPreinstalled}
+@@ -1492 +1461,0 @@ export const PluginsTab = memo(function PluginsTab({
+->>>>>>> theirs

@@ -1,0 +1,86 @@
+diff --git a/hermes_cli/cli_init_mixin.py b/hermes_cli/cli_init_mixin.py
+index 38e86f36233218ada31a7523629f810f01790e50..763d135a094fec78237df7eab91d59985f1d4212 100644
+--- a/hermes_cli/cli_init_mixin.py
++++ b/hermes_cli/cli_init_mixin.py
+@@ -208 +208 @@ class CLIInitMixin:
+-        self._running_tools: list = []  # (name, label, started) while tools execute
++        self._running_tools: list = []  # (name, label, started, call_id) while tools execute
+diff --git a/hermes_cli/cli_stream_mixin.py b/hermes_cli/cli_stream_mixin.py
+index 18910f19dd87589d38e61a75b0b62b394884fa6d..bc078b312d9d117678abc9a3836c2ebcef50287f 100644
+--- a/hermes_cli/cli_stream_mixin.py
++++ b/hermes_cli/cli_stream_mixin.py
+@@ -54 +54,4 @@ def _terminal_columns(default: int = 80) -> int:
+-<<<<<<< ours
++# Guards each CLI's ``_running_tools`` list (agent-thread writers vs UI-thread readers).
++_RUNNING_TOOLS_LOCK = threading.Lock()
++
++
+@@ -72,4 +74,0 @@ def _pop_call_entry(entries_by_name: dict, name, call_id):
+-=======
+-# Guards each CLI's ``_running_tools`` list (agent-thread writers vs UI-thread readers).
+-_RUNNING_TOOLS_LOCK = threading.Lock()
+->>>>>>> theirs
+@@ -951 +949,0 @@ class CLIStreamMixin:
+-<<<<<<< ours
+@@ -953,4 +951 @@ class CLIStreamMixin:
+-=======
+-            self._forget_tool_label(function_name)
+-            self._note_tool_finished(function_name)
+->>>>>>> theirs
++            self._note_tool_finished(function_name, call_id)
+@@ -967 +961,0 @@ class CLIStreamMixin:
+-<<<<<<< ours
+@@ -969,12 +962,0 @@ class CLIStreamMixin:
+-                # "new" mode: skip consecutive repeats of the same tool
+-                if self.tool_progress_mode == "new" and function_name == self._last_scrollback_tool:
+-                    self._print_tool_image(function_name, stored_args, kwargs.get("result"), kwargs.get("is_error"))
+-                    self._invalidate()
+-                    return
+-                self._last_scrollback_tool = function_name
+-=======
+-                # Pop stored args from tool.started for this function
+-                stored = self._pending_tool_info.get(function_name)
+-                stored_args = stored.pop(0) if stored else {}
+-                if stored is not None and not stored:
+-                    del self._pending_tool_info[function_name]
+@@ -982 +963,0 @@ class CLIStreamMixin:
+->>>>>>> theirs
+@@ -1014,7 +994,0 @@ class CLIStreamMixin:
+-<<<<<<< ours
+-            if _pl > 0 and len(label) > _pl:
+-                label = label[:_pl - 3] + "..."
+-            self._spinner_text = f"{tool_row_emoji(function_name, function_args)} {label}"
+-            self.__dict__.setdefault("_running_tool_labels", {}).setdefault(function_name, []).append(
+-                (call_id, self._spinner_text))
+-=======
+@@ -1029,2 +1003 @@ class CLIStreamMixin:
+-            self.__dict__.setdefault("_running_tool_labels", {}).setdefault(function_name, []).append(label)
+->>>>>>> theirs
++            self.__dict__.setdefault("_running_tool_labels", {}).setdefault(function_name, []).append((call_id, label))
+@@ -1033 +1006 @@ class CLIStreamMixin:
+-                self.__dict__.setdefault("_running_tools", []).append((function_name, label, self._tool_start_time))
++                self.__dict__.setdefault("_running_tools", []).append((function_name, label, self._tool_start_time, call_id))
+@@ -1050,2 +1023,2 @@ class CLIStreamMixin:
+-    def _note_tool_finished(self, function_name: str | None) -> None:
+-        """Drop the oldest running entry for ``function_name`` (the live spinner's tool list)."""
++    def _note_tool_finished(self, function_name: str | None, call_id=None) -> None:
++        """Match the projected start by id, with the same fallback as _pop_call_entry."""
+@@ -1054,4 +1027,4 @@ class CLIStreamMixin:
+-            for index, (name, _, _) in enumerate(running):
+-                if name == function_name:
+-                    del running[index]
+-                    return
++            candidates = [(entry[3], i) for i, entry in enumerate(running) if entry[0] == function_name]
++            index = _pop_call_entry({function_name: candidates}, function_name, call_id)
++            if index is not None:
++                del running[index]
+@@ -1068 +1041 @@ class CLIStreamMixin:
+-            _, label, started = running[0]
++            _, label, started, _ = running[0]
+diff --git a/tests/hermes_cli/test_cli_layout_gate.py b/tests/hermes_cli/test_cli_layout_gate.py
+index 224c2fe20c9e8a820cc1c95aa728cf30381cbfee..576653cf51e2d975bb923eb485cf6d3046495798 100644
+--- a/tests/hermes_cli/test_cli_layout_gate.py
++++ b/tests/hermes_cli/test_cli_layout_gate.py
+@@ -113 +113 @@ def test_running_tools_and_mcp_progress_drive_the_status_in_both_layouts(modern)
+-    assert cli._running_tool_labels == {"mcp_docs_search": [cli._running_tools[0][1]]}
++    assert cli._running_tool_labels == {"mcp_docs_search": [(None, cli._running_tools[0][1])]}

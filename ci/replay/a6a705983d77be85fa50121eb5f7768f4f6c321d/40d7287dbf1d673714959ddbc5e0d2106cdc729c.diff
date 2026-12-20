@@ -1,0 +1,560 @@
+diff --git a/apps/desktop/src/app/chat/free-tier-surface.ts b/apps/desktop/src/app/chat/free-tier-surface.ts
+index 440d41e3be3f09a631322be0ccda5cd75cf8ef29..278972af9dc6609dba98fed50c8fd6602bec07d9 100644
+--- a/apps/desktop/src/app/chat/free-tier-surface.ts
++++ b/apps/desktop/src/app/chat/free-tier-surface.ts
+@@ -1,2 +0,0 @@
+-import { useLocation } from 'react-router'
+-
+@@ -23 +21,2 @@ export function useFreeTierChatSurface(
+-  surfaceConnectionId: null | string | undefined
++  surfaceConnectionId: null | string | undefined,
++  location: { pathname: string; search: string }
+@@ -25 +23,0 @@ export function useFreeTierChatSurface(
+-  const location = useLocation()
+diff --git a/apps/desktop/src/app/chat/index.tsx b/apps/desktop/src/app/chat/index.tsx
+index fe826ebe43120fd3609952ea7588aea0e227c1b7..37d3242972387d0713481d44fff0950ebd63dd10 100644
+--- a/apps/desktop/src/app/chat/index.tsx
++++ b/apps/desktop/src/app/chat/index.tsx
+@@ -5,3 +4,0 @@ import type * as React from 'react'
+-<<<<<<< ours
+-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+-=======
+@@ -10 +6,0 @@ import {
+-  Suspense,
+@@ -19 +14,0 @@ import {
+->>>>>>> theirs
+@@ -335 +330 @@ export function ChatRuntimeBoundary({
+-  const { activeProfile, composerScope, connectionId, owner, tailProfile } = useTranscriptScope(
++  const { activeProfile, composerScope: chatScope, connectionId, owner, tailProfile } = useTranscriptScope(
+@@ -342,9 +336,0 @@ export function ChatRuntimeBoundary({
+-<<<<<<< ours
+-  // A main-pane chat can keep the active profile while belonging to another
+-  // agent. Publish that chat's owner as a matched pair for naming and voice
+-  // playback; a tile's scope already names its owner and is kept as is.
+-  const parentScope = useComposerScope()
+-  const chatScope = useChatAgentScope(storedId, parentScope, {
+-    connectionId: ownerConnection,
+-    profile: ownerProfile
+-  })
+@@ -356,2 +341,0 @@ export function ChatRuntimeBoundary({
+-=======
+->>>>>>> theirs
+@@ -591 +574,0 @@ export const ChatView = memo(function ChatView(props: ChatViewProps) {
+-<<<<<<< ours
+@@ -602 +585,2 @@ function sessionHasHistory(sessions: ReturnType<typeof $sessions.get>, id: null
+-=======
++}
++
+@@ -618 +601,0 @@ function PrimarySwitchIndicator() {
+->>>>>>> theirs
+@@ -650 +632,0 @@ const ChatViewContent = memo(function ChatViewContent({
+-<<<<<<< ours
+@@ -654,4 +635,0 @@ const ChatViewContent = memo(function ChatViewContent({
+-}: ChatViewProps) {
+-  const location = useLocation()
+-=======
+-  onDismissError
+@@ -659,2 +636,0 @@ const ChatViewContent = memo(function ChatViewContent({
+-  const { t } = useI18n()
+->>>>>>> theirs
+@@ -781 +757 @@ const ChatViewContent = memo(function ChatViewContent({
+-  const chatOwner = useFreeTierChatSurface(isPrimary, selectedSessionId, composerScope.connectionId)
++  const chatOwner = useFreeTierChatSurface(isPrimary, selectedSessionId, composerScope.connectionId, { pathname, search })
+@@ -882 +857,0 @@ const ChatViewContent = memo(function ChatViewContent({
+-<<<<<<< ours
+@@ -886,3 +860,0 @@ const ChatViewContent = memo(function ChatViewContent({
+-=======
+-        routeOwner={routeOwnerForPrimarySession(isPrimary, selectedSessionId, { pathname, search })}
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/session-tile.tsx b/apps/desktop/src/app/chat/session-tile.tsx
+index f89d4ce01d6d96c104b69db86eff6215b02889cf..1f0fca81961c6f4b8d2d05c22e7caf3e68cdddf3 100644
+--- a/apps/desktop/src/app/chat/session-tile.tsx
++++ b/apps/desktop/src/app/chat/session-tile.tsx
+@@ -19 +18,0 @@ import { useQueryClient } from '@tanstack/react-query'
+-<<<<<<< ours
+@@ -21,3 +19,0 @@ import { atom, computed, type ReadableAtom } from 'nanostores'
+-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+-=======
+-import { atom, computed } from 'nanostores'
+@@ -25 +20,0 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
+->>>>>>> theirs
+@@ -234 +228,0 @@ export function sessionTileContent(
+-<<<<<<< ours
+@@ -238,4 +232 @@ function buildTileView(storedSessionId: string, $heldRuntimeId: ReadableAtom<nul
+-  const $boundRuntimeId = computed(
+-    $sessionTiles,
+-    tiles => tiles.find(t => t.storedSessionId === storedSessionId)?.runtimeId ?? null
+-  )
++  const $boundRuntimeId = computed($tilesById, tiles => tiles.get(storedSessionId)?.runtimeId ?? null)
+@@ -245,8 +235,0 @@ function buildTileView(storedSessionId: string, $heldRuntimeId: ReadableAtom<nul
+-=======
+- *  from, computed from this session's slice of `$sessionStates`. */
+-function buildTileView(storedSessionId: string): SessionView {
+-  const $runtimeId = computed($tilesById, tiles => tiles.get(storedSessionId)?.runtimeId ?? null)
+-
+-  const $state = computed([$runtimeId, $sessionStates], (runtimeId, states) =>
+-    runtimeId ? states[runtimeId] : undefined
+->>>>>>> theirs
+@@ -308,4 +290,0 @@ export function toggleTilePin(storedSessionId: string): void {
+-<<<<<<< ours
+-function TileChat({
+-  resumeError,
+-=======
+@@ -315 +294 @@ const TileChat = memo(function TileChat({
+->>>>>>> theirs
++  resumeError,
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+index 23a5462b3bdb1f4aaa2ed3135cd9243dbd1b72ae..41911816bfca83935c802c80bdd3000c1cbfea9c 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+@@ -212 +211,0 @@ import {
+-  hasPersistedDisplayTranscriptProvenance,
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx b/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx
+index 9a702929f6f51ddd5ae089d323f2ec176c8b4b8e..880130bfdf0e51519ff33da49dab4fd9a05a6623 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx
+@@ -256 +255,0 @@ describe('transcript row identity', () => {
+-<<<<<<< ours
+@@ -339 +338,2 @@ describe('transcript row identity', () => {
+-=======
++  })
++
+@@ -357 +356,0 @@ describe('transcript row identity', () => {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx b/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx
+index 326cf08a06b6edb59ffc153d53bba2919d2ae571..ffe235f41f94d99e4208c5ec7c6ff7aaeda21a79 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx
+@@ -534,6 +533,0 @@ describe('list session-scroll restore', () => {
+-<<<<<<< ours
+-  it('re-pins a following view when the composer grows while a turn is running (#118482, #171390)', async () => {
+-    // Typing in the composer grows the clearance spacer, not the transcript. That is
+-    // layout: a following view (no reader input moved it up) re-pins so the newest
+-    // rows stay above the composer. A reader who scrolled up is never moved.
+-=======
+@@ -568 +562,4 @@ describe('list session-scroll restore', () => {
+-      expect(vp.scrollTop).toBe(up ? SCROLL_H + 600 - CLIENT_H - up : scrollHeightValue - CLIENT_H)
++      const expected = up ? SCROLL_H + 600 - CLIENT_H - up : scrollHeightValue - CLIENT_H
++      expect(vp.scrollTop).toBe(expected)
++      await settleScroll(3)
++      expect(vp.scrollTop).toBe(expected)
+@@ -575,4 +572,4 @@ describe('list session-scroll restore', () => {
+-  it('does not follow a composer-only resize while a turn is running (#118482)', async () => {
+-    // Typing in the composer grows the clearance spacer, not the transcript.
+-    // The follow is keyed on transcript height, so it must not pull the reader.
+->>>>>>> theirs
++  it('re-pins a following view when the composer grows while a turn is running (#118482, #171390)', async () => {
++    // Typing in the composer grows the clearance spacer, not the transcript. That is
++    // layout: a following view (no reader input moved it up) re-pins so the newest
++    // rows stay above the composer. A reader who scrolled up is never moved.
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list.tsx b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+index bb11cc1a5eba8b915dc073f681b60fe9e75d252c..c2817fc5209d5c9b5b8b6ef1c47936a1a7320586 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+@@ -717 +716,0 @@ function useThreadScrollStorageKey(sessionKey: string | null | undefined, scroll
+-<<<<<<< ours
+@@ -789,22 +787,0 @@ function useThreadLoadingMask(scrollRef: RefObject<HTMLElement | null>, paneVisi
+-// New run → snap to the latest turn only when already near the bottom.
+-function useThreadRunStartSnap(
+-  restoringReply: () => boolean,
+-  cancelRestoreRef: RefObject<(() => void) | null>,
+-  scrollRef: RefObject<HTMLElement | null>,
+-  scrollToBottomUnlessSelecting: (...args: Parameters<ScrollToBottom>) => unknown
+-): void {
+-  useAuiEvent('thread.runStart', () => {
+-    if (restoringReply()) {
+-      return
+-    }
+-    cancelRestoreRef.current?.()
+-    const el = scrollRef.current
+-
+-    if (el && shouldSnapOnRunStart(el.scrollHeight - el.scrollTop - el.clientHeight)) {
+-      scrollToBottomUnlessSelecting('instant')
+-    }
+-  })
+-}
+-
+-=======
+->>>>>>> theirs
+@@ -1143 +1119,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+@@ -1145 +1120,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-=======
+@@ -1147 +1121,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+->>>>>>> theirs
+@@ -1798,4 +1771,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+-    // renderBudget covers DOM pages; groups.length covers store-window expands.
+-  }, [applyRestoreRef, loadTargetRef, scrollRef, renderBudget, structuralSignature, paneVisible])
+-=======
+@@ -1804,2 +1774 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-  }, [scrollRef, renderBudget, structuralSignature, paneVisible, branch.visibleIndex, olderAvailable])
+->>>>>>> theirs
++  }, [applyRestoreRef, loadTargetRef, scrollRef, renderBudget, structuralSignature, paneVisible, branch.visibleIndex, olderAvailable])
+diff --git a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+index c1e504afc7eaf3194a7620a59c9181167c46fd51..32944d62538a6fe2d1ab992ff214d666b96cfafa 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+@@ -148 +147,0 @@ export const ResponseMessages = memo(
+-<<<<<<< ours
+@@ -150,3 +148,0 @@ export const ResponseMessages = memo(
+-    const signature = useAuiState(s => {
+-      const receipted = receiptRows(s.thread.messages, message => responseMessageRole(message) === 'user')
+-=======
+@@ -155 +150,0 @@ export const ResponseMessages = memo(
+->>>>>>> theirs
+@@ -343 +337,0 @@ export function responseTurnWorkFoldSignature(
+-<<<<<<< ours
+@@ -345,9 +338,0 @@ function useTurnWorkFolds(ids: readonly string[], promptId?: string): readonly S
+-  const signature = useAuiState(s =>
+-    responseTurnWorkFoldSignature(
+-      s.thread.messages,
+-      ids,
+-      promptId,
+-      s.thread.isRunning ? s.thread.messages.at(-1)?.id : undefined
+-    )
+-=======
+-function useTurnWorkFold(ids: readonly string[], promptId?: string): null | TurnWorkFold {
+@@ -356 +340,0 @@ function useTurnWorkFold(ids: readonly string[], promptId?: string): null | Turn
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+index f89a9e89680df2087c3a6f476c3b21658bd0c562..12b3d66ac96d8cd09b4adaed1ac94f03adfd2ae0 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+@@ -42 +42 @@ export type ReaderDirection = 'any' | 'down' | 'up'
+-const readerInput = new WeakMap<Element, { at: number; direction: ReaderDirection }>()
++const readerInput = new WeakMap<Element, { at: number; direction: ReaderDirection; top: number }>()
+@@ -47 +47 @@ export function markReaderInput(scroller: Element | null | undefined, direction:
+-    readerInput.set(scroller, { at: performance.now(), direction })
++    readerInput.set(scroller, { at: performance.now(), direction, top: scroller.scrollTop })
+@@ -204 +203,0 @@ export interface UseThreadResizePinOptions {
+-<<<<<<< ours
+@@ -206 +204,0 @@ export interface UseThreadResizePinOptions {
+-=======
+@@ -209 +206,0 @@ export interface UseThreadResizePinOptions {
+->>>>>>> theirs
+@@ -234 +230,0 @@ export function useThreadResizePin({
+-<<<<<<< ours
+@@ -236 +231,0 @@ export function useThreadResizePin({
+-=======
+@@ -238 +232,0 @@ export function useThreadResizePin({
+->>>>>>> theirs
+@@ -420 +413,0 @@ export function useThreadResizePin({
+-        ownPinnedScrollTop = bottom
+@@ -442 +435,6 @@ export function useThreadResizePin({
+-      if (top < lastTop && !atEnd && (navigating || readerMoved(el, 'up'))) {
++      // A prepend can advance the viewport before its scroll event arrives.
++      // Compare fresh upward input with the position just before that gesture.
++      const input = readerInput.get(el)
++      const movedUp = top < lastTop || (input && input !== consumedInput && input.direction === 'up' && top < input.top)
++
++      if (movedUp && !atEnd && (navigating || readerMoved(el, 'up'))) {
+@@ -473 +470,0 @@ export function useThreadResizePin({
+-<<<<<<< ours
+@@ -480,4 +477 @@ export function useThreadResizePin({
+-      consumedInput = readerInput.get(el)
+-      if (loadSettledRef.current && !isHistorical && !isEditing(el)) {
+-        trackReader(nextResizeMetrics, top)
+-=======
++
+@@ -490,0 +485,3 @@ export function useThreadResizePin({
++        !activePress &&
++        !pendingInput() &&
++        !isTimelineJumping(el) &&
+@@ -503,18 +500,2 @@ export function useThreadResizePin({
+-
+-      const atEnd = nextResizeMetrics.scrollHeight - nextResizeMetrics.clientHeight - top <= 1
+-      // A one-pixel drop in the same event as a content resize is the browser
+-      // rounding the pinned scrollTop while rows grow, not a reader leaving the
+-      // end. Holding on it froze follow for the rest of the chat. Any real
+-      // scroll-up, however small, still holds.
+-      const layoutRounding =
+-        lastTop - top <= 1 &&
+-        (nextResizeMetrics.scrollHeight !== previousResizeMetrics.scrollHeight ||
+-          nextResizeMetrics.clientHeight !== previousResizeMetrics.clientHeight)
+-      if (loadSettledRef.current && !isHistorical && !el.hasAttribute('data-editing')) {
+-        if (top < lastTop && !atEnd && !layoutRounding) {
+-          hold.set(true)
+-        } else if (hold.active && atEnd && top > lastTop) {
+-          hold.set(false)
+-          void scrollToBottom('instant')
+-        }
+->>>>>>> theirs
++      if (loadSettledRef.current && !isHistorical && !isEditing(el)) {
++        trackReader(nextResizeMetrics, top)
+@@ -522,0 +504 @@ export function useThreadResizePin({
++      consumedInput = readerInput.get(el)
+@@ -608,0 +591 @@ export function useThreadResizePin({
++          lastTop = pinnedTop
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-thread-run-start-snap.ts b/apps/desktop/src/components/assistant-ui/thread/use-thread-run-start-snap.ts
+index 41ab4b886ca5637f49ad88e237cddb634590f528..925e0c54ca9c271cbc539f6f531d0ed38d8fee23 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-thread-run-start-snap.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-thread-run-start-snap.ts
+@@ -14,0 +15 @@ export function useThreadRunStartSnap(
++  restoringReply: () => boolean,
+@@ -23 +24 @@ export function useThreadRunStartSnap(
+-    if (!cancelRestoreRef.current) {
++    if (restoringReply() || !cancelRestoreRef.current) {
+diff --git a/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx b/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx
+index 8cd907f1f9b93e95848c4eb40416e9bc78c3da77..a6402c7ad91926641c19af66726415adfeff6723 100644
+--- a/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx
++++ b/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx
+@@ -16,4 +15,0 @@ import {
+-<<<<<<< ours
+-  Fragment,
+-  type MouseEvent as ReactMouseEvent,
+-=======
+@@ -21 +17 @@ import {
+->>>>>>> theirs
++  type MouseEvent as ReactMouseEvent,
+@@ -1324 +1319,0 @@ export function TreeGroup({
+-<<<<<<< ours
+@@ -1327,16 +1322,10 @@ export function TreeGroup({
+-                    const isActive = paneId === activeId && !node.minimized
+-                    const chrome = paneChrome(paneFor(paneId))
+-                    const isPinnedFirst = paneId === pinFirstPaneId
+-                    const closeable = tabCloseableFlag(isPinnedFirst, closeableTab(paneId))
+-                    const title = tabText(paneId)
+-                    const isSelected = tabSelection?.groupId === node.id && tabSelection.ids.has(paneId)
+-
+-                    const tab = (
+-                      <PaneTab
+-                        {...tabKeyboardProps(paneId)}
+-                        active={isActive}
+-                        aria-describedby={chrome.tabDescription ? `${paneId}-tab-description` : undefined}
+-                        aria-label={title}
+-                        aria-selected={paneId === activeId}
+-                        data-pinned-tab={tabPinnedFlag(isPinnedFirst)}
+-                        data-tree-tab={paneId}
++                    const pinned = paneId === pinFirstPaneId
++                    const Tab = isSessionStripPane(paneId) ? SessionStripTab : StripTab
++
++                    return (
++                      <Tab
++                        actions={stripActions}
++                        chrome={paneChrome(paneFor(paneId))}
++                        closeable={tabCloseableFlag(pinned, closeableTab(paneId))}
++                        current={paneId === activeId}
++                        groupId={node.id}
+@@ -1344,93 +1333,9 @@ export function TreeGroup({
+-                        onActivate={() => activateTab(paneId)}
+-                        onClose={closeable ? () => closeTab(paneId) : undefined}
+-                        onPointerDown={e => {
+-                          // Chrome's tab-selection grammar, ahead of activate/drag:
+-                          // off-Mac) toggles. Neither activates nor starts a drag —
+-                          // the press IS the selection edit. ⌘-click stays close
+-                          // (PaneTab claims it first) and ⌃-click stays the macOS
+-                          // context menu.
+-                          if (e.button === 0 && e.shiftKey) {
+-                            e.preventDefault()
+-                            e.stopPropagation()
+-                            selectTabRange(node.id, shown, paneId, activeId)
+-
+-                            return
+-                          }
+-
+-                          if (isToggleSelectClick(e)) {
+-                            e.preventDefault()
+-                            e.stopPropagation()
+-                            toggleTabSelected(node.id, paneId, activeId)
+-
+-                            return
+-                          }
+-
+-                          // Tabs ACTIVATE (restoring a collapsed group). Minimize
+-                          // lives on the chevron — overloading the active tab made
+-                          // double-click a minimize/restore/hide lottery. A plain
+-                          // click also collapses any multi-tab selection back to the
+-                          // one tab (Chrome semantics).
+-                          const onTap = () => activateTab(paneId)
+-
+-                          // Claim the press so the STRIP's own pane-drag handler
+-                          // (parent onPointerDown) can't also fire. startPaneDrag
+-                          // does this internally; the session drag (shared with
+-                          // sidebar rows) doesn't, so do it here for both paths.
+-                          if (e.button === 0) {
+-                            e.preventDefault()
+-                            e.stopPropagation()
+-                          }
+-
+-                          // Dragging a SELECTED tab carries the whole selection as
+-                          // one block through the generic pane move — a multi-tab
+-                          // drag outranks the pane's own tab drag (the session drop
+-                          // language is single-session).
+-                          const dragSelection = selectionFor(node.id, shown, paneId)
+-
+-                          if (dragSelection) {
+-                            startPaneDrag(
+-                              paneId,
+-                              e,
+-                              onTap,
+-                              stripRef.current ? { groupId: node.id, strip: stripRef.current } : undefined,
+-                              t.zones.tabCount(dragSelection.length),
+-                              dragSelection
+-                            )
+-
+-                            return
+-                          }
+-
+-                          // A pane may own its tab drag (a session tab speaks the
+-                          // session drop language — link/stack/split); `false` defers
+-                          // to the generic pane move (the workspace tab on a fresh
+-                          // draft has no session to link).
+-                          beginOrTapTabDrag({
+-                            chrome,
+-                            e,
+-                            groupId: node.id,
+-                            onTap,
+-                            paneId,
+-                            pinned: isPinnedFirst,
+-                            strip: stripRef.current,
+-                            title
+-                          })
+-                        }}
+-                        role="tab"
+-                        selected={isSelected}
+-                        style={tabCursorStyle(isPinnedFirst)}
+-                      >
+-                        {chrome.tabLead ? (
+-                          <TabKeyHint groupId={node.id} slot={index + 1}>
+-                            {/* An idle chat's lead renders nothing; `empty:` drops
+-                                the spacing wrapper so its margins don't widen the
+-                                tab or clip the label sooner. */}
+-                            <span className="ml-2 -mr-1 flex shrink-0 items-center empty:hidden">{chrome.tabLead()}</span>
+-                          </TabKeyHint>
+-                        ) : null}
+-                        <PaneTabLabel>{tabLabel(paneId)}</PaneTabLabel>
+-                        {chrome.tabDescription && (
+-                          <span className="sr-only" id={`${paneId}-tab-description`}>
+-                            {chrome.tabDescription()}
+-                          </span>
+-                        )}
+-                      </PaneTab>
++                        label={tabLabel(paneId)}
++                        minimized={Boolean(node.minimized)}
++                        paneId={paneId}
++                        pinned={pinned}
++                        selected={tabSelection?.groupId === node.id && tabSelection.ids.has(paneId)}
++                        slot={index + 1}
++                        tabIndex={tabKeyboardProps(paneId).tabIndex}
++                        title={tabText(paneId)}
++                      />
+@@ -1438,4 +1342,0 @@ export function TreeGroup({
+-
+-                    // A pane may wrap ITS tab in a domain menu (session verbs on a
+-                    // tile tab); the wrapper needs the key since it's the root.
+-                    return <Fragment key={paneId}>{chrome.tabWrap ? chrome.tabWrap(tab) : tab}</Fragment>
+@@ -1483,87 +1383,0 @@ export function TreeGroup({
+-=======
+-                }}
+-                ref={stripRef}
+-                style={tabStripDragStyle(tabsInTitlebar, dragging)}
+-                titlebar={tabsInTitlebar}
+-                trailing={
+-                  <>
+-                    {stripTrailing}
+-                    {minimizable && (
+-                      <button
+-                        aria-label={node.minimized ? t.zones.restore : minimizeLabel}
+-                        className="mx-1 grid size-5 shrink-0 place-items-center self-center [-webkit-app-region:no-drag] rounded-md text-(--ui-text-tertiary) opacity-0 transition-opacity hover:bg-(--ui-control-hover-background) hover:text-foreground focus-visible:opacity-100 group-hover/pane-header:opacity-100"
+-                        data-slot="zone-minimize"
+-                        onClick={toggleCollapse}
+-                        onPointerDown={e => e.stopPropagation()}
+-                        type="button"
+-                      >
+-                        <Codicon name={node.minimized ? 'chevron-up' : 'chevron-down'} size="0.75rem" />
+-                      </button>
+-                    )}
+-                    <StripDropCaret groupId={node.id} stripRef={stripRef} />
+-                  </>
+-                }
+-              >
+-                {orderedShown.map((paneId, index) => {
+-                  const pinned = paneId === pinFirstPaneId
+-                  const Tab = isSessionStripPane(paneId) ? SessionStripTab : StripTab
+-
+-                  return (
+-                    <Tab
+-                      actions={stripActions}
+-                      chrome={paneChrome(paneFor(paneId))}
+-                      closeable={tabCloseableFlag(pinned, closeableTab(paneId))}
+-                      current={paneId === activeId}
+-                      groupId={node.id}
+-                      key={paneId}
+-                      label={tabLabel(paneId)}
+-                      minimized={Boolean(node.minimized)}
+-                      paneId={paneId}
+-                      pinned={pinned}
+-                      selected={tabSelection?.groupId === node.id && tabSelection.ids.has(paneId)}
+-                      slot={index + 1}
+-                      tabIndex={tabKeyboardProps(paneId).tabIndex}
+-                      title={tabText(paneId)}
+-                    />
+-                  )
+-                })}
+-
+-                {/* Plain "+" after the last tab — it mints another tab of the kind
+-                you are LOOKING AT, so a Browser strip makes another Browser
+-                and a chat strip makes another session (mirrors ⌘T, via the
+-                app-registered action). The pointerdown focuses this zone
+-                first, so the tab lands in THIS strip. Hidden when the active
+-                pane is one of a kind and the zone holds no session tabs. */}
+-                {showNewTab && newTab && !node.minimized && (
+-                  <span
+-                    className="flex shrink-0 items-center [-webkit-app-region:no-drag]"
+-                    // The action docks into the FOCUSED chat zone; clicking a
+-                    // background strip's "+" must make THAT zone the focused one
+-                    // first, or the tab opens in whichever zone was last clicked.
+-                    // (pointerdown's own focus tracking would land after the click
+-                    // handler reads the anchor.)
+-                    onPointerDownCapture={() => noteActiveTreeGroup(node.id)}
+-                  >
+-                    <PaneStripGlyph
+-                      icon={<Codicon name="add" size="0.8125rem" />}
+-                      label={newTab.label}
+-                      onSelect={newTab.onSelect}
+-                    />
+-                  </span>
+-                )}
+-              </PaneTabStrip>
+-            </ZoneMenu>
+-          ) : null}
+-          {/* Engineer mode: the conversation's controls close the bar, always at its far end. */}
+-          {conversationBar && conversationHeader}
+-          {/* Keep a fixed drag handle outside scrolling Classic tabs (#112964);
+-              Portal drags on the bar and reserves WCO via portal-shell.css padding. */}
+-          {topEdge && !portal && (
+-            <ClassicTitlebarTrailing
+-              headerVisible={headerVisible}
+-              tabsInTitlebar={tabsInTitlebar}
+-              titlebarHeight={titlebarHeight}
+-            />
+-          )}
+-        </div>
+->>>>>>> theirs
+diff --git a/apps/desktop/src/styles.css b/apps/desktop/src/styles.css
+index 369bf9037c311084e6acb8acd037935cbe8873ca..3333dfc003d1628aed61d2274ca90511a885b864 100644
+--- a/apps/desktop/src/styles.css
++++ b/apps/desktop/src/styles.css
+@@ -33 +32,0 @@
+-<<<<<<< ours
+@@ -44,11 +42,0 @@
+-=======
+-    /* A positive duration opts even unstyled descendants into the default
+-       transition-property: all when a whole pane changes visibility. */
+-    transition-duration: 0s !important;
+-    transition-delay: 0s !important;
+-    scroll-behavior: auto !important;
+-  }
+-
+-  /* Only the placeholder needs transitionend to release its running canvas. */
+-  [data-slot='aui_generated-image'] > .transition-opacity {
+->>>>>>> theirs
+@@ -4359 +4346,0 @@ html[data-hermes-desktop-host='browser'] [data-remote-screen-cursor] {
+-<<<<<<< ours
+@@ -4389 +4376,2 @@ html[data-hermes-desktop-host='browser'] [data-remote-screen-cursor] {
+-=======
++}
++
+@@ -4396 +4383,0 @@ html[data-hermes-desktop-host='browser'] [data-remote-screen-cursor] {
+->>>>>>> theirs

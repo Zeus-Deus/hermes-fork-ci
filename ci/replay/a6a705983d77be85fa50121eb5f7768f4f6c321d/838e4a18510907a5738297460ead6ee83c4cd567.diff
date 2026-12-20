@@ -1,0 +1,24 @@
+diff --git a/apps/desktop/src/app/shell/hooks/use-statusbar-items.tsx b/apps/desktop/src/app/shell/hooks/use-statusbar-items.tsx
+index bf0ec8dd40064a5ec832b1af50e87cc7cef0263b..50ecf03c85d4089e20942ebb9774eab824699419 100644
+--- a/apps/desktop/src/app/shell/hooks/use-statusbar-items.tsx
++++ b/apps/desktop/src/app/shell/hooks/use-statusbar-items.tsx
+@@ -377 +376,0 @@ export function useStatusbarItems({
+-<<<<<<< ours
+@@ -385,16 +384 @@ export function useStatusbarItems({
+-=======
+-  const runtimeSharesFocusLineage = useStoreSelector($sessions, sessions => {
+-    if (!focusedStoredSessionId || !focusedStateStoredId) {
+-      return false
+-    }
+-
+-    return idsShareLineage(focusedStoredSessionId, focusedStateStoredId, sessions)
+-  })
+-
+-  const liveCwdBelongsToFocus =
+-    Boolean(focusedStateCwd) &&
+-    (!focusedStoredSessionId ||
+-      !focusedStateStoredId ||
+-      focusedStateStoredId === focusedStoredSessionId ||
+-      runtimeSharesFocusLineage)
+->>>>>>> theirs
++  const runtimeSharesFocusLineage = Boolean(focusedStoredSessionId && focusedStateStoredId && runtimeBelongsToFocus)

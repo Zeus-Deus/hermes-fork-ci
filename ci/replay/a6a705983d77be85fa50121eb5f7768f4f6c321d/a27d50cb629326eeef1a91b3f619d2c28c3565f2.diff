@@ -1,0 +1,11 @@
+diff --git a/hermes_cli/inventory.py b/hermes_cli/inventory.py
+index 902d2215d31ebca5db239f75eb27c0ed20238944..c9890e2a580d13dc8271f2440a38f8f530720766 100644
+--- a/hermes_cli/inventory.py
++++ b/hermes_cli/inventory.py
+@@ -117 +116,0 @@ def build_models_payload(
+-<<<<<<< ours
+@@ -120,3 +119 @@ def build_models_payload(
+-=======
+-    fast_custom_probe: bool | None = None, relay_daybreak: bool = False,
+->>>>>>> theirs
++    relay_daybreak: bool = False,

@@ -1,0 +1,25 @@
+diff --git a/hermes_cli/plugins_transaction.py b/hermes_cli/plugins_transaction.py
+index 04af1a6687ec8413659699e07e63079e1dd419d5..7e7ddca0b0fda0c2b6579ec4214302ee97b45d46 100644
+--- a/hermes_cli/plugins_transaction.py
++++ b/hermes_cli/plugins_transaction.py
+@@ -52 +51,0 @@ def publish_plugin(staged: Path, target: Path, old_metadata: dict, new_metadata:
+-<<<<<<< ours
+@@ -84,2 +82,0 @@ def consent_turning_on(target: Path, staged: Path, manifest: dict, *, interactiv
+-def _refresh_declared_dependencies(target: Path, staged: Path, manifest: dict, *, interactive: bool) -> None:
+-=======
+@@ -88 +84,0 @@ def _refresh_declared_dependencies(target: Path, staged: Path, manifest: dict, *
+->>>>>>> theirs
+@@ -128 +124 @@ def _refresh_declared_dependencies(target: Path, staged: Path, manifest: dict, *
+-    if added and after.pyproject is None and set(added).issubset(approved_dependencies):
++    if was_active and added and after.pyproject is None and set(added).issubset(approved_dependencies):
+diff --git a/tests/hermes_cli/test_plugins_cmd_catalog.py b/tests/hermes_cli/test_plugins_cmd_catalog.py
+index af1d10514b2e07de51c46d00258fbfdaa8e5d1a2..833eb39bd15b96e4c9178b687c6f2825395d840c 100644
+--- a/tests/hermes_cli/test_plugins_cmd_catalog.py
++++ b/tests/hermes_cli/test_plugins_cmd_catalog.py
+@@ -733,0 +734,6 @@ def test_desktop_repin_only_prepares_the_reviewed_dependencies_for_that_pin(worl
++    # Dependency consent is not permission to turn an inactive plugin on.
++    monkeypatch.setattr("pm.workspace.staged_plugin_active", lambda tree, installed: tree != installed)
++    refused = update(accept_capabilities=True, **approval)
++    assert "new Python dependencies" in refused["error"]["message"]
++    assert _head(target) == world["sha1"]
++    monkeypatch.setattr("pm.workspace.staged_plugin_active", lambda *_: True)

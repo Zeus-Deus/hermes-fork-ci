@@ -1,0 +1,34 @@
+diff --git a/agent/chat_completion_helpers.py b/agent/chat_completion_helpers.py
+index b8ad4264ed7ed38c87f5dbe0ea3382d80c5ce71f..e849e635a71b67c49f6cc9ed0dc62a622847d616 100644
+--- a/agent/chat_completion_helpers.py
++++ b/agent/chat_completion_helpers.py
+@@ -2145 +2144,0 @@ def _codex_summary_attempt(agent, api_messages: list, api_request_id: str):
+-<<<<<<< ours
+@@ -2160,27 +2158,0 @@ def _planned_summary_attempt(agent, api_messages: list, api_request_id: str):
+-=======
+-def _anthropic_summary_attempt(agent, api_messages: list, api_request_id: str):
+-    def _attempt(retry_count: int) -> str:
+-        ant_kw = agent._get_transport().build_kwargs(
+-            model=agent.model, messages=prepare_audio_for_route(agent, api_messages), tools=None, max_tokens=agent.max_tokens,
+-            reasoning_config=request_reasoning(agent)[0], is_oauth=agent._is_anthropic_oauth,
+-            preserve_dots=agent._anthropic_preserve_dots(), base_url=getattr(agent, "_anthropic_base_url", None))
+-        ant_kw = _merge_nous_portal_messages_extra_body(agent, ant_kw, api_messages)
+-        response = _managed_summary_call(
+-            agent, api_request_id, ant_kw, agent._interruptible_api_call, retry_count=retry_count)
+-        return _summary_text(agent, response, strip_tool_prefix=agent._is_anthropic_oauth)
+-    return _attempt
+-
+-
+-def _chat_summary_attempt(agent, api_messages: list, api_request_id: str):
+-    # Same kwargs builder as the main loop so the summary keeps the cached prefix (tools,
+-    # prompt_cache_key, xAI alias, Moonshot sanitization). Do not omit tools or force
+-    # tool_choice="none" here: SGLang renders the prompt with tools=None in that mode and the KV
+-    # prefix diverges. (cache_control breakpoint decoration is not re-applied on this path.)
+-    summary_kwargs = agent._build_api_kwargs(api_messages)
+-    # The summary now carries ``tools``; on cache-planned routes the main loop scrubbed a deep
+-    # copy, so ``agent.tools`` may still hold bytes the provider 400s on.
+-    sanitize_outbound_kwargs(agent, summary_kwargs)
+-    from agent.conversation_loop import _moa_client_consumes_prepared_request
+-    if agent.provider == "moa" and _moa_client_consumes_prepared_request(agent.client):  # transport strips data_use
+-        summary_kwargs["_moa_prepared_request"] = agent.client.chat.completions.prepare(api_messages)
+->>>>>>> theirs

@@ -1,0 +1,13 @@
+diff --git a/apps/desktop/src/app/chat/sidebar/profile-switcher.tsx b/apps/desktop/src/app/chat/sidebar/profile-switcher.tsx
+index 5d08a27d56ebf7bd5424ec78f1604194239296a2..83e57040764f948ed63853bd8b3241ad53c57a3c 100644
+--- a/apps/desktop/src/app/chat/sidebar/profile-switcher.tsx
++++ b/apps/desktop/src/app/chat/sidebar/profile-switcher.tsx
+@@ -296 +295,0 @@ export function ProfileRail() {
+-<<<<<<< ours
+@@ -298,4 +296,0 @@ export function ProfileRail() {
+-  // Named picks on This device retain the legacy profile door, which resolves
+-  // per-profile remote overrides. At-rest fleet actions keep their exact source.
+-  const namedProfileConnectionId = activeConnectionId === LOCAL_CONNECTION_ID ? null : activeConnectionId
+-=======
+@@ -304 +298,0 @@ export function ProfileRail() {
+->>>>>>> theirs

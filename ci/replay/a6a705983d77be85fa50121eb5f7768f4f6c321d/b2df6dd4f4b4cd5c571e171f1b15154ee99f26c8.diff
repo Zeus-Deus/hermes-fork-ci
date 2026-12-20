@@ -1,0 +1,204 @@
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.test.tsx b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.test.tsx
+index 97b3f4e2953d457e603e0b4812cfa4d6e9bcc947..a2c3ee54e8fec7492f8378879287b97d001c9af5 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.test.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.test.tsx
+@@ -171 +171 @@ describe('goal card interrupted state', () => {
+-    fireEvent.click(screen.getByRole('button', { name: /goal actions/i }))
++    fireEvent.contextMenu(screen.getByRole('button', { name: 'Resume goal' }))
+@@ -199 +199 @@ describe('goal card interrupted state', () => {
+-    expect(screen.queryByRole('button', { name: 'Resume goal' })).toBeNull()
++    expect(screen.getByRole('button', { name: 'Resume goal' })).toBeTruthy()
+@@ -202 +202 @@ describe('goal card interrupted state', () => {
+-  it('keeps a deliberate pause a plain paused goal with no one-click resume', () => {
++  it('keeps a deliberate pause a plain paused goal with the standard resume action', () => {
+@@ -210 +210 @@ describe('goal card interrupted state', () => {
+-    expect(screen.queryByRole('button', { name: 'Resume goal' })).toBeNull()
++    expect(screen.getByRole('button', { name: 'Resume goal' })).toBeTruthy()
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
+index c3c9badf1da132253df275fb5b7ae873ac9ce8e4..9f43ee72fee898c9b140f7f5b80be2fb6b2fb29d 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
+@@ -83 +83 @@ function goalHeader(goal: SessionControlGoal, sessionBusy: boolean, nowMs: numbe
+-  const headerLabel =
++  const summary =
+@@ -87,0 +88,2 @@ function goalHeader(goal: SessionControlGoal, sessionBusy: boolean, nowMs: numbe
++  const headerLabel = goal.created_at == null ? summary : `${summary} · ${formatDuration(nowMs - goal.created_at * 1_000)}`
++
+@@ -240 +241,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-<<<<<<< ours
+@@ -242,27 +242,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-=======
+-  const displayState = goalDisplayState(goal)
+-  const visibleState = goalActionState(displayState)
+-  const idleMs = goalIdleMs(goal, sessionBusy, nowMs)
+-  const dismissable = goalIsDismissable(goal, idleMs)
+-  // A stale goal is not "active" in any sense the user cares about: drop the live colour.
+-  const iconClass = dismissable ? GOAL_STATE_ICON_CLASS.done : GOAL_STATE_ICON_CLASS[displayState]
+-  const stateLabel = s[GOAL_STATE_LABEL_KEY[displayState]]
+-
+-  const turnsLabel =
+-    visibleState === 'done'
+-      ? ctrl.goalDoneTurns(goal.turns_used)
+-      : goal.max_turns > 0
+-        ? ctrl.goalActiveTurns(goal.turns_used, goal.max_turns)
+-        : goal.turns_used > 0
+-          ? ctrl.goalTurn(goal.turns_used)
+-          : ''
+-
+-  // The goal's age comes from the persisted snapshot, not from when this window
+-  // happened to mount, so a restart resumes the same clock instead of zeroing it.
+-  const startedAtMs = goal.created_at == null ? null : goal.created_at * 1_000
+-  const elapsedLabel = startedAtMs == null ? '' : formatDuration(nowMs - startedAtMs)
+-
+-  const idleLabel = dismissable && visibleState !== 'done' && idleMs !== null ? goalIdleLabel(idleMs, ctrl) : ''
+-  const headerLabel = [stateLabel, turnsLabel, idleLabel, elapsedLabel].filter(Boolean).join(' · ')
+-
+->>>>>>> theirs
+@@ -344 +317,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-<<<<<<< ours
+@@ -360,48 +332,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-=======
+-                  )}
+-                  {displayState === 'interrupted' && (
+-                    <Button
+-                      className="text-[0.7rem] text-ds-warning hover:text-ds-warning"
+-                      disabled={isBusy}
+-                      onClick={() => void handleAction('goal.resume')}
+-                      size="micro"
+-                      type="button"
+-                      variant="text"
+-                    >
+-                      {ctrl.resumeGoal}
+-                    </Button>
+-                  )}
+-                  <DropdownMenu onOpenChange={setMenuOpen} open={menuOpen}>
+-                    <span className="inline-flex">
+-                      <DropdownMenuTrigger asChild>
+-                        <Button
+-                          aria-haspopup="menu"
+-                          aria-label={ctrl.goalActions}
+-                          className="size-6 rounded-md text-muted-foreground/70 hover:text-foreground/90"
+-                          disabled={isBusy}
+-                          onClick={event => {
+-                            // Radix opens pointer interactions from pointerdown. Keyboard,
+-                            // assistive-tech, and programmatic clicks have no pointer sequence.
+-                            if (event.detail === 0) {
+-                              setMenuOpen(true)
+-                            }
+-                          }}
+-                          onKeyDown={e => {
+-                            if (e.key === 'F10' && e.shiftKey) {
+-                              e.preventDefault()
+-                              setMenuOpen(true)
+-                            }
+-                          }}
+-                          size="icon-xs"
+-                          type="button"
+-                          variant="ghost"
+-                        >
+-                          <Codicon name="ellipsis" size="0.8rem" />
+-                        </Button>
+-                      </DropdownMenuTrigger>
+-                    </span>
+-                    <DropdownMenuContent align="end" className="w-44">
+-                      {renderMenuItems(false)}
+-                    </DropdownMenuContent>
+-                  </DropdownMenu>
+->>>>>>> theirs
+diff --git a/apps/docs/content/en/user-guide/features/goals.md b/apps/docs/content/en/user-guide/features/goals.md
+index 92af76613614624d6b6d77fc94b2725baf65f4cc..2724370bd47b6f7563c8cf432eff88bacf2442f5 100644
+--- a/apps/docs/content/en/user-guide/features/goals.md
++++ b/apps/docs/content/en/user-guide/features/goals.md
+@@ -66 +65,0 @@ What you'll see:
+-<<<<<<< ours
+@@ -68,3 +66,0 @@ What you'll see:
+-=======
+-| `/goal resume [N]` or `/goal continue [N]` | Resume a paused goal with a fresh turn counter. Omit `N` to reuse its budget, or give a positive integer for the new round. A goal a crash interrupted with turns left keeps its counter unless you give `N`. |
+->>>>>>> theirs
+@@ -227 +222,0 @@ Default is 250 continuation turns (`goals.max_turns` in `config.yaml`). When the
+-<<<<<<< ours
+@@ -229,3 +223,0 @@ If you pause at 8/12, `/goal resume` keeps you at 8/12 with four turns left. At
+-=======
+-After a budget pause, `/goal resume` resets the counter to zero, so you can keep going in measured chunks.
+->>>>>>> theirs
+@@ -253 +245 @@ When you reopen a Desktop session after the process running a goal dies, Hermes
+-If the turn is too old, auto-continue is disabled, or the retry limit (`desktop.auto_continue.max_attempts`) is reached, Hermes pauses the active goal with the reason `interrupted: …`. The Desktop card shows **Interrupted**. Click **Resume goal**, use `/goal resume`, or send a new message in that Desktop session. The agent continues from saved progress without replaying the interrupted turn. It keeps the completion contract, subgoals, quality gates and turns already spent. An explicit resume resets the counter only if no turns remain.
++If the turn is too old, auto-continue is disabled, or the retry limit (`desktop.auto_continue.max_attempts`) is reached, Hermes pauses the active goal with the reason `interrupted: …`. The Desktop card shows **Interrupted**. Click **Resume goal**, use `/goal resume`, or send a new message in that Desktop session. The agent continues from saved progress without replaying the interrupted turn. It keeps the completion contract, subgoals, quality gates and turns already spent. Resuming resets the counter only if no turns remain or you specify a new budget.
+diff --git a/hermes_cli/goal_command.py b/hermes_cli/goal_command.py
+index dcc699fc72a1f148dad78c87c366a634edda55a7..b59724e0df768747d2e4fc253fbfd557f87582ca 100644
+--- a/hermes_cli/goal_command.py
++++ b/hermes_cli/goal_command.py
+@@ -86 +85,0 @@ def _resume(mgr, arg, render):
+-<<<<<<< ours
+@@ -89,3 +87,0 @@ def _resume(mgr, arg, render):
+-=======
+-    budget = render("gateway.goal.round_budget", "{turns} more turns before it pauses again.", turns=state.max_turns - state.turns_used)
+->>>>>>> theirs
+diff --git a/hermes_cli/goals/manager.py b/hermes_cli/goals/manager.py
+index 7a52db757babd0ec1cedfc9e26b3985b3db13d85..6f07486d57bfca151cf501b60ed6e1f9913aa9ce 100644
+--- a/hermes_cli/goals/manager.py
++++ b/hermes_cli/goals/manager.py
+@@ -1194,4 +1193,0 @@ NEEDS_USER_HINT = "waiting on you — resumes when you reply that it is done, or
+-<<<<<<< ours
+-BLOCKED_VERDICTS = frozenset({"blocked", "needs_user", "needs_external"})
+-# Idle verify-turn delays after a needs_external pause and after each failed automatic check; past the
+-=======
+@@ -1201,3 +1197,2 @@ INTERRUPTED_PAUSE_REASON = f"{INTERRUPTED_PAUSE_PREFIX}the app or its backend st
+-BLOCKED_VERDICTS = frozenset({"blocked", "needs_user"})
+-# Idle verify-turn delays after a needs-user pause and after each failed automatic check; past the
+->>>>>>> theirs
++BLOCKED_VERDICTS = frozenset({"blocked", "needs_user", "needs_external"})
++# Idle verify-turn delays after a needs_external pause and after each failed automatic check; past the
+@@ -1410,4 +1404,0 @@ class GoalManager:
+-<<<<<<< ours
+-    def resume(self, *, reset_budget: Optional[bool] = None, max_turns: Optional[int] = None) -> Optional[GoalState]:
+-        """Reactivate with the remaining turns unless exhausted or given a new budget."""
+-=======
+@@ -1431,3 +1422,2 @@ class GoalManager:
+-    def resume(self, *, reset_budget: bool = True, max_turns: Optional[int] = None) -> Optional[GoalState]:
+-        """Reactivate the goal. A reset starts a fresh round of ``max_turns`` (the goal's own budget by default)."""
+->>>>>>> theirs
++    def resume(self, *, reset_budget: Optional[bool] = None, max_turns: Optional[int] = None) -> Optional[GoalState]:
++        """Reactivate with the remaining turns unless exhausted or given a new budget."""
+@@ -1438,3 +1427,0 @@ class GoalManager:
+-        elif self.is_interrupted() and self._state.turns_used < self._state.max_turns:
+-            # Keep any remaining turns. If exhausted, honor the caller's reset_budget.
+-            reset_budget = False
+diff --git a/tests/hermes_cli/test_goal_interrupted_pause.py b/tests/hermes_cli/test_goal_interrupted_pause.py
+index bdff0d87626768f3be579457a191d06f040e837e..072ccfff71edf81ad40769f7e88879ca716938e2 100644
+--- a/tests/hermes_cli/test_goal_interrupted_pause.py
++++ b/tests/hermes_cli/test_goal_interrupted_pause.py
+@@ -111,2 +111 @@ def test_explicit_continue_after_interruption_starts_the_requested_round(hermes_
+-def test_resume_of_a_deliberate_pause_still_resets_the_budget(hermes_home):
+-    """Only the interruption keeps its turns: every other pause resumes as before."""
++def test_resume_of_a_deliberate_pause_keeps_remaining_budget(hermes_home):
+@@ -121 +120 @@ def test_resume_of_a_deliberate_pause_still_resets_the_budget(hermes_home):
+-    assert load_goal("deliberate-resume").turns_used == 0
++    assert load_goal("deliberate-resume").turns_used == 7
+diff --git a/tests/tui_gateway/test_session_control.py b/tests/tui_gateway/test_session_control.py
+index 187d453cc2916a125a6831706077e2f8e86b3995..029875d626eb8949e9b7a32a0344c48d0146fb9f 100644
+--- a/tests/tui_gateway/test_session_control.py
++++ b/tests/tui_gateway/test_session_control.py
+@@ -270 +269,0 @@ class TestDispatcherBackedMutations:
+-<<<<<<< ours
+@@ -359 +358 @@ class TestDispatcherBackedMutations:
+-=======
++
+@@ -379 +378 @@ class TestDispatcherBackedMutations:
+-    def test_goal_resume_of_a_deliberate_pause_still_refunds_the_budget(self, server, session):
++    def test_goal_resume_of_a_deliberate_pause_keeps_remaining_budget(self, server, session):
+@@ -385 +384 @@ class TestDispatcherBackedMutations:
+-        assert response["result"]["control"]["goal"]["turns_used"] == 0
++        assert response["result"]["control"]["goal"]["turns_used"] == 8
+@@ -404 +402,0 @@ class TestDispatcherBackedMutations:
+->>>>>>> theirs
+diff --git a/tui_gateway/session_auto_continue.py b/tui_gateway/session_auto_continue.py
+index e8b4f71db893d99263d81ecdc17701f65023ae5d..74ac3c6c1d2dc16208362b1931d0264d08a17c6f 100644
+--- a/tui_gateway/session_auto_continue.py
++++ b/tui_gateway/session_auto_continue.py
+@@ -625 +624,0 @@ def _handle_busy_submit(rid, sid: str, session: dict, text: Any, transport: Any,
+-<<<<<<< ours
+@@ -629 +627,0 @@ def _handle_busy_submit(rid, sid: str, session: dict, text: Any, transport: Any,
+-=======
+@@ -633 +630,0 @@ def _handle_busy_submit(rid, sid: str, session: dict, text: Any, transport: Any,
+->>>>>>> theirs

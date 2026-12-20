@@ -1,0 +1,16 @@
+diff --git a/tui_gateway/prompt_turn.py b/tui_gateway/prompt_turn.py
+index 47369d25480a22196b3b609f420ac80637aa0eda..58076916b3171c08a87462d64519f80256081900 100644
+--- a/tui_gateway/prompt_turn.py
++++ b/tui_gateway/prompt_turn.py
+@@ -1388,5 +1387,0 @@ def _run_prompt_submit(
+-<<<<<<< ours
+-            goal_followup = _goal_followup_after_turn(
+-                sid, session, st.result, status, raw,
+-                user_message=goal_reply)
+-=======
+@@ -1397,2 +1392,3 @@ def _run_prompt_submit(
+-            goal_followup = _goal_followup_after_turn(sid, session, st.result, status, raw)
+->>>>>>> theirs
++            goal_followup = _goal_followup_after_turn(
++                sid, session, st.result, status, raw,
++                user_message=goal_reply)

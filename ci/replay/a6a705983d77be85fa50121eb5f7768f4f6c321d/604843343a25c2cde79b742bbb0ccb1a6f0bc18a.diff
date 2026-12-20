@@ -1,0 +1,10 @@
+diff --git a/agent/turn_response_check.py b/agent/turn_response_check.py
+index 7d211c674f19d2c366e1ef23b8e7e76a7e592872..74b9389e484260ea9c8113b4f7018774344844e7 100644
+--- a/agent/turn_response_check.py
++++ b/agent/turn_response_check.py
+@@ -173 +172,0 @@ def check_api_response(
+-<<<<<<< ours
+@@ -177 +175,0 @@ def check_api_response(
+-=======
+@@ -179 +176,0 @@ def check_api_response(
+->>>>>>> theirs
