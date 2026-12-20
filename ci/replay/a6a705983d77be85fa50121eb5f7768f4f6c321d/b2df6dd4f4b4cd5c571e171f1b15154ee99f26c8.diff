@@ -165,7 +165,7 @@ index 7a52db757babd0ec1cedfc9e26b3985b3db13d85..6f07486d57bfca151cf501b60ed6e1f9
 -            # Keep any remaining turns. If exhausted, honor the caller's reset_budget.
 -            reset_budget = False
 diff --git a/tests/hermes_cli/test_goal_interrupted_pause.py b/tests/hermes_cli/test_goal_interrupted_pause.py
-index bdff0d87626768f3be579457a191d06f040e837e..072ccfff71edf81ad40769f7e88879ca716938e2 100644
+index bdff0d87626768f3be579457a191d06f040e837e..544066337a1933dcca687ef81e7e62ea17e0cf7b 100644
 --- a/tests/hermes_cli/test_goal_interrupted_pause.py
 +++ b/tests/hermes_cli/test_goal_interrupted_pause.py
 @@ -111,2 +111 @@ def test_explicit_continue_after_interruption_starts_the_requested_round(hermes_
@@ -175,6 +175,19 @@ index bdff0d87626768f3be579457a191d06f040e837e..072ccfff71edf81ad40769f7e88879ca
 @@ -121 +120 @@ def test_resume_of_a_deliberate_pause_still_resets_the_budget(hermes_home):
 -    assert load_goal("deliberate-resume").turns_used == 0
 +    assert load_goal("deliberate-resume").turns_used == 7
+@@ -212 +211,3 @@ def test_goal_parked_on_a_live_wait_is_not_interrupted(hermes_home):
+-def test_resumed_goal_keeps_contract_subgoals_and_gate_retry_state(hermes_home):
++def test_resumed_goal_keeps_contract_subgoals_and_gate_retry_state(hermes_home, monkeypatch):
++    from dataclasses import replace
++
+@@ -228,0 +230,2 @@ def test_resumed_goal_keeps_contract_subgoals_and_gate_retry_state(hermes_home):
++    resumed_at = before.created_at + 60.0
++    monkeypatch.setattr("time.time", lambda: resumed_at)
+@@ -233 +236,3 @@ def test_resumed_goal_keeps_contract_subgoals_and_gate_retry_state(hermes_home):
+-    assert persisted.to_json() == before.to_json()
++    # A user resume invalidates old continuations but keeps the remaining budget and gate state.
++    expected = replace(before, round=before.round + 1, resumed_at=resumed_at)
++    assert persisted.to_json() == expected.to_json()
 diff --git a/tests/tui_gateway/test_session_control.py b/tests/tui_gateway/test_session_control.py
 index 187d453cc2916a125a6831706077e2f8e86b3995..029875d626eb8949e9b7a32a0344c48d0146fb9f 100644
 --- a/tests/tui_gateway/test_session_control.py

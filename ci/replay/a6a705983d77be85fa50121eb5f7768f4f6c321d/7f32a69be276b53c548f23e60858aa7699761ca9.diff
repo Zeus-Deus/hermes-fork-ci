@@ -1,3 +1,34 @@
+diff --git a/tests/tui_gateway/test_quota_resume_e2e.py b/tests/tui_gateway/test_quota_resume_e2e.py
+index 2d2d73276cd9cec0476d7e6dd53300fbe87531f7..c5cd492d8bf46f509e1e27ab10298b2d2b17ba61 100644
+--- a/tests/tui_gateway/test_quota_resume_e2e.py
++++ b/tests/tui_gateway/test_quota_resume_e2e.py
+@@ -61 +61 @@ def _session(**over) -> dict:
+-def test_captured_codex_quota_payload_yields_a_deadline():
++def test_captured_codex_quota_payload_yields_a_deadline(monkeypatch):
+@@ -64,0 +65,3 @@ def test_captured_codex_quota_payload_yields_a_deadline():
++    # The extractor and planner must evaluate the captured absolute deadline at the same instant.
++    now = 1788646607 - 3600
++    monkeypatch.setattr(time, "time", lambda: now)
+@@ -70 +73 @@ def test_captured_codex_quota_payload_yields_a_deadline():
+-        now=1788646607 - 3600, grace_seconds=0.0, allow_usage_api=False,
++        now=now, grace_seconds=0.0, allow_usage_api=False,
+@@ -75,0 +79,16 @@ def test_captured_codex_quota_payload_yields_a_deadline():
++def test_expired_codex_deadline_uses_relative_reset_beyond_resume_window(monkeypatch):
++    from agent.agent_runtime_helpers import extract_api_error_context
++    from agent.quota_resume import plan_quota_resume
++
++    now = 1788646607 + 1
++    monkeypatch.setattr(time, "time", lambda: now)
++    ctx = extract_api_error_context(_FakeError(CODEX_QUOTA_BODY, status_code=429))
++    assert ctx["reset_at"] == now + 510651
++    plan = plan_quota_resume(
++        failure_reason="rate_limit", error_context=ctx, provider="openai-codex",
++        now=now, grace_seconds=0.0, allow_usage_api=False,
++    )
++    assert plan.resume_at == now + 510651
++    assert not plan.eligible
++
++
 diff --git a/tui_gateway/prompt_turn.py b/tui_gateway/prompt_turn.py
 index 47369d25480a22196b3b609f420ac80637aa0eda..58076916b3171c08a87462d64519f80256081900 100644
 --- a/tui_gateway/prompt_turn.py
