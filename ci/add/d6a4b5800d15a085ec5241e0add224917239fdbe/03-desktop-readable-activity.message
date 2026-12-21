@@ -1,0 +1,25 @@
+feat(desktop): group routine tool activity without folding replies or edits
+
+In the redesigned shell, three or more finished routine calls in a row
+become one line that opens onto its steps, twelve at a time. Replies,
+file edits, failures, questions and the running call stay in view, so a
+finished turn no longer disappears behind one "Worked for" line there.
+The classic shell keeps that line.
+
+Task lists saved at a context compression show as an expandable
+Checkpoints line instead of a message from the user, and internal
+notifications show as background notices. Opening a chat whose newest
+page holds only tool calls reads up to three more pages, until a prompt
+or an update gives it context.
+
+Together with desktop-live-work-paging: that patch's "Load older" budget
+counts only rows outside a grouped line, which pages its own steps.
+
+Left out of this build's copy: the edits to two specs under
+apps/desktop/e2e/core, which the release gate cannot run, and the
+scheduled-report lines around the change, which belong to official work
+newer than 1.0.8.
+
+Fork-Patch: desktop-readable-activity
+Fork-Source: Zeus-Deus:desktop-readable-activity a6bdfe55d256f3b98633c61f14753e50aef64c54
+Fork-Test: red

@@ -1,0 +1,10 @@
+perf(desktop): page older tool results in long replies
+
+A reply with many tool calls keeps its 24 most recent routine results on
+screen and offers the earlier ones behind a "Load older" button. Open
+results, errors, file edits, approvals and other interactive cards always
+stay. Only the drawn rows change; the stored transcript does not.
+
+Fork-Patch: desktop-live-work-paging
+Fork-Source: Zeus-Deus:perf/renderer-live-work f85911288d0780d38b28777e2caa60065b768e51
+Fork-Test: red

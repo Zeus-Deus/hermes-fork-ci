@@ -1,0 +1,1655 @@
+diff --git a/apps/desktop/src/api/sessions-open-history.test.ts b/apps/desktop/src/api/sessions-open-history.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8ad2dec623aec59780eac5a463c8519feb1edb03
+--- /dev/null
++++ b/apps/desktop/src/api/sessions-open-history.test.ts
+@@ -0,0 +1,179 @@
++// @vitest-environment jsdom
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++
++import { $transcriptTailBySessionId, transcriptTailState } from '@/store/transcript-tail'
++import { deferred } from '@/test/deferred'
++import type { SessionMessage, SessionMessagesResponse } from '@/types/hermes'
++
++import { setApiRequestConnection, setApiRequestProfile } from './client'
++import {
++  clearLatestSessionMessagesPrefetch,
++  getLatestSessionMessages,
++  LATEST_SESSION_MESSAGES_LIMIT,
++  TOOL_OUTPUT_PREVIEW_CHARS
++} from './sessions'
++
++const api = vi.fn()
++const owner = { connectionId: 'remote', profile: 'work' }
++const open = { handoff: 'consume' } as const
++const tool = (id: number): SessionMessage => ({ id, role: 'tool', content: 'result', tool_call_id: `call-${id}` })
++const update: SessionMessage = { id: 1, role: 'assistant', content: '', display_commentary: ['Checking the build.'] }
++const final: SessionMessage = { id: 146, role: 'assistant', content: 'Done.' }
++
++function page(messages: SessionMessage[], cursor: null | string = 'before'): SessionMessagesResponse {
++  return {
++    session_id: 'chat',
++    profile: 'work',
++    messages,
++    pagination: {
++      order: 'latest',
++      limit: LATEST_SESSION_MESSAGES_LIMIT,
++      offset: 0,
++      returned: messages.length,
++      has_more: cursor !== null,
++      next_cursor: cursor
++    }
++  }
++}
++
++beforeEach(() => {
++  api.mockReset()
++  Object.defineProperty(window, 'hermesDesktop', { configurable: true, value: { api } })
++  setApiRequestConnection('remote')
++  setApiRequestProfile('work')
++})
++
++afterEach(() => {
++  clearLatestSessionMessagesPrefetch()
++  $transcriptTailBySessionId.set({})
++  setApiRequestConnection(null)
++  setApiRequestProfile(null)
++  Reflect.deleteProperty(window, 'hermesDesktop')
++})
++
++it('opens past 72 tool pairs and a final answer to earlier public commentary, retaining Show earlier', async () => {
++  const pairs = Array.from({ length: 72 }, (_, i): SessionMessage[] => [
++    { id: 2 * i + 2, role: 'assistant', content: '', tool_calls: [{ id: `call-${2 * i + 3}` }] },
++    tool(2 * i + 3)
++  ]).flat()
++  const rows = [update, ...pairs, final]
++  const newest = page(rows.slice(-LATEST_SESSION_MESSAGES_LIMIT), 'a+/=')
++  api.mockResolvedValueOnce(newest).mockResolvedValueOnce(page(rows.slice(0, -LATEST_SESSION_MESSAGES_LIMIT), 'prior'))
++
++  const seed = getLatestSessionMessages('chat', owner, { handoff: 'seed' })
++  const result = await getLatestSessionMessages('chat', owner, open)
++
++  expect(await seed).toBe(result)
++  expect(result.messages).toHaveLength(rows.length)
++  expect(result.messages).toEqual(rows)
++  expect(api).toHaveBeenCalledTimes(2)
++  expect(api).toHaveBeenLastCalledWith({
++    ...owner,
++    path: `/api/sessions/chat/messages?profile=work&limit=${LATEST_SESSION_MESSAGES_LIMIT}&order=latest&include_compacted=true&tool_preview_chars=${TOOL_OUTPUT_PREVIEW_CHARS}&before_cursor=a%2B%2F%3D`
++  })
++  expect(transcriptTailState('chat', owner)).toMatchObject({ nextCursor: 'prior', nextOffset: rows.length })
++})
++
++it('keeps going past internal rows, reasoning and silent replies, stopping on a real user', async () => {
++  api
++    .mockResolvedValueOnce(page([tool(8)]))
++    .mockResolvedValueOnce(
++      page(
++        [
++          { id: 3, role: 'user', display_kind: 'internal_notification', content: 'heartbeat' },
++          { id: 4, role: 'assistant', display_kind: 'hidden', content: 'held' },
++          { id: 5, role: 'assistant', content: '[SILENT]' },
++          { id: 6, role: 'assistant', content: 'private', display_content: '', reasoning: 'thinking' },
++          { id: 7, role: 'user', content: '[Your active task list was preserved across context compression]\n- item' }
++        ],
++        'more'
++      )
++    )
++    .mockResolvedValueOnce(page([{ id: 2, role: 'user', content: 'Please run the build.' }], null))
++
++  const result = await getLatestSessionMessages('chat', owner, open)
++
++  expect(result.messages[0].id).toBe(2)
++  expect(transcriptTailState('chat', owner)).toMatchObject({ possiblyTruncated: false, nextOffset: 7 })
++})
++
++it('leaves normal, passive, refresh and incomplete cursor reads at one page each', async () => {
++  const tail = page([tool(9)])
++  const partial = { ...tail, pagination: { ...tail.pagination!, has_more: undefined } }
++  api
++    .mockResolvedValueOnce(page([update, tool(9), final]))
++    .mockResolvedValueOnce(partial)
++    .mockResolvedValue(tail)
++  await getLatestSessionMessages('chat', owner, open)
++  await getLatestSessionMessages('chat', owner, open)
++  await getLatestSessionMessages('chat', owner, { ...open, passive: true })
++  await getLatestSessionMessages('chat', owner)
++  await getLatestSessionMessages('chat', owner, { ...open, tailCapture: { capture: vi.fn() } })
++  expect(api).toHaveBeenCalledTimes(5)
++})
++
++it.each([
++  ['another session', { ...page([update], null), session_id: 'different' }],
++  ['another profile', { ...page([update], null), profile: 'different' }],
++  ['an overlapping page', page([update, tool(9)], null)],
++  ['a malformed older row', page([null as unknown as SessionMessage], null)],
++  ['a repeated cursor', page([update])],
++  ['a missing cursor', { ...page([update]), pagination: { ...page([update]).pagination!, next_cursor: null } }],
++  ['a failed request', new Error('unavailable')]
++] as const)('keeps the newest page and cursor on %s', async (_, earlier) => {
++  const newest = page([tool(9)])
++  api.mockResolvedValueOnce(newest)
++  if (earlier instanceof Error) {
++    api.mockRejectedValueOnce(earlier)
++  } else {
++    api.mockResolvedValueOnce(earlier)
++  }
++
++  expect(await getLatestSessionMessages('chat', owner, open)).toEqual(newest)
++  expect(api).toHaveBeenCalledTimes(2)
++  expect(transcriptTailState('chat', owner)?.nextCursor).toBe('before')
++})
++
++it('bounds a run with only a closing answer and later housekeeping, leaving the next cursor available', async () => {
++  api
++    .mockResolvedValueOnce(page([tool(9), final, { id: 147, role: 'system', content: 'notice' }]))
++    .mockResolvedValueOnce(page([tool(8)], 'eight'))
++    .mockResolvedValueOnce(page([tool(7)], 'seven'))
++    .mockResolvedValueOnce(page([tool(6)], 'six'))
++
++  const result = await getLatestSessionMessages('chat', owner, open)
++
++  expect(result.messages[0].id).toBe(6)
++  expect(api).toHaveBeenCalledTimes(4)
++  expect(transcriptTailState('chat', owner)?.nextCursor).toBe('six')
++})
++
++it('does not follow a cursor after its ambient connection changes', async () => {
++  const pending = deferred<SessionMessagesResponse>()
++  api.mockReturnValueOnce(pending.promise)
++  const read = getLatestSessionMessages('chat', 'work', open)
++  setApiRequestConnection('other')
++  pending.resolve(page([tool(9)]))
++  await read
++  expect(api).toHaveBeenCalledTimes(1)
++})
++
++it('does not let a delayed optional page move a refreshed tail boundary', async () => {
++  const requested = deferred()
++  const pending = deferred<SessionMessagesResponse>()
++  api
++    .mockResolvedValueOnce(page([tool(9)]))
++    .mockImplementationOnce(() => {
++      requested.resolve()
++
++      return pending.promise
++    })
++    .mockResolvedValueOnce(page([final], 'fresh'))
++  const read = getLatestSessionMessages('chat', owner, open)
++  await Promise.race([requested.promise, read])
++  expect(api).toHaveBeenCalledTimes(2)
++  await getLatestSessionMessages('chat', owner)
++  pending.resolve(page([update], null))
++  await read
++  expect(transcriptTailState('chat', owner)?.nextCursor).toBe('fresh')
++})
+diff --git a/apps/desktop/src/api/sessions.ts b/apps/desktop/src/api/sessions.ts
+index c6df772bbe3427f6130fdcfd589dc7dd7ab9d472..7e4fdc00a7f750e855975818bbd4d7c062fa1520 100644
+--- a/apps/desktop/src/api/sessions.ts
++++ b/apps/desktop/src/api/sessions.ts
+@@ -1,10 +1,12 @@
++import { storedRowId } from '@/lib/chat-messages/stored-ids'
+ import { isMissingRestEndpoint, isUnroutedRestPath } from '@/lib/gateway-rpc'
+ import { maybeBackfillLegacySessionOwners } from '@/lib/legacy-session-owner-backfill'
+ import { stampRowsWithOwningConnection } from '@/lib/session-owner-stamp'
+ import {
+   pageHonorsLatestOrder,
+   recordTranscriptTail,
+-  type TranscriptTailCaptureSink
++  type TranscriptTailCaptureSink,
++  transcriptTailState
+ } from '@/store/transcript-tail'
+ import type {
+   PaginatedSessions,
+@@ -784,6 +786,125 @@ export const TOOL_OUTPUT_PREVIEW_CHARS = 2048
+  */
+ export const LATEST_SESSION_MESSAGES_LIMIT = 120
+ 
++// A long tool run can push the entire prompt and every public progress update
++// out of the first page. Its closing answer alone doesn't explain the run.
++function hasOpeningContext(messages: SessionMessage[], newest: boolean): boolean {
++  const lastTool = messages.findLastIndex(
++    row => row.role === 'tool' || (Array.isArray(row.tool_calls) && row.tool_calls.length)
++  )
++  let answers = 0
++
++  return messages.some((row, index) => {
++    if (row.display_kind && row.display_kind !== 'steer') {
++      return false
++    }
++
++    const body = row.display_content !== undefined ? row.display_content : row.content || row.text
++    const text = typeof body === 'string' ? body.trim() : ''
++
++    if (row.role === 'user') {
++      return (
++        Boolean(text) &&
++        !/^\[(?:Background process \S+ heartbeat #\d+ |Your active task list was preserved across context compression\])/.test(
++          text
++        )
++      )
++    }
++
++    if (row.role !== 'assistant') {
++      return false
++    }
++
++    if (
++      Array.isArray(row.display_commentary) &&
++      row.display_commentary.some(part => typeof part === 'string' && part.trim())
++    ) {
++      return true
++    }
++
++    if (!text || text === '[SILENT]') {
++      return false
++    }
++
++    answers++
++
++    return !newest || index === 0 || index <= lastTool || answers > 1
++  })
++}
++
++function validCursorPage({ messages, pagination }: SessionMessagesResponse): boolean {
++  return Boolean(
++    Array.isArray(messages) &&
++    messages.every(row => row && Number.isSafeInteger(storedRowId(row))) &&
++    pagination?.order === 'latest' &&
++    pagination.offset === 0 &&
++    pagination.returned === messages.length &&
++    messages.length > 0 &&
++    messages.length <= pagination.limit &&
++    pagination.limit <= LATEST_SESSION_MESSAGES_LIMIT &&
++    (pagination.has_more === true
++      ? typeof pagination.next_cursor === 'string' && pagination.next_cursor.trim()
++      : pagination.has_more === false && pagination.next_cursor === null)
++  )
++}
++
++async function extendOpeningPage(
++  page: SessionMessagesResponse,
++  profile: ProfileScope,
++  current: () => boolean
++): Promise<SessionMessagesResponse> {
++  const seen = new Set<string>()
++  let tail = page
++
++  // Keep the entire open within four ordinary pages. Never advance past a
++  // partial or overlapping response: Show earlier can retry that exact cursor.
++  while (seen.size < 3 && current()) {
++    const cursor = tail.pagination?.next_cursor
++
++    if (!cursor) {
++      break
++    }
++
++    seen.add(cursor)
++    const older = await getOlderSessionMessages(
++      page.session_id,
++      profile,
++      0,
++      LATEST_SESSION_MESSAGES_LIMIT,
++      cursor
++    ).catch(() => null)
++
++    if (
++      !older ||
++      older.session_id !== page.session_id ||
++      older.profile !== page.profile ||
++      !validCursorPage(older) ||
++      (older.pagination?.next_cursor && seen.has(older.pagination.next_cursor))
++    ) {
++      break
++    }
++
++    const messages = [...older.messages, ...tail.messages]
++    const ids = new Set(messages.map(storedRowId))
++
++    if (ids.size !== messages.length) {
++      break
++    }
++
++    tail = {
++      ...page,
++      messages,
++      pagination: { ...older.pagination!, limit: messages.length, returned: messages.length }
++    }
++
++    if (hasOpeningContext(older.messages, false)) {
++      break
++    }
++  }
++
++  return tail
++}
++
+ // ── Click-time / resume coalescing (HADESK-427) ─────────────────────────────
+ // A session switch fires the click-time prefetch, the provisional paint path,
+ // and the resume prefetch within the same tick. They all ask for the same
+@@ -856,7 +977,8 @@ export function getLatestSessionMessages(
+   // (ambient, profile string, or explicit pin). Otherwise refreshes create
+   // duplicate tail entries and "Show earlier" cannot resolve the loaded tail.
+   // Capture before awaiting: the active gateway may change during the read.
+-  const route = { ...connectionScoped(), ...sessionScoped(profile), ...sessionReadOwnerPin(id, profile) }
++  const readRoute = () => ({ ...connectionScoped(), ...sessionScoped(profile), ...sessionReadOwnerPin(id, profile) })
++  const route = readRoute()
+   // Only the lookup key is normalized — backfill replays `route` verbatim.
+   const ambientConnectionId = route.connectionId || ambientOwnerConnectionId()
+   const ambientProfile = getApiRequestProfile() || 'default'
+@@ -927,7 +1049,7 @@ export function getLatestSessionMessages(
+   // includeCompacted: durable display history must include rows preserved by
+   // in-place compaction (active=0, compacted=1); without them the transcript
+   // silently ends at the compaction boundary and earlier turns are unreachable.
+-  const request = getSessionMessages(
++  const request: Promise<SessionMessagesResponse> = getSessionMessages(
+     id,
+     profile,
+     {
+@@ -950,8 +1072,43 @@ export function getLatestSessionMessages(
+       ? page
+       : await completeTranscriptForOrderlessBackend(id, profile, page, requestOptions)
+ 
+-    // Record the tail (and arm "Show earlier") under both the requested and
+-    // resolved id; callers hold either. A cached adoption re-records too.
++    // Only click/resume handoffs read beyond the newest page. A refresh or
++    // gateway reset during the optional read owns its own paging boundary.
++    if (
++      prefetchKey &&
++      !options.passive &&
++      page.session_id === id &&
++      page.profile === effectiveProfile &&
++      page.pagination?.has_more &&
++      validCursorPage(page) &&
++      !hasOpeningContext(page.messages, true)
++    ) {
++      const owner = { connectionId: ambientConnectionId, profile: effectiveProfile }
++      const boundary = transcriptTailState(id, owner)
++      const current = (): boolean => {
++        const now = readRoute()
++
++        return (
++          latestMessagesPrefetch.get(prefetchKey)?.promise === request &&
++          now.connectionId === route.connectionId &&
++          now.profile === route.profile &&
++          (now.connectionId || ambientOwnerConnectionId()) === ambientConnectionId &&
++          (now.profile || getApiRequestProfile() || 'default') === effectiveProfile &&
++          transcriptTailState(id, owner) === boundary
++        )
++      }
++
++      const extended = await extendOpeningPage(page, profile, current)
++
++      if (!current()) {
++        entry.handoff = false
++
++        return page
++      }
++
++      return recordResolvedPage(extended)
++    }
++
+     return recordResolvedPage(authoritativePage)
+   })
+ 
+diff --git a/apps/desktop/src/components/assistant-ui/thread/activity-history.test.tsx b/apps/desktop/src/components/assistant-ui/thread/activity-history.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..b098bb07179f21ace5f5772dcbaa56ff53648dd3
+--- /dev/null
++++ b/apps/desktop/src/components/assistant-ui/thread/activity-history.test.tsx
+@@ -0,0 +1,80 @@
++import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
++import { afterEach, expect, it } from 'vitest'
++
++import { chatMessageText, toChatMessages } from '@/lib/chat-messages'
++import { toRuntimeMessage } from '@/lib/chat-runtime'
++
++import { stubThreadEnvironment, stubThreadViewportSize, ThreadRuntime } from '../test-utils'
++import { Thread } from '../thread'
++
++stubThreadEnvironment()
++stubThreadViewportSize()
++afterEach(cleanup)
++
++const snapshot = (label: string) =>
++  [
++    '[Your active task list was preserved across context compression]',
++    '- [x] 1. Prepare (completed)',
++    `  - [>] 2. ${label} (in_progress)`,
++    '[End of preserved task list]'
++  ].join('\n')
++
++it('keeps task snapshots addressable and shows their originals under a single disclosure per response', async () => {
++  const messages = toChatMessages([
++    { role: 'user', content: 'Start', timestamp: 1 },
++    { role: 'user', content: snapshot('First'), row_id: 2, timestamp: 2 },
++    { role: 'assistant', content: 'First update', timestamp: 3 },
++    { role: 'user', content: snapshot('Second'), row_id: 4, timestamp: 4 },
++    { role: 'assistant', content: 'Second update', timestamp: 5 },
++    { role: 'user', content: 'Continue', timestamp: 6 },
++    { role: 'user', content: snapshot('Third'), row_id: 7, timestamp: 7 }
++  ])
++  expect(messages.filter(m => m.role === 'system').map(m => m.rowId)).toEqual([2, 4, 7])
++  const { container } = render(
++    <ThreadRuntime messages={messages.map(toRuntimeMessage)}>
++      <Thread />
++    </ThreadRuntime>
++  )
++
++  await screen.findByText('Second update')
++  expect(container.textContent).toContain('First update')
++  const buttons = container.querySelectorAll<HTMLButtonElement>('[data-task-checkpoint] button')
++  expect(buttons).toHaveLength(2)
++  expect(container.textContent).not.toContain('preserved across')
++  fireEvent.click(buttons[0]!)
++  await waitFor(() => expect(container.textContent).toContain(snapshot('First')))
++  expect(container.textContent).toContain(snapshot('Second'))
++  expect(container.textContent).not.toContain(snapshot('Third'))
++})
++
++it.each([
++  snapshot('Archive').replace('(completed)', '(pending)'),
++  snapshot('Archive').replace('[>]', '[~]').replace('(in_progress)', '(cancelled)')
++])('keeps a mismatched or inactive task envelope as user text: %s', content => {
++  const messages = toChatMessages([{ role: 'user', content, timestamp: 1 }])
++
++  expect(messages.map(m => m.role)).toEqual(['user'])
++  expect(messages.map(chatMessageText)).toEqual([content])
++})
++
++it('does not reclassify mixed, quoted, submitted or incomplete prompts or surface private text', () => {
++  const body = snapshot('Archive')
++  const prompts = [`Before\n${body}`, `${body}\nAfter`, body.slice(0, -1), `> ${body}`, 'A real question']
++  const messages = toChatMessages([
++    ...prompts.map(content => ({ role: 'user' as const, content, timestamp: 1 })),
++    { role: 'user', content: body, display_metadata: JSON.stringify({ submission_id: 'sent' }), timestamp: 2 },
++    { role: 'user', content: body, display_kind: 'hidden', timestamp: 3 },
++    { role: 'user', content: body, display_metadata: JSON.stringify({ model_only: true }), timestamp: 4 },
++    {
++      role: 'user',
++      content: 'private prompt',
++      display_content: 'Visible notice',
++      display_kind: 'internal_notification',
++      timestamp: 5
++    },
++    { role: 'assistant', content: 'Published reply', timestamp: 6 }
++  ])
++  expect(messages.filter(m => m.role === 'user').map(chatMessageText)).toEqual([...prompts, body])
++  expect(messages.filter(m => m.role === 'system').map(chatMessageText)).toEqual(['Visible notice'])
++  expect(messages.map(chatMessageText).at(-1)).toBe('Published reply')
++})
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx b/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx
+index 880130bfdf0e51519ff33da49dab4fd9a05a6623..8b38535b66d02256ebbc76f5002e57a1ca8a65b0 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx
+@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
+ 
+ import { $reasoningCollapsedByDefault } from '@/store/reasoning-disclosure'
+ import { $activeSessionId, $selectedStoredSessionId } from '@/store/session'
++import { $shellChoice } from '@/store/shell-variant'
+ 
+ import { stubThreadEnvironment, stubThreadViewportSize } from '../test-utils'
+ 
+@@ -16,6 +17,7 @@ stubThreadViewportSize()
+ 
+ afterEach(() => {
+   cleanup()
++  $shellChoice.set(null)
+   vi.restoreAllMocks()
+ })
+ 
+@@ -338,6 +340,7 @@ describe('transcript row identity', () => {
+   })
+ 
+   it('keeps completed work folded across a page boundary and honors an open log when its prompt arrives', async () => {
++    $shellChoice.set(false) // Classic's turn-level disclosure
+     const messages = steeredTurn('stored', 'page-boundary')
+     const { container, rerender } = render(<Harness messages={messages.slice(1)} />)
+ 
+@@ -444,6 +447,7 @@ describe('transcript row identity', () => {
+   })
+ 
+   it('keeps a "Worked for" fold the reader opened open when the newest page re-reads the turn', async () => {
++    $shellChoice.set(false) // Classic's turn-level disclosure
+     // The re-read replaces every live bubble. The fold had keyed on the
+     // response's first bubble, which no stored row stands for, and snapped shut.
+     const settle = async () =>
+@@ -469,6 +473,7 @@ describe('transcript row identity', () => {
+   })
+ 
+   it('keeps a "Worked for" fold the reader opened open when the stored chat\'s runtime attaches', async () => {
++    $shellChoice.set(false)
+     const settle = async () =>
+       act(async () => {
+         await new Promise<void>(resolve => window.setTimeout(resolve, 0))
+diff --git a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+index 32944d62538a6fe2d1ab992ff214d666b96cfafa..f8a50af566586cc7a99afd0f0fd421179ca17ade 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+@@ -5,6 +5,7 @@ import { type ComponentProps, createContext, Fragment, memo, type ReactNode, use
+ 
+ import { useSessionView } from '@/app/chat/session-view'
+ import { ImageBubbleContext } from '@/hooks/use-media-image'
++import { usePortalShell } from '@/store/shell-variant'
+ import { $showToolActivity } from '@/store/tool-activity'
+ import { $toolDisclosureStates, setToolDisclosureOpen } from '@/store/tool-view'
+ import { voiceTurnId, voiceTurnKey } from '@/store/voice-spoken-lines'
+@@ -12,6 +13,7 @@ import { voiceTurnId, voiceTurnKey } from '@/store/voice-spoken-lines'
+ import { contentHasVisibleText, messageContentText, PROCESS_NOTIFICATION_RE } from './content'
+ import { ReviewNoteGroup } from './review-note-group'
+ import { receiptRows, renderedRowIds, responseKeys, TranscriptRowKeysContext } from './row-keys'
++import { TaskHistory } from './task-history'
+ import {
+   finiteSeconds,
+   type TurnWorkFold,
+@@ -57,6 +59,7 @@ interface ResponseMessagesProps {
+ 
+ interface ResponseRow {
+   id: string
++  checkpoint?: boolean
+   role: string
+   hasText: boolean
+   rows: number[]
+@@ -70,6 +73,7 @@ interface ResponseRow {
+ 
+ interface ResponseSection {
+   key: string
++  checkpoints?: string[]
+   ids: string[]
+   assistantIds: string[]
+   /** The durable rows the section's messages stand for. */
+@@ -159,6 +163,7 @@ export const ResponseMessages = memo(
+                 {
+                   id,
+                   role: responseMessageRole(message),
++                  checkpoint: message.metadata?.custom?.asyncResultKind === 'checkpoint',
+                   hasText: contentHasVisibleText(message.content),
+                   rows: [...renderedRowIds(message), ...(receipted.get(id) ?? [])],
+                   ...(message.role === 'system' &&
+@@ -205,6 +210,9 @@ export const ResponseMessages = memo(
+         }
+ 
+         section.ids.push(row.id)
++        if (row.checkpoint) {
++          ;(section.checkpoints ??= []).push(row.id)
++        }
+         section.rows.push(...row.rows)
+ 
+         if (row.role === 'assistant' && row.hasText) {
+@@ -230,7 +238,12 @@ export const ResponseMessages = memo(
+       ...sections.map(section =>
+         section.response ? (
+           <ResponseMessageIds.Provider key={section.key} value={section.assistantIds}>
+-            <TurnWorkSection ids={section.ids} promptId={section.promptId} rows={section.rows}>
++            <TurnWorkSection
++              checkpoints={section.checkpoints}
++              ids={section.ids}
++              promptId={section.promptId}
++              rows={section.rows}
++            >
+               {section.ids.map(id => (
+                 <ImageBubbleContext key={id} value={rowKeys.keyFor(id)}>
+                   <ThreadPrimitive.Unstable_MessageById components={components} messageId={id} />
+@@ -301,7 +314,7 @@ export function responseTurnWorkFoldSignature(
+       continue
+     }
+ 
+-    // Live, nothing folds: every thought and tool call stays its own row.
++    // Classic folds a whole turn only once it settles.
+     if (id === tail || message.status?.type === 'running') {
+       return ''
+     }
+@@ -356,19 +369,48 @@ function useOpenDisclosures(ids: readonly string[]): string {
+   return useStore($open)
+ }
+ 
+-/** A response's container, and the line each of its turns' finished work folds into (`turn-work-fold.tsx`). */
+-function TurnWorkSection({
+-  children,
+-  ids,
+-  promptId,
+-  rows
+-}: {
++interface TurnWorkSectionProps {
++  checkpoints?: readonly string[]
+   /** One element per id, in order. */
+   children: readonly ReactNode[]
+   ids: readonly string[]
+   promptId?: string
+   rows: readonly number[]
+-}) {
++}
++
++function TurnWorkSection(props: TurnWorkSectionProps) {
++  // Portal groups adjacent operations in ToolGroupSlot. Folding the entire
++  // turn again would also hide intervening replies, decisions and edits.
++  if (usePortalShell()) {
++    const { children, checkpoints, ids } = props
++    const grouped = checkpoints && checkpoints.length > 1 ? new Set(checkpoints) : null
++
++    return (
++      <div className="flex min-w-0 flex-col gap-(--scaffold-block-gap)" data-slot="aui_response-group">
++        {grouped
++          ? ids.map((id, index) => {
++              if (!grouped.has(id)) {
++                return children[index]
++              }
++              if (id !== checkpoints?.at(-1)) {
++                return null
++              }
++
++              return (
++                <TaskHistory count={grouped.size} key={id}>
++                  {children.filter((_, i) => grouped.has(ids[i]!))}
++                </TaskHistory>
++              )
++            })
++          : children}
++      </div>
++    )
++  }
++
++  return <ClassicTurnWorkSection {...props} />
++}
++
++function ClassicTurnWorkSection({ children, ids, promptId, rows }: TurnWorkSectionProps) {
+   // The work log is the tool feed: with `display.tool_progress` off there is no
+   // log to fold, and the calls the user still has to see stay where they are.
+   const showToolActivity = useStore($showToolActivity)
+diff --git a/apps/desktop/src/components/assistant-ui/thread/stream-settled-renders.test.tsx b/apps/desktop/src/components/assistant-ui/thread/stream-settled-renders.test.tsx
+index 3da5ce6cce45eda9ea34da4d5303bb075f1aa51d..b82df2e8fb6a5557e91a18e80feaf6a99b4545c0 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/stream-settled-renders.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/stream-settled-renders.test.tsx
+@@ -19,6 +19,7 @@ import type * as messageReactionsModule from '@/components/assistant-ui/thread/u
+ import { type ChatMessage, toChatMessages } from '@/lib/chat-messages'
+ import { useIncrementalExternalStoreRuntime } from '@/lib/incremental-external-store-runtime'
+ import * as weights from '@/lib/render-weight'
++import { $shellChoice } from '@/store/shell-variant'
+ 
+ import {
+   assistantMessage,
+@@ -77,6 +78,7 @@ beforeEach(() => {
+ 
+ afterEach(() => {
+   cleanup()
++  $shellChoice.set(null)
+   vi.restoreAllMocks()
+ })
+ 
+@@ -206,7 +208,8 @@ describe('streaming into a settled transcript', () => {
+     expect(counts.filter(count => count !== 1)).toEqual([])
+   })
+ 
+-  it('does not rescan the transcript for composer-only updates, but still sees a replacement', async () => {
++  it.each([false, true])('does not rescan the transcript for composer-only updates, but still sees a replacement (portal: %s)', async portal => {
++    $shellChoice.set(portal)
+     let runtime!: NonNullable<ReturnType<typeof useAssistantRuntime>>
+     function Observe() {
+       runtime = useAssistantRuntime()!
+@@ -226,7 +229,8 @@ describe('streaming into a settled transcript', () => {
+     )
+     const { findByText, rerender } = render(surface(assistantMessage()))
+     await findByText('done')
+-    const scans = [identity, weight, receipts, fold]
++    // Only Classic folds a whole turn; the redesigned shell never computes that fold.
++    const scans = portal ? [identity, weight, receipts] : [identity, weight, receipts, fold]
+     for (const scan of scans) {
+       expect(scan).toHaveBeenCalled()
+       scan.mockClear()
+@@ -236,7 +240,7 @@ describe('streaming into a settled transcript', () => {
+       await act(async () => runtime.thread.composer.setText(draft))
+     }
+     expect(runtime.thread.composer.getState().text).toBe('abc')
+-    expect(scans.map(scan => scan.mock.calls.length)).toEqual([0, 0, 0, 0])
++    expect(scans.map(scan => scan.mock.calls.length)).toEqual(scans.map(() => 0))
+ 
+     rerender(surface({ ...assistantMessage(), content: [{ type: 'text', text: 'updated reply' }] }))
+     await findByText('updated reply')
+diff --git a/apps/desktop/src/components/assistant-ui/thread/system-message.tsx b/apps/desktop/src/components/assistant-ui/thread/system-message.tsx
+index 5591c492df55d7b00c038777af67c658fc711dc0..54125e7c4f5bb753191f0bcf46d5a0d54950a621 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/system-message.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/system-message.tsx
+@@ -1,6 +1,6 @@
+ import { MessagePrimitive, useAuiState } from '@assistant-ui/react'
+ import { useStore } from '@nanostores/react'
+-import { type FC, useCallback, useRef, useState } from 'react'
++import { type FC, useCallback, useContext, useRef, useState } from 'react'
+ 
+ import { useSessionView } from '@/app/chat/session-view'
+ import { failedTurnRetryAllowed } from '@/app/session/hooks/use-prompt-actions/utils'
+@@ -8,6 +8,7 @@ import { MarkdownTextContent } from '@/components/assistant-ui/markdown-text'
+ import { messageContentText } from '@/components/assistant-ui/thread/content'
+ import { PluginCardRow, useClaimedPluginCard } from '@/components/assistant-ui/thread/plugin-card'
+ import { ReviewNote } from '@/components/assistant-ui/thread/review-note'
++import { InTaskHistory, TaskHistory } from '@/components/assistant-ui/thread/task-history'
+ import { MessageTimelineTimestamp } from '@/components/assistant-ui/thread/timeline-timestamp'
+ import { useTranscriptWindow } from '@/components/assistant-ui/thread/transcript-window'
+ import { UserMessageText } from '@/components/assistant-ui/thread/user-message-text'
+@@ -204,11 +205,48 @@ const FailedTurnRetryNotice: FC<{
+   )
+ }
+ 
++function isActivityNotice(kind: unknown): kind is 'checkpoint' | 'notification' {
++  return kind === 'checkpoint' || kind === 'notification'
++}
++
++function ActivityNotice({ kind, text }: { kind: 'checkpoint' | 'notification'; text: string }) {
++  const { t } = useI18n()
++  const grouped = useContext(InTaskHistory)
++
++  if (kind === 'checkpoint') {
++    const checkpoint = (
++      <MessagePrimitive.Root
++        className="w-full min-w-0 self-start py-1"
++        data-role="system"
++        data-slot="aui_system-message-root"
++      >
++        <MessageTimelineTimestamp />
++        <pre className="whitespace-pre-wrap wrap-anywhere rounded-lg bg-muted/40 p-3 text-xs leading-relaxed">
++          {text}
++        </pre>
++      </MessagePrimitive.Root>
++    )
++
++    return grouped ? checkpoint : <TaskHistory count={1}>{checkpoint}</TaskHistory>
++  }
++
++  return (
++    <MessagePrimitive.Root
++      className="w-full min-w-0 self-start"
++      data-role="system"
++      data-slot="aui_system-message-root"
++    >
++      <BackgroundResult process report={text} text={t.statusStack.backgroundTask} />
++    </MessagePrimitive.Root>
++  )
++}
++
+ const SystemMessageBody: FC = () => {
+   const { t } = useI18n()
+   const text = useAuiState(s => messageContentText(s.message.content))
+   const asyncResult = useAuiState(s => s.message.metadata.custom?.asyncResult)
+-  const processResult = useAuiState(s => s.message.metadata.custom?.asyncResultKind === 'process')
++  const kind = useAuiState(s => s.message.metadata.custom?.asyncResultKind)
++  const processResult = kind === 'process'
+   const pluginCard = useClaimedPluginCard()
+ 
+   const contentRefused = useAuiState(
+@@ -231,6 +269,10 @@ const SystemMessageBody: FC = () => {
+     return <PluginCardRow card={pluginCard} />
+   }
+ 
++  if (isActivityNotice(kind)) {
++    return <ActivityNotice kind={kind} text={text} />
++  }
++
+   if (processResult || (typeof asyncResult === 'string' && asyncResult)) {
+     return (
+       <MessagePrimitive.Root
+diff --git a/apps/desktop/src/components/assistant-ui/thread/task-history.tsx b/apps/desktop/src/components/assistant-ui/thread/task-history.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..c7fb606b74e877de93321f2298b2073e17c91ec5
+--- /dev/null
++++ b/apps/desktop/src/components/assistant-ui/thread/task-history.tsx
+@@ -0,0 +1,30 @@
++import { createContext, type PropsWithChildren, useState } from 'react'
++
++import { SCAFFOLD_GLYPH_CLASS, SCAFFOLD_LABEL_CLASS, ScaffoldRow } from '@/components/chat/scaffold-row'
++import { Codicon } from '@/components/ui/codicon'
++import { useI18n } from '@/i18n'
++
++export const InTaskHistory = createContext(false)
++
++/** Group the display only. Each checkpoint still mounts its own stored message,
++ * timestamp and original text when opened, even after an older page arrives. */
++export function TaskHistory({ children, count }: PropsWithChildren<{ count: number }>) {
++  const { t } = useI18n()
++  const [open, setOpen] = useState(false)
++
++  return (
++    <div className="w-full min-w-0 self-start" data-task-checkpoint="">
++      <div data-conversation-scaffold="">
++        <ScaffoldRow onToggle={() => setOpen(!open)} open={open}>
++          <span className={SCAFFOLD_GLYPH_CLASS}>
++            <Codicon name="checklist" size="0.875rem" />
++          </span>
++          <span className={SCAFFOLD_LABEL_CLASS}>
++            {t.settings.subpages.safetyCheckpoints} · {count}
++          </span>
++        </ScaffoldRow>
++      </div>
++      {open && <InTaskHistory value>{children}</InTaskHistory>}
++    </div>
++  )
++}
+diff --git a/apps/desktop/src/components/assistant-ui/tool/approval-activity.ts b/apps/desktop/src/components/assistant-ui/tool/approval-activity.ts
+index 16a3762954335a1b3062e07dad56d1125c48f706..8c510aa8dd6457a20bf2d4617cb685116436897e 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/approval-activity.ts
++++ b/apps/desktop/src/components/assistant-ui/tool/approval-activity.ts
+@@ -1,8 +1,10 @@
+-import type { ToolCallLike } from './run-summary'
++import { completedSuccessfully, type ToolPart } from './fallback-model'
+ 
+-/** These calls render as activity, not file diffs or other deliverable cards. */
+-export const isApprovalActivity = (tool: ToolCallLike): boolean =>
+-  tool.toolName === 'terminal' || tool.toolName === 'execute_code'
++/** An approval can stand in for the pending command and successful activity,
++ * never for an earlier failure. The bubble and its child runs must agree. */
++export const isApprovalActivity = (tool: ToolPart): boolean =>
++  (tool.toolName === 'terminal' || tool.toolName === 'execute_code') &&
++  ((tool.result === undefined && tool.completedAt === undefined && !tool.isError) || completedSuccessfully(tool))
+ 
+ export function isCurrentTurnMessage(messages: readonly { id: string; role: string }[], messageId: string): boolean {
+   for (let index = messages.length - 1; index >= 0; index--) {
+diff --git a/apps/desktop/src/components/assistant-ui/tool/conversation-activity.test.tsx b/apps/desktop/src/components/assistant-ui/tool/conversation-activity.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..dcbdd79514e0a6147b7f7687c5b1d7694a49d0ba
+--- /dev/null
++++ b/apps/desktop/src/components/assistant-ui/tool/conversation-activity.test.tsx
+@@ -0,0 +1,147 @@
++import type { ThreadMessage } from '@assistant-ui/react'
++import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
++import { afterEach, beforeEach, expect, it } from 'vitest'
++
++import { clearAllPrompts, setApprovalRequest } from '@/store/prompts'
++import { $activeSessionId } from '@/store/session'
++import { $shellChoice } from '@/store/shell-variant'
++import { $toolDisclosureStates } from '@/store/tool-view'
++
++import {
++  assistantMessage,
++  stubThreadEnvironment,
++  stubThreadViewportSize,
++  ThreadRuntime,
++  userMessage
++} from '../test-utils'
++import { Thread } from '../thread'
++
++stubThreadEnvironment()
++stubThreadViewportSize()
++
++beforeEach(() => {
++  $shellChoice.set(true)
++  $toolDisclosureStates.set({})
++})
++afterEach(() => {
++  cleanup()
++  clearAllPrompts()
++  $activeSessionId.set(null)
++  $shellChoice.set(null)
++  $toolDisclosureStates.set({})
++})
++
++function command(id: number, result: unknown = { exit_code: 0, output: `output ${id}` }) {
++  const args = { command: `build target-${id}` }
++
++  return {
++    type: 'tool-call' as const,
++    toolName: 'terminal',
++    toolCallId: `call-${id}`,
++    args,
++    argsText: JSON.stringify(args),
++    result
++  }
++}
++
++const run = (count: number) => Array.from({ length: count }, (_, i) => command(i))
++const text = (value: string) => ({ type: 'text' as const, text: value })
++
++function transcript(content: unknown[], running = false) {
++  const status = running ? { type: 'running' } : { type: 'complete', reason: 'stop' }
++  const message = { ...assistantMessage(), content, status } as ThreadMessage
++
++  return (
++    <ThreadRuntime messages={[userMessage(), message]}>
++      <Thread />
++    </ThreadRuntime>
++  )
++}
++
++it('keeps instructions, questions and the answer outside a paged activity disclosure', async () => {
++  const { container } = render(
++    transcript([text('Which target?'), text('```sh\nnpm start\n```'), ...run(40), text('Build complete.')])
++  )
++
++  await screen.findByText('Build complete.')
++  const header = screen.getByText('Ran 40 commands')
++  expect(container.textContent).toContain('Which target?')
++  expect(container.textContent).toContain('npm start')
++  expect(container.textContent).toContain('Build complete.')
++  const rows = () => container.querySelectorAll('[data-tool-row]')
++  expect(rows()).toHaveLength(0)
++  fireEvent.click(header)
++  await waitFor(() => expect(rows()).toHaveLength(12))
++  expect(rows()[11]?.textContent).toContain('target-39')
++  for (const size of [36, 40]) {
++    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-tool-steps] > button')!)
++    await waitFor(() => expect(rows()).toHaveLength(size))
++  }
++  expect(rows()[0]?.textContent).toContain('target-0')
++  fireEvent.click(rows()[0]!.querySelector('button[aria-expanded]')!)
++  await waitFor(() => expect(rows()[0]?.textContent).toContain('output 0'))
++  fireEvent.click(header)
++  await waitFor(() => expect(rows()).toHaveLength(0))
++})
++
++const failedBuild = { exit_code: 2, output: 'Build failed', error: null }
++
++it('keeps a nonzero exit with output outside successful activity', async () => {
++  const { container } = render(transcript([...run(3), command(8, failedBuild), text('Build stopped.')]))
++
++  await screen.findByText('Build stopped.')
++  expect(container.querySelectorAll('[data-tool-row]')).toHaveLength(1)
++  expect(container.querySelector('[data-tool-row]')?.textContent).toContain('target-8')
++  expect(screen.getByText('Ran 3 commands')).toBeTruthy()
++})
++
++it.each([
++  ['failure', command(8, { error: 'Build failed' })],
++  ['nonzero exit', command(8, failedBuild)],
++  ['warning', { ...command(8), result: undefined, completedAt: 123 }]
++] as const)('keeps a previous %s visible while a command awaits approval', async (kind, previous) => {
++  $activeSessionId.set('sess-1')
++  setApprovalRequest({ command: 'build target-9', description: 'Confirm build', sessionId: 'sess-1' })
++  const read = { ...command(7), toolName: 'read_file', args: { path: 'example.ts' }, result: { content: 'ok' } }
++  const { container } = render(transcript([read, previous, { ...command(9), result: undefined }], true))
++
++  await waitFor(() => expect(container.querySelectorAll('[data-tool-row]')).toHaveLength(3))
++  const rows = container.querySelectorAll('[data-tool-row]')
++  expect(rows[2]?.closest('[aria-hidden="true"]')).toBeTruthy()
++  expect(rows[1]?.textContent).toContain(kind === 'warning' ? 'Result unavailable' : 'target-8')
++  expect(rows[1]?.closest('[aria-hidden="true"]')).toBeNull()
++})
++
++it('leaves changes, failures and the current operation inline as a run grows', async () => {
++  const patch = {
++    ...command(7),
++    toolName: 'patch',
++    args: { path: 'example.ts' },
++    result: { path: 'example.ts', inline_diff: '--- a\n+++ b\n+added line\n-removed line' }
++  }
++  const failed = command(8, { exit_code: 2 })
++  const pending = { ...command(9), result: undefined }
++  const content = [...run(4), patch, failed, command(4), command(5), command(6)]
++  const { container, rerender } = render(transcript([...content, pending], true))
++
++  await waitFor(() => expect(container.textContent).toContain('target-9'))
++  expect(container.querySelectorAll('[data-tool-summary]')).toHaveLength(2)
++  expect(container.querySelector('[data-file-edit]')?.textContent).toContain('added line')
++  expect(container.textContent).toContain('target-8')
++  expect(container.textContent).toContain('target-9')
++  rerender(transcript([...content, command(9), text('Done.')]))
++  await waitFor(() => expect(container.textContent).toContain('Done.'))
++  expect(container.querySelector('[data-file-edit]')?.textContent).toContain('added line')
++  expect(container.textContent).toContain('target-8')
++  expect(container.textContent).not.toContain('target-9')
++})
++it('keeps an earlier terminal failure visible in a command-only bubble awaiting approval', async () => {
++  $activeSessionId.set('sess-1')
++  setApprovalRequest({ command: 'build target-9', description: 'Confirm build', sessionId: 'sess-1' })
++  const { container } = render(transcript([command(8, failedBuild), { ...command(9), result: undefined }], true))
++
++  await waitFor(() => expect(container.querySelectorAll('[data-tool-row]')).toHaveLength(2))
++  const failure = container.querySelector('[data-tool-row]')!
++  expect(failure.textContent).toContain('target-8')
++  expect(failure.closest('[data-approval-activity-only], [aria-hidden="true"]')).toBeNull()
++})
+diff --git a/apps/desktop/src/components/assistant-ui/tool/fallback-model/index.ts b/apps/desktop/src/components/assistant-ui/tool/fallback-model/index.ts
+index 47ad0f911323bd0dbea92cb56c7b86c33df0b3d8..2d9120f623f165c09f3c709f82999ff9b90a5342 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/fallback-model/index.ts
++++ b/apps/desktop/src/components/assistant-ui/tool/fallback-model/index.ts
+@@ -1492,6 +1492,25 @@ function dynamicTitle(
+   return fallback
+ }
+ 
++// Selectors run on every text delta. Never parse every completed result again
++// just because the next token arrived. A changed part has a new identity.
++const successfulParts = new WeakMap<ToolPart, boolean>()
++
++export function completedSuccessfully(part: ToolPart): boolean {
++  const cached = successfulParts.get(part)
++  if (cached !== undefined) {
++    return cached
++  }
++
++  const result = toolResultRecord(part)
++  // Output can make a nonzero exit neutral for styling, but not safe to fold.
++  const exit = part.toolName === 'terminal' ? numberValue(result.exit_code) : null
++  const success = toolStatus(part, result) === 'success' && (exit === null || exit === 0)
++  successfulParts.set(part, success)
++
++  return success
++}
++
+ /** Status + detected preview target only — for feeds that never render the
+  *  row (the live completion handler) and must not pay for titles/details. */
+ export function toolPreviewOutcome(part: ToolPart): { previewTarget: string; status: ToolStatus } {
+diff --git a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+index 0dd24468ef279e8918ce984f92dc142c43f6c284..528c0675ec0eda495c326653fed574e1f3ce229a 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+@@ -72,12 +72,14 @@ import {
+   buildToolView,
+   clampForDisplay,
+   cleanVisibleText,
++  completedSuccessfully,
+   CONNECTION_CARD_KEY,
+   countDiffLineStats,
+   inlineDiffFromResult,
+   isCardTool,
+   isFileEditTool,
+   isPreviewableTarget,
++  isSilentTool,
+   looksRedundant,
+   type SearchResultRow,
+   selectMessageRunning,
+@@ -1069,6 +1071,10 @@ function TerminalTranscript({ command, exitCode }: TerminalTranscriptProps) {
+ 
+ export type RunItem = { end: number; kind: 'run'; start: number } | { index: number; kind: 'card' }
+ 
++// Still a row, not a card: preserve its approval, drawer and focus lifecycle
++// as a pending call completes or the next operation arrives.
++const SINGLE_STEP = '\u0001'
++
+ /**
+  * Split a range of parts into cards and the runs of activity between them.
+  *
+@@ -1083,6 +1089,13 @@ export function splitRunItems(toolNames: readonly string[]): RunItem[] {
+   let run: null | Extract<RunItem, { kind: 'run' }> = null
+ 
+   toolNames.forEach((name, index) => {
++    if (name === SINGLE_STEP) {
++      run = null
++      items.push({ end: index, kind: 'run', start: index })
++
++      return
++    }
++
+     if (!name || isCardTool(name)) {
+       run = null
+       items.push({ index, kind: 'card' })
+@@ -1138,6 +1151,7 @@ function ToolRunHeader({
+   userDevice: boolean
+ }) {
+   const portal = usePortalShell()
++  const recordView = useContext(ToolRecordViewContext)
+ 
+   if (portal) {
+     return (
+@@ -1168,7 +1182,7 @@ function ToolRunHeader({
+             <DrawerSummary instant={instant} text={summary} />
+           </FadeText>
+           {userDevice && <UserDeviceMark />}
+-          <span className="tool-summary-count">{count} steps</span>
++          {recordView && <span className="tool-summary-count">{count} steps</span>}
+           <span className="tool-summary-duration">
+             <TimelineTimestamp completedAt={completedAt} timestamp={startedAt} />
+           </span>
+@@ -1283,7 +1297,7 @@ function useToolRun(startIndex: number, endIndex: number): ToolRunState {
+             undefined
+           ),
+           count: tools.length,
+-          approvalActivity: tools.length > 0 && tools.every(isApprovalActivity),
++          approvalActivity: timelineTools.length > 0 && timelineTools.every(isApprovalActivity),
+           entryIds: tools.map(tool => toolEntryDisclosureId(state.message.id, tool)),
+           key: `${state.message.id}:${tools[0]?.toolCallId ?? ''}`,
+           live,
+@@ -1344,10 +1358,9 @@ const ToolRun: FC<PropsWithChildren<{ endIndex: number; startIndex: number }>> =
+   const rowOpen = useStore(useMemo(() => $anyToolDisclosureOpen(entryIds), [entryIds]))
+   const enterRef = useEnterAnimation(messageRunning, `tool-run:${key}`)
+   const representedByApproval = !recordView && approval && currentTurn && approvalActivity
+-  // A chat's work log is one row per call, live and settled; the finished turn
+-  // folds as a whole (`thread/turn-work-fold.tsx`). Only a record outside a chat
+-  // still sums a run into one line.
+-  const summarized = recordView
++  const portal = usePortalShell()
++  // A pair of rows costs about as much space as a disclosure. Keep it inline.
++  const summarized = recordView || (portal && count >= 3 && !live)
+   const expanded = !summarized || count < 2 || (persistedOpen ?? rowOpen)
+   const collapsed = representedByApproval && !rowOpen && !persistedOpen
+   const reduced = useReducedMotion()
+@@ -1413,6 +1426,7 @@ function ToolRunFrame({
+ }>) {
+   const instant = useDrawerMotionInstant()
+   const toggleRef = useRef<HTMLButtonElement>(null)
++  const recordView = useContext(ToolRecordViewContext)
+ 
+   return (
+     <motion.div
+@@ -1445,14 +1459,43 @@ function ToolRunFrame({
+         />
+       )}
+       <ToolDrawerBody focusRef={toggleRef} open={expanded}>
+-        <div className="grid grid-cols-1 min-w-0 max-w-full gap-(--tool-row-gap)" data-tool-steps="">
+-          {children}
+-        </div>
++        <ToolSteps paged={summarized && !recordView}>{children}</ToolSteps>
+       </ToolDrawerBody>
+     </motion.div>
+   )
+ }
+ 
++// Keep opening a long run cheap. Grow from a fixed first row, not a moving
++// tail: a new completion must not evict the result the reader is inspecting.
++function ToolSteps({ children, paged }: PropsWithChildren<{ paged: boolean }>) {
++  const { t } = useI18n()
++  const rows = Children.toArray(children)
++  const [start, setStart] = useState(() => (paged ? Math.max(0, rows.length - 12) : 0))
++  const first = paged ? Math.min(start, Math.max(0, rows.length - 12)) : 0
++
++  return (
++    <div
++      className={cn(
++        'grid grid-cols-1 min-w-0 max-w-full gap-(--tool-row-gap)',
++        paged && 'max-h-[42vh] overflow-y-auto'
++      )}
++      data-tool-steps=""
++    >
++      {first > 0 && (
++        <button
++          className="mx-3 my-1 flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-(--portal-text-secondary) hover:text-(--portal-text-primary)"
++          onClick={() => setStart(Math.max(0, first - 24))}
++          type="button"
++        >
++          <Codicon name="chevron-up" size="0.875rem" />
++          {t.sidebar.loadCount(Math.min(first, 24))}
++        </button>
++      )}
++      {rows.slice(first)}
++    </div>
++  )
++}
++
+ // The name the run splitter classifies a part by: connector and MCP calls are cards, and so is set_theme
+ // reached through the tool_call bridge (a reloaded transcript).
+ function toolGroupKey(toolName: string, args: ToolCallMessagePartProps['args']): string {
+@@ -1481,6 +1524,7 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+ }) => {
+   const showToolActivity = useStore($showToolActivity)
+   const recordView = useContext(ToolRecordViewContext)
++  const groupActivity = usePortalShell() && showToolActivity && !recordView
+ 
+   // Joined rather than returned as an array: assistant-ui compares selector
+   // results with `Object.is` and re-runs them on every store update, so a
+@@ -1488,7 +1532,25 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+   const toolNameKey = useAuiState(state =>
+     state.message.parts
+       .slice(Math.max(0, startIndex), endIndex + 1)
+-      .map(part => (part.type === 'tool-call' ? toolGroupKey(part.toolName, part.args) : ''))
++      .map((part, offset) => {
++        if (part.type !== 'tool-call') {
++          return ''
++        }
++        const key = toolGroupKey(part.toolName, part.args)
++        if (!groupActivity || isCardTool(key)) {
++          return key
++        }
++        // Never paint a success summary over a pending operation, warning or
++        // failure. The most recent live call stays visible between results.
++        if (selectMessageRunning(state) && startIndex + offset === state.message.parts.length - 1) {
++          return SINGLE_STEP
++        }
++        if (isSilentTool(key) || !completedSuccessfully(part)) {
++          return SINGLE_STEP
++        }
++
++        return key
++      })
+       .join('\u0000')
+   )
+ 
+diff --git a/apps/desktop/src/components/assistant-ui/tool/tool-drawer-autoretrust.test.tsx b/apps/desktop/src/components/assistant-ui/tool/tool-drawer-autoretrust.test.tsx
+index ff0b882632a26878e73d6931f84d2ffee297c06e..35cbc5f6aa73e45a29a57200d0f3f535e79540e9 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/tool-drawer-autoretrust.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/tool-drawer-autoretrust.test.tsx
+@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+ 
+ import { $activeSessionId } from '@/store/session'
++import { $shellChoice } from '@/store/shell-variant'
+ import { clearDismissedToolRows } from '@/store/tool-dismiss'
+ import { $toolDisclosureStates, setHideCodeDiffs, setToolViewMode } from '@/store/tool-view'
+ 
+@@ -102,6 +103,7 @@ beforeEach(() => {
+ 
+ afterEach(() => {
+   cleanup()
++  $shellChoice.set(null)
+   $activeSessionId.set(null)
+   clearDismissedToolRows()
+   globalThis.document.documentElement.removeAttribute('data-renderer-animations-paused')
+@@ -120,6 +122,7 @@ describe('auto-retract on the next step', () => {
+   })
+ 
+   it('folds a settled turn behind one closed line with no rows mounted', async () => {
++    $shellChoice.set(false) // Classic's turn-level disclosure
+     const { container } = render(<Harness message={groupMessage('assistant-drawer-settled', 'complete')} />)
+ 
+     await waitFor(() => expect(workToggle(container)).not.toBeNull())
+@@ -185,7 +188,8 @@ describe('auto-retract on the next step', () => {
+     await waitFor(() => expect(rowToggle(container)?.getAttribute('aria-expanded')).toBe('false'))
+   })
+ 
+-  it('retracts a row the user opened when the turn settles', async () => {
++  it.each([false, true])('retracts a row the user opened when the turn settles (portal: %s)', async portal => {
++    $shellChoice.set(portal)
+     const { container, rerender } = render(<Harness message={singleRowMessage()} />)
+ 
+     await waitFor(() => expect(rowToggle(container)).not.toBeNull())
+@@ -195,9 +199,10 @@ describe('auto-retract on the next step', () => {
+ 
+     rerender(<Harness message={singleRowMessage('assistant-drawer-row', 'complete')} />)
+ 
+-    // The settled turn folds; opened again, the row it holds is closed.
+-    await waitFor(() => expect(workToggle(container)).not.toBeNull())
+-    fireEvent.click(workToggle(container)!)
++    if (!portal) {
++      await waitFor(() => expect(workToggle(container)).not.toBeNull())
++      fireEvent.click(workToggle(container)!)
++    }
+     await waitFor(() => expect(rowToggle(container)?.getAttribute('aria-expanded')).toBe('false'))
+     await waitFor(() => expect(rowDrawer(container)).toBeNull(), { timeout: 2000 })
+   })
+@@ -256,8 +261,9 @@ describe('auto-retract on the next step', () => {
+ })
+ 
+ describe('history restores collapsed', () => {
+-  it('drops a disclosure persisted open before the row mounted', async () => {
+-    const message = singleRowMessage('assistant-history-row', 'complete')
++  it.each([false, true])('drops a disclosure persisted open before the row mounted (portal: %s)', async portal => {
++    $shellChoice.set(portal)
++    const message = singleRowMessage(`assistant-history-row-${portal}`, 'complete')
+     const id = toolEntryDisclosureId(message.id, {
+       toolCallId: 'term-row',
+       toolName: 'terminal',
+@@ -268,8 +274,10 @@ describe('history restores collapsed', () => {
+ 
+     const { container } = render(<Harness message={message} />)
+ 
+-    await waitFor(() => expect(workToggle(container)).not.toBeNull())
+-    fireEvent.click(workToggle(container)!)
++    if (!portal) {
++      await waitFor(() => expect(workToggle(container)).not.toBeNull())
++      fireEvent.click(workToggle(container)!)
++    }
+     await waitFor(() => expect(rowToggle(container)).not.toBeNull())
+     expect(rowToggle(container)?.getAttribute('aria-expanded')).toBe('false')
+     expect($toolDisclosureStates.get()[id]).toBe(false)
+diff --git a/apps/desktop/src/components/assistant-ui/tool/tool-feed-chrome.test.tsx b/apps/desktop/src/components/assistant-ui/tool/tool-feed-chrome.test.tsx
+index b09e5d9cbe6d89a6ad512341398aebb3b60737ab..bcc4521db3a5fa0f1911c247c60e3b52cd539c4b 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/tool-feed-chrome.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/tool-feed-chrome.test.tsx
+@@ -10,6 +10,7 @@ import { toRuntimeMessage } from '@/lib/chat-runtime'
+ import { clearAllPrompts, setApprovalRequest } from '@/store/prompts'
+ import { setShowReasoningFromConfig } from '@/store/reasoning-disclosure'
+ import { $activeSessionId } from '@/store/session'
++import { $shellChoice } from '@/store/shell-variant'
+ import { setShowToolActivityFromConfig } from '@/store/tool-activity'
+ import { $toolDisclosureStates } from '@/store/tool-view'
+ 
+@@ -120,6 +121,7 @@ beforeEach(() => {
+ 
+ afterEach(() => {
+   cleanup()
++  $shellChoice.set(null)
+   clearAllPrompts()
+   $activeSessionId.set(null)
+   setShowReasoningFromConfig(true)
+@@ -141,7 +143,8 @@ describe('tool feed visibility policy', () => {
+     expect(container.querySelectorAll('[data-tool-row]')).toHaveLength(1)
+   })
+ 
+-  it('keeps the execution flow while reasoning stays hidden', async () => {
++  it.each([false, true])('keeps the execution flow while reasoning stays hidden (portal: %s)', async portal => {
++    $shellChoice.set(portal)
+     // Regression for #121524: hiding reasoning hid every tool row. A missing
+     // display.tool_progress means on, whatever show_reasoning says.
+     setShowReasoningFromConfig(false)
+@@ -149,16 +152,20 @@ describe('tool feed visibility policy', () => {
+     const { container } = render(<Harness />)
+ 
+     expect(await screen.findByText('final answer only')).toBeTruthy()
+-    // The finished turn's work log is the visible flow here, folded into one line.
+-    fireEvent.click(await screen.findByRole('button', { name: /^Worked/ }))
++    if (!portal) {
++      fireEvent.click(await screen.findByRole('button', { name: /^Worked/ }))
++    }
+     expect(container.querySelectorAll('[data-tool-row]')).toHaveLength(3)
+     expect(container.querySelector('[data-slot="aui_thinking-disclosure"]')).toBeNull()
+   })
+ 
+-  it('still shows tool chrome when reasoning blocks are on', async () => {
++  it.each([false, true])('still shows tool chrome when reasoning blocks are on (portal: %s)', async portal => {
++    $shellChoice.set(portal)
+     const { container } = render(<Harness />)
+ 
+-    fireEvent.click(await screen.findByRole('button', { name: /^Worked/ }))
++    if (!portal) {
++      fireEvent.click(await screen.findByRole('button', { name: /^Worked/ }))
++    }
+     expect(container.querySelectorAll('[data-tool-row]')).toHaveLength(3)
+     expect(container.querySelector('[data-slot="aui_thinking-disclosure"]')).not.toBeNull()
+   })
+diff --git a/apps/desktop/src/components/assistant-ui/tool/tool-group.test.tsx b/apps/desktop/src/components/assistant-ui/tool/tool-group.test.tsx
+index 189b228931a66b8dd2a4979844bb20338475dde8..6ea2c9ec51d223731b4ed4d816f7de3793811dff 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/tool-group.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/tool-group.test.tsx
+@@ -427,7 +427,45 @@ describe('a file edit among ordinary activity', () => {
+ })
+ 
+ describe('live tool run', () => {
++  afterEach(() => {
++    $shellChoice.set(null)
++  })
++
++  it('pages loose steps in the redesigned shell and leaves a folded run to its own line', async () => {
++    $shellChoice.set(true)
++    const message = groupedPendingMessage()
++
++    const reads = Array.from({ length: 60 }, (_, index) => ({
++      ...message.content[0],
++      toolCallId: `read-${index}`,
++      args: { path: `/repo/step-${index}.ts` },
++      result: { content: `result ${index}` }
++    }))
++
++    const content = [
++      ...reads.slice(0, 30),
++      ...reads.slice(30).flatMap((read, index) => [{ type: 'text', text: `Note ${index}` }, read])
++    ]
++
++    const { container } = render(<GroupHarness message={{ ...message, content } as unknown as ThreadMessage} />)
++    const rows = () => container.querySelectorAll('[data-tool-row]')
++    const older = () => container.querySelector<HTMLButtonElement>('[data-older-tool-steps]')
++
++    await waitFor(() => expect(container.textContent).toContain('step-59.ts'))
++    expect(container.querySelectorAll('[data-tool-summary]')).toHaveLength(1)
++    expect(rows()).toHaveLength(24)
++    expect(older()?.textContent).toContain('6')
++
++    fireEvent.click(older()!)
++    expect(rows()).toHaveLength(30)
++    expect(older()).toBeNull()
++
++    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-tool-summary] button')!)
++    await waitFor(() => expect(rows()).toHaveLength(42))
++  })
++
+   it('pages successful steps across runs without hiding decisions, errors, or the latest work', async () => {
++    $shellChoice.set(false) // Classic lists every live call; the redesigned shell folds runs
+     const message = groupedPendingMessage()
+     const read = (index: number) => ({
+       ...message.content[0],
+@@ -475,6 +513,7 @@ describe('live tool run', () => {
+   })
+ 
+   it('keeps an open result across the cut and restores a late failure without moving the approval', async () => {
++    $shellChoice.set(false)
+     const message = groupedPendingMessage()
+     const reads = Array.from({ length: 60 }, (_, i) => ({
+       ...message.content[0],
+diff --git a/apps/desktop/src/components/assistant-ui/tool/tool-history-window.tsx b/apps/desktop/src/components/assistant-ui/tool/tool-history-window.tsx
+index 70419f5854127dce8cfeb3cd2adea3dff4ae0755..294b89d2354d0a7fd70f1a6471c81efef175928e 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/tool-history-window.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/tool-history-window.tsx
+@@ -3,6 +3,7 @@ import { useStore } from '@nanostores/react'
+ import { createContext, type PropsWithChildren, use, useMemo, useState } from 'react'
+ 
+ import { useSessionView } from '@/app/chat/session-view'
++import { setThemeCall } from '@/components/assistant-ui/theme-picker/args'
+ import { deliveryTargetFromCommand } from '@/components/assistant-ui/thread/agent-delivery'
+ import { TurnWorkFoldContext } from '@/components/assistant-ui/thread/turn-work-fold'
+ import { Button } from '@/components/ui/button'
+@@ -10,17 +11,22 @@ import { Codicon } from '@/components/ui/codicon'
+ import { useI18n } from '@/i18n'
+ import { toolLabels } from '@/lib/connector-tools'
+ import { useStoreSelector, useStoresSelector } from '@/lib/use-session-slice'
++import { usePortalShell } from '@/store/shell-variant'
+ import { $threadJumpButtonVisibleBySession } from '@/store/thread-scroll'
+ import { $dismissedToolRows } from '@/store/tool-dismiss'
+ import { $toolDisclosureStates } from '@/store/tool-view'
+ 
+ import {
++  completedSuccessfully,
+   isPreviewableTarget,
++  isSilentTool,
+   parseMaybeObject,
++  selectMessageRunning,
+   toolEntryDisclosureId,
+   type ToolPart,
+   toolPreviewOutcome
+ } from './fallback-model'
++import { isRunBreakingTool } from './tool-step'
+ 
+ // A single reply can outweigh the whole thread budget. Count across runs: a
+ // thought, edit or question between two batches must not restart the budget.
+@@ -64,6 +70,42 @@ function canPage(part: ToolPart): boolean {
+   return value
+ }
+ 
++/** Rows the redesigned shell folds behind one run line: three or more finished
++ *  calls in a row, as `ToolGroupSlot` splits them. That line pages its own rows,
++ *  so they neither spend this budget nor get hidden from the opened run. */
++function rowsInFoldedRuns(parts: readonly { type: string }[], running: boolean): ReadonlySet<number> {
++  const folded = new Set<number>()
++  let run: number[] = []
++
++  const close = () => {
++    if (run.length >= 3) {
++      run.forEach(index => folded.add(index))
++    }
++
++    run = []
++  }
++
++  parts.forEach((part, index) => {
++    const tool = part.type === 'tool-call' ? (part as ToolPart) : null
++
++    if (
++      tool &&
++      !(running && index === parts.length - 1) &&
++      !isRunBreakingTool(tool.toolName, tool.args) &&
++      !setThemeCall(tool.toolName, parseMaybeObject(tool.args) as never) &&
++      !isSilentTool(tool.toolName) &&
++      completedSuccessfully(tool)
++    ) {
++      run.push(index)
++    } else {
++      close()
++    }
++  })
++  close()
++
++  return folded
++}
++
+ interface HistoryWindow {
+   hidden: ReadonlySet<number>
+   first: number
+@@ -77,13 +119,21 @@ export const ToolHistoryContext = createContext<HistoryWindow | null>(null)
+ export function ToolHistoryWindow({ children, messageId }: PropsWithChildren<{ messageId: string }>) {
+   const folded = use(TurnWorkFoldContext)?.folded
+   const parts = useAuiState(s => (!folded && s.message.content.length > PAGE ? s.message.content : null))
+-  const candidates = useMemo(
+-    () =>
+-      parts?.flatMap((part, index) =>
+-        part.type === 'tool-call' && canPage(part) ? [{ index, id: toolEntryDisclosureId(messageId, part) }] : []
+-      ) ?? [],
+-    [messageId, parts]
+-  )
++  const portal = usePortalShell()
++  const running = useAuiState(selectMessageRunning)
++  const candidates = useMemo(() => {
++    if (!parts) {
++      return []
++    }
++
++    const inRun = portal ? rowsInFoldedRuns(parts, running) : null
++
++    return parts.flatMap((part, index) =>
++      part.type === 'tool-call' && !inRun?.has(index) && canPage(part)
++        ? [{ index, id: toolEntryDisclosureId(messageId, part) }]
++        : []
++    )
++  }, [messageId, parts, portal, running])
+   const sessionId = useStore(useSessionView().$runtimeId)
+   const reading = useStoreSelector($threadJumpButtonVisibleBySession, map =>
+     Boolean(candidates.length && sessionId && map[sessionId])
+diff --git a/apps/desktop/src/components/assistant-ui/tool/tool-run-user-device.test.tsx b/apps/desktop/src/components/assistant-ui/tool/tool-run-user-device.test.tsx
+index e2d12146644b4acca3225a96e8abd37a729a77f8..4a8686c7c0294174d84bd025943681450b94424e 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/tool-run-user-device.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/tool-run-user-device.test.tsx
+@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+ 
+ import { clearAllPrompts } from '@/store/prompts'
+ import { $activeSessionId } from '@/store/session'
++import { $shellChoice } from '@/store/shell-variant'
+ import { clearDismissedToolRows } from '@/store/tool-dismiss'
+ import { $toolDisclosureStates } from '@/store/tool-view'
+ 
+@@ -72,10 +73,27 @@ beforeEach(() => {
+ 
+ afterEach(() => {
+   cleanup()
++  $shellChoice.set(null)
+   $activeSessionId.set(null)
+ })
+ 
+-describe('a folded turn that acted on the user computer', () => {
++it('keeps the user computer badge on a Portal run while its rows are closed', async () => {
++  $shellChoice.set(true)
++  const message = hostnameRun(true)
++  const { container } = renderRun({
++    ...message,
++    content: [...message.content, { ...message.content[0], toolCallId: 't3' }]
++  } as ThreadMessage)
++
++  const badge = await screen.findByText('Your computer')
++  expect(badge.closest('[data-tool-summary]')).not.toBeNull()
++  expect(container.querySelectorAll('[data-tool-row]')).toHaveLength(0)
++})
++
++describe('a folded Classic turn that acted on the user computer', () => {
++  beforeEach(() => {
++    $shellChoice.set(false)
++  })
+   it('shows the "Your computer" badge on its folded line, not only inside the hidden rows', async () => {
+     const { container } = renderRun(hostnameRun(true))
+ 
+diff --git a/apps/desktop/src/lib/chat-messages/hydration.ts b/apps/desktop/src/lib/chat-messages/hydration.ts
+index e39aa61390810bed5b56e664394baab36d4d53b1..f8124da3423dafe257fb08b6de63882cb4a9ad02 100644
+--- a/apps/desktop/src/lib/chat-messages/hydration.ts
++++ b/apps/desktop/src/lib/chat-messages/hydration.ts
+@@ -246,7 +246,51 @@ function transcriptContent(
+     return null
+   }
+ 
+-  return role === 'user' && LEGACY_HEARTBEAT_ROW_RE.test(content.trim()) ? null : content
++  return role === 'user' && !displayKind && LEGACY_HEARTBEAT_ROW_RE.test(content.trim()) ? null : content
++}
++
++// Some runtimes persisted a compression checkpoint as a plain user row.
++// Match only the complete standalone envelope emitted by TodoStore. Mixed
++// text, quoted examples and prompts with submission metadata stay intact.
++function activityKind(message: SessionMessage): ChatMessage['asyncResultKind'] {
++  if (message.role !== 'user') {
++    return undefined
++  }
++  if (message.display_kind === 'internal_notification') {
++    return 'notification'
++  }
++  if (message.display_kind || message.display_metadata || message.display_content !== undefined) {
++    return undefined
++  }
++
++  const body = message.content ?? message.text
++  if (
++    typeof body !== 'string' ||
++    !body.startsWith('[Your active task list was preserved across context compression]')
++  ) {
++    return undefined
++  }
++
++  const lines = body.trimEnd().split(/\r?\n/)
++  if (
++    lines.shift() !== '[Your active task list was preserved across context compression]' ||
++    lines.pop() !== '[End of preserved task list]' ||
++    !lines.length
++  ) {
++    return undefined
++  }
++
++  const markers: Record<string, string> = { pending: ' ', in_progress: '>', completed: 'x', cancelled: '~' }
++  let active = false
++  for (const line of lines) {
++    const match = /^ *- \[([ >x~])\] \S+\. .+ \((\w+)\)$/.exec(line)
++    if (!match || markers[match[2]] !== match[1]) {
++      return undefined
++    }
++    active ||= match[2] === 'pending' || match[2] === 'in_progress'
++  }
++
++  return active ? 'checkpoint' : undefined
+ }
+ 
+ /**
+@@ -501,6 +545,24 @@ function messageReactions(metadata: SessionMessage['display_metadata']): Message
+   )
+ }
+ 
++function activityFields(
++  message: SessionMessage,
++  content: unknown,
++  activity: ChatMessage['asyncResultKind']
++): Pick<ChatMessage, 'asyncResult' | 'asyncResultKind'> {
++  if (activity) {
++    return { asyncResultKind: activity }
++  }
++  if (message.display_kind !== 'async_delegation_complete' && message.display_kind !== 'process_complete') {
++    return {}
++  }
++
++  return {
++    asyncResult: asyncResultBody(displayContentForMessage(message.role, message.content || content)),
++    ...(message.display_kind === 'process_complete' ? { asyncResultKind: 'process' as const } : {})
++  }
++}
++
+ // Only parse producer-owned boundaries, never render the model's task preamble.
+ // Older backends can persist an unwrapped result rather than an envelope.
+ function asyncResultBody(content: string): string | undefined {
+@@ -825,7 +887,8 @@ export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
+       timelineDisplayContent(message, displayContentForMessage(message.role, content))
+     )
+ 
+-    const displayRole = isMachineNotice(message.display_kind) ? 'system' : message.role
++    const activity = activityKind(message)
++    const displayRole = activity || isMachineNotice(message.display_kind) ? 'system' : message.role
+ 
+     // Persisted user turns carry `@image:<path>` directive lines inline in
+     // the text (see tui_gateway/server.py's persist-time rewrite). The
+@@ -969,10 +1032,7 @@ export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
+       role: displayRole,
+       parts,
+       ...(message.role === 'assistant' && durableComplete !== undefined ? { durableComplete } : {}),
+-      ...(message.display_kind === 'async_delegation_complete' || message.display_kind === 'process_complete'
+-        ? { asyncResult: asyncResultBody(displayContentForMessage(message.role, message.content || content)) }
+-        : {}),
+-      ...(message.display_kind === 'process_complete' ? { asyncResultKind: 'process' as const } : {}),
++      ...activityFields(message, content, activity),
+       ...pluginCardField(message),
+       timestamp: earliestTimestamp(message.timestamp, ...parts.map(part => part.timestamp)),
+       ...(rowId !== undefined ? { rowId } : {}),
+diff --git a/apps/desktop/src/lib/chat-messages/types.ts b/apps/desktop/src/lib/chat-messages/types.ts
+index 40aa782de0331a6a877e151580856a6204bb202b..1ed4ce26e3687d069d7aba5b1d26a8dc70b3a2d8 100644
+--- a/apps/desktop/src/lib/chat-messages/types.ts
++++ b/apps/desktop/src/lib/chat-messages/types.ts
+@@ -76,7 +76,7 @@ export type ChatMessage = {
+   parts: ChatMessagePart[]
+   /** Result body only; the system text remains the compact completion label. */
+   asyncResult?: string
+-  asyncResultKind?: 'process'
++  asyncResultKind?: 'checkpoint' | 'notification' | 'process'
+   /** A plugin's card (`ctx.post_card`): the directive its Desktop half renders. */
+   pluginCard?: PluginCard
+   timestamp?: number

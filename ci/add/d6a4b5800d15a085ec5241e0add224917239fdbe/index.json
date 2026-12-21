@@ -1,0 +1,26 @@
+{
+  "build": "v0.0.18",
+  "base": "a6a705983d77be85fa50121eb5f7768f4f6c321d",
+  "seed": "a10e33033fc8e6f73fb911ec6652f2330e7e5523",
+  "tip": "92019443083b7c635e9b31b27101d0932c9190dc",
+  "commits": [
+    {
+      "name": "01-improve-session-titles",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-21T22:39:01+01:00"
+    },
+    {
+      "name": "02-desktop-live-work-paging",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-21T22:39:01+01:00"
+    },
+    {
+      "name": "03-desktop-readable-activity",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-21T22:39:00+01:00"
+    }
+  ]
+}

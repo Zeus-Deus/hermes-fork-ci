@@ -1,0 +1,16 @@
+fix(titles): name sessions by their subject and intent
+
+Automatic titles now name what a chat is about and what the user wants
+from it, instead of the steps or the output format: an action phrase for
+a change, the symptom for a bug, the question itself for a question. The
+model aims for 3 to 8 words under 40 characters, so a title fits the
+sidebar; that is guidance in the request, not a cut on the answer.
+Titles you set yourself still win, and a branch is still named after its
+first follow-up.
+
+The request keeps official's opening words, because official's own tests
+recognise a title request by them.
+
+Fork-Patch: improve-session-titles
+Fork-Source: Zeus-Deus:improve-session-titles 0aa947f625c17b5c420e2872244a372458ed44ff
+Fork-Test: red

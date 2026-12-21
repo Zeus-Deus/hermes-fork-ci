@@ -1,0 +1,327 @@
+diff --git a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+index 48726c101200d6c0aaad1143cf1e68dc5bcb007a..a4e5ed2a3d82aa2f5a580d17f5f9c189238bd73a 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+@@ -45,6 +45,7 @@ import { useMessageReactions, useTapbackDoubleClick } from '@/components/assista
+ import { AGENT_MESSAGE_RE } from '@/components/assistant-ui/thread/user-message'
+ import { startReplyToMessage } from '@/components/assistant-ui/thread/user-reply-header'
+ import { isApprovalActivity, isCurrentTurnMessage } from '@/components/assistant-ui/tool/approval-activity'
++import { ToolHistoryWindow } from '@/components/assistant-ui/tool/tool-history-window'
+ import { ToolDrawerAutoRetract } from '@/components/assistant-ui/tool/tool-step'
+ import { TooltipIconButton } from '@/components/assistant-ui/tooltip-icon-button'
+ import { formatElapsed } from '@/components/chat/activity-timer'
+@@ -371,8 +372,7 @@ const AssistantMessageBody: FC<AssistantMessageProps & { collapsedNotice?: null
+             className="wrap-anywhere min-w-0 max-w-full overflow-hidden text-pretty text-[length:var(--conversation-text-font-size)] leading-(--dt-line-height) text-foreground"
+             data-slot="aui_assistant-message-content"
+           >
+-            {/* Todos render in the composer status stack now, not inline. */}
+-            {MESSAGE_PARTS}
++            <ToolHistoryWindow messageId={messageId}>{MESSAGE_PARTS}</ToolHistoryWindow>
+             <StoppedNotice />
+             <AssistantStatusSlot />
+             <AssistantPreviewEmbeds />
+diff --git a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+index 7e7be24f9d5166ff9058e7339d65bdb10af43919..0dd24468ef279e8918ce984f92dc142c43f6c284 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+@@ -90,6 +90,7 @@ import {
+   type ToolView
+ } from './fallback-model'
+ import { isToolCallPart, summarizeToolRun } from './run-summary'
++import { EarlierToolSteps, ToolHistoryContext } from './tool-history-window'
+ import {
+   ToolOutputPreviewBar,
+   type ToolOutputPreviewCopy,
+@@ -1499,6 +1500,7 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+   const rows = Children.toArray(children)
+   const messageId = useAuiState(state => state.message.id)
+   const folded = useWorkFolded(messageId, startIndex)
++  const history = useContext(ToolHistoryContext)
+ 
+   // A finished turn's work is one line above the answer; only what the user
+   // asked for or decided on (an image, a consent card) stays out of it.
+@@ -1517,15 +1519,26 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+ 
+   return (
+     <ToolEmbedContext.Provider value={false}>
+-      {items.map(item =>
+-        item.kind === 'card' ? (
+-          <Fragment key={`card:${item.index}`}>{rows[item.index]}</Fragment>
+-        ) : (
++      {!recordView && history && history.first >= startIndex && history.first <= endIndex && (
++        <EarlierToolSteps history={history} />
++      )}
++      {items.map(item => {
++        if (item.kind === 'card') {
++          return <Fragment key={`card:${item.index}`}>{rows[item.index]}</Fragment>
++        }
++
++        const run = rows.slice(item.start, item.end + 1)
++        const visible =
++          history && !recordView
++            ? run.filter((_, offset) => !history.hidden.has(startIndex + item.start + offset))
++            : run
++
++        return visible.length ? (
+           <ToolRun endIndex={startIndex + item.end} key={`run:${item.start}`} startIndex={startIndex + item.start}>
+-            {rows.slice(item.start, item.end + 1)}
++            {visible}
+           </ToolRun>
+-        )
+-      )}
++        ) : null
++      })}
+     </ToolEmbedContext.Provider>
+   )
+ }
+diff --git a/apps/desktop/src/components/assistant-ui/tool/tool-group.test.tsx b/apps/desktop/src/components/assistant-ui/tool/tool-group.test.tsx
+index 32f555f1b646ded7c5d408a6577e496973ada197..189b228931a66b8dd2a4979844bb20338475dde8 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/tool-group.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/tool-group.test.tsx
+@@ -1,5 +1,5 @@
+ import { type ThreadMessage } from '@assistant-ui/react'
+-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
++import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+ import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
+ 
+ import { $displayTimestamps } from '@/store/display-timestamps'
+@@ -427,6 +427,81 @@ describe('a file edit among ordinary activity', () => {
+ })
+ 
+ describe('live tool run', () => {
++  it('pages successful steps across runs without hiding decisions, errors, or the latest work', async () => {
++    const message = groupedPendingMessage()
++    const read = (index: number) => ({
++      ...message.content[0],
++      toolCallId: `read-${index}`,
++      args: { path: `/repo/step-${index}.ts` },
++      result: { content: `result ${index}` }
++    })
++    const reads = Array.from({ length: 80 }, (_, i) => read(i))
++    const content = [
++      ...reads.slice(0, 20),
++      {
++        ...message.content[1],
++        toolCallId: 'failed',
++        args: { command: 'check' },
++        result: { exit_code: 2, output: 'bad' }
++      },
++      message.content[1],
++      editBetweenRunsMessage().content[2],
++      ...reads.slice(20, 40),
++      { type: 'text', text: 'Still working' },
++      ...reads.slice(40)
++    ]
++    const { container } = render(<GroupHarness message={{ ...message, content } as ThreadMessage} />)
++    const rows = () => Array.from(container.querySelectorAll('[data-tool-row]'), row => row.textContent)
++
++    await waitFor(() => expect(rows().join(' ')).toContain('step-79.ts'))
++    expect(rows().length).toBeLessThan(40)
++    expect(rows().join(' ')).not.toContain('step-0.ts')
++    expect(rows().join(' ')).toContain('check')
++    expect(container.querySelector('[data-file-edit]')).toBeTruthy()
++    expect(container.querySelector('.glyph-spinner')).toBeTruthy()
++    expect(container.textContent).toContain('Still working')
++
++    const older = () => container.querySelector<HTMLButtonElement>('[data-older-tool-steps]')
++    expect(older()).toBeTruthy()
++    fireEvent.click(older()!)
++    expect(rows().length).toBeLessThan(content.length - 1)
++
++    for (let page = 0; older() && page < 8; page++) {
++      fireEvent.click(older()!)
++    }
++
++    expect(older()).toBeNull()
++    expect(rows().flatMap(row => row?.match(/step-\d+\.ts/g) ?? [])).toEqual(reads.map((_, i) => `step-${i}.ts`))
++  })
++
++  it('keeps an open result across the cut and restores a late failure without moving the approval', async () => {
++    const message = groupedPendingMessage()
++    const reads = Array.from({ length: 60 }, (_, i) => ({
++      ...message.content[0],
++      toolCallId: `call-${i}`,
++      args: { path: `/repo/file-${i}.ts` },
++      result: { content: `contents of file ${i}` }
++    }))
++    const view = (content: unknown[]) => <GroupHarness message={{ ...message, content } as ThreadMessage} />
++    const { container, rerender } = render(view(reads.slice(0, 3)))
++    const toggle = container.querySelector<HTMLButtonElement>('[data-tool-row] button[aria-expanded]')!
++    fireEvent.click(toggle)
++    await screen.findByText('contents of file 0')
++
++    rerender(view(reads))
++    await waitFor(() => expect(container.textContent).toContain('file-59.ts'))
++    expect(container.querySelector('[data-tool-open] button[aria-expanded]')).toBe(toggle)
++    expect(container.textContent).not.toContain('file-1.ts')
++
++    act(() => setApprovalRequest({ command: 'check', description: 'review', sessionId: 'sess-1' }))
++    const reject = await screen.findByRole('button', { name: /Reject/ })
++    const failed = { ...reads[1], result: { error: 'Permission denied' } }
++    rerender(view([reads[0], failed, ...reads.slice(2)]))
++    await waitFor(() => expect(container.textContent).toContain('file-1.ts'))
++    expect(screen.getByRole('button', { name: /Reject/ })).toBe(reject)
++    expect(reject.closest('[hidden], [inert], [data-tool-group]')).toBeNull()
++  })
++
+   it('lists every call as its own row, with no summary or one-line ticker', async () => {
+     const { container } = render(<GroupHarness message={betweenSequentialCallsMessage()} />)
+ 
+diff --git a/apps/desktop/src/components/assistant-ui/tool/tool-history-window.tsx b/apps/desktop/src/components/assistant-ui/tool/tool-history-window.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..70419f5854127dce8cfeb3cd2adea3dff4ae0755
+--- /dev/null
++++ b/apps/desktop/src/components/assistant-ui/tool/tool-history-window.tsx
+@@ -0,0 +1,152 @@
++import { useAuiState } from '@assistant-ui/react'
++import { useStore } from '@nanostores/react'
++import { createContext, type PropsWithChildren, use, useMemo, useState } from 'react'
++
++import { useSessionView } from '@/app/chat/session-view'
++import { deliveryTargetFromCommand } from '@/components/assistant-ui/thread/agent-delivery'
++import { TurnWorkFoldContext } from '@/components/assistant-ui/thread/turn-work-fold'
++import { Button } from '@/components/ui/button'
++import { Codicon } from '@/components/ui/codicon'
++import { useI18n } from '@/i18n'
++import { toolLabels } from '@/lib/connector-tools'
++import { useStoreSelector, useStoresSelector } from '@/lib/use-session-slice'
++import { $threadJumpButtonVisibleBySession } from '@/store/thread-scroll'
++import { $dismissedToolRows } from '@/store/tool-dismiss'
++import { $toolDisclosureStates } from '@/store/tool-view'
++
++import {
++  isPreviewableTarget,
++  parseMaybeObject,
++  toolEntryDisclosureId,
++  type ToolPart,
++  toolPreviewOutcome
++} from './fallback-model'
++
++// A single reply can outweigh the whole thread budget. Count across runs: a
++// thought, edit or question between two batches must not restart the budget.
++const PAGE = 24
++const ROUTINE = new Set(['read_file', 'list_files', 'search_files', 'execute_code', 'terminal', 'process_manage'])
++const pageable = new WeakMap<ToolPart, boolean>()
++
++// New tools, missing results, deliverables and anything requiring attention
++// stay mounted. Do not parse large immutable results again on every delta.
++function routineSuccess(part: ToolPart): boolean {
++  if (!ROUTINE.has(part.toolName) || part.result == null || part.isError || part.interrupted || part.innerToolName) {
++    return false
++  }
++
++  const args = parseMaybeObject(part.args)
++
++  if (toolLabels(args).length || (typeof args.command === 'string' && deliveryTargetFromCommand(args.command))) {
++    return false
++  }
++
++  const result = parseMaybeObject(part.result)
++  const { status, previewTarget } = toolPreviewOutcome(part)
++
++  return (
++    status === 'success' &&
++    (result.exit_code == null || Number(result.exit_code) === 0) &&
++    !isPreviewableTarget(previewTarget)
++  )
++}
++
++function canPage(part: ToolPart): boolean {
++  const cached = pageable.get(part)
++
++  if (cached !== undefined) {
++    return cached
++  }
++
++  const value = routineSuccess(part)
++  pageable.set(part, value)
++
++  return value
++}
++
++interface HistoryWindow {
++  hidden: ReadonlySet<number>
++  first: number
++  reveal: () => void
++}
++
++export const ToolHistoryContext = createContext<HistoryWindow | null>(null)
++
++/** Only the rendered rows are windowed. The runtime, tool indices, approvals,
++ *  copy operations and the finished turn's work fold see the original message. */
++export function ToolHistoryWindow({ children, messageId }: PropsWithChildren<{ messageId: string }>) {
++  const folded = use(TurnWorkFoldContext)?.folded
++  const parts = useAuiState(s => (!folded && s.message.content.length > PAGE ? s.message.content : null))
++  const candidates = useMemo(
++    () =>
++      parts?.flatMap((part, index) =>
++        part.type === 'tool-call' && canPage(part) ? [{ index, id: toolEntryDisclosureId(messageId, part) }] : []
++      ) ?? [],
++    [messageId, parts]
++  )
++  const sessionId = useStore(useSessionView().$runtimeId)
++  const reading = useStoreSelector($threadJumpButtonVisibleBySession, map =>
++    Boolean(candidates.length && sessionId && map[sessionId])
++  )
++  const [budget, setBudget] = useState(PAGE)
++  const [anchor, setAnchor] = useState<number | null>(null)
++  const boundary = candidates.at(-budget)?.index ?? 0
++
++  // Do not slide rows out from under a reader when another call arrives.
++  if (reading && anchor === null) {
++    setAnchor(boundary)
++  } else if (!reading && anchor !== null) {
++    setAnchor(null)
++  }
++
++  const cut = Math.min(boundary, anchor ?? Infinity)
++  const signature = useStoresSelector([$toolDisclosureStates, $dismissedToolRows], () => {
++    if (!cut) {
++      return ''
++    }
++
++    const open = $toolDisclosureStates.get()
++    const dismissed = $dismissedToolRows.get()
++
++    return candidates
++      .filter(({ index, id }) => index < cut && !open[id] && !dismissed[id])
++      .map(row => row.index)
++      .join(',')
++  })
++  const value = useMemo(() => {
++    if (!signature) {
++      return null
++    }
++
++    const indices = signature.split(',').map(Number)
++
++    return {
++      hidden: new Set(indices),
++      first: indices[0],
++      reveal: () => {
++        setBudget(current => current + PAGE)
++        setAnchor(indices.at(-PAGE) ?? 0)
++      }
++    }
++  }, [signature])
++
++  return <ToolHistoryContext.Provider value={value}>{children}</ToolHistoryContext.Provider>
++}
++
++export function EarlierToolSteps({ history }: { history: HistoryWindow }) {
++  const { t } = useI18n()
++
++  return (
++    <Button
++      className="mb-1 w-fit px-0 text-muted-foreground"
++      data-older-tool-steps=""
++      onClick={history.reveal}
++      size="xs"
++      type="button"
++      variant="ghost"
++    >
++      <Codicon name="chevron-up" size="0.8rem" />
++      {t.sidebar.loadOlder} · {t.sidebar.toolCallCount(Math.min(PAGE, history.hidden.size))}
++    </Button>
++  )
++}
