@@ -1,0 +1,13 @@
+fix(aux): side tasks on auto follow a changed default model without a restart
+
+Side tasks that run outside a chat turn, such as the /goal judge, take
+their model from the default in config.yaml when they are set to auto. A
+running gateway kept the model, endpoint and key it used first, until it
+was restarted. It now picks up a changed default on the next side task.
+
+A side task inside a turn still follows that chat's own model, and an
+unchanged config still reuses the same client.
+
+Fork-Patch: aux-auto-follows-config-default
+Fork-Source: Zeus-Deus:fix/aux-auto-follows-config-default 1535398b4f9165e2f4824887af0ade90d471be1b
+Fork-Test: red

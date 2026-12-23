@@ -1,0 +1,20 @@
+{
+  "build": "v0.0.19",
+  "base": "a6a705983d77be85fa50121eb5f7768f4f6c321d",
+  "seed": "92019443083b7c635e9b31b27101d0932c9190dc",
+  "tip": "f8ec429be0b8959120bbdbf38041c144b346984e",
+  "commits": [
+    {
+      "name": "01-goal-resume-clears-judge-failures",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-23T12:55:03+01:00"
+    },
+    {
+      "name": "02-aux-auto-follows-config-default",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-23T12:55:03+01:00"
+    }
+  ]
+}

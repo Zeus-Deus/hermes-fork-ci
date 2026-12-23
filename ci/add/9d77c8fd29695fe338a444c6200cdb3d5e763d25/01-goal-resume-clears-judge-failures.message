@@ -1,0 +1,13 @@
+fix(goals): /goal resume clears the failed judge checks that paused it
+
+A goal pauses after several failed judge checks in a row: 5 when the
+judge cannot be reached, 3 when its answer cannot be read. Resuming kept
+that count, so the next failed check paused the goal again at once. A
+resumed goal now gets the full number of tries again.
+
+Automatic resumes (a blocker re-check, a message after a crash) keep the
+count, as before.
+
+Fork-Patch: goal-resume-clears-judge-failures
+Fork-Source: Zeus-Deus:fix/goal-resume-clears-judge-failures dd4ebf69d63a81d5038cf1e29807b99c2745e4b7
+Fork-Test: red

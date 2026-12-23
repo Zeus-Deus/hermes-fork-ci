@@ -1,0 +1,168 @@
+diff --git a/agent/auxiliary_client.py b/agent/auxiliary_client.py
+index 0f730c94eeb2dd8ac52f8fe4b37c597a15a0725d..2ab1fa4c69d4c00918953f5fa4c7a40db811627c 100644
+--- a/agent/auxiliary_client.py
++++ b/agent/auxiliary_client.py
+@@ -35,6 +35,7 @@ from agent.error_classifier import (
+     is_reasoning_required_rejection,
+ )
+ from agent.auxiliary_custom_credentials import (
++    _runtime_cache_discriminator,
+     _normalize_api_key, declared_custom_credential_identity, declared_custom_key_for_base_url, entry_pool_key,
+     fast_catalog_provider)
+ from agent.errors import InvalidProviderResponseError
+@@ -5478,33 +5479,6 @@ _client_cache_lock = threading.Lock()
+ _CLIENT_CACHE_MAX_SIZE = 64  # safety belt — evict oldest when exceeded
+ 
+ 
+-class _CallableCacheDiscriminator:
+-    """Hash a credential callback by identity without exposing its state."""
+-
+-    __slots__ = ("_callback",)
+-
+-    def __init__(self, callback: Any) -> None:
+-        self._callback = callback  # retained so its id cannot be reused while cached
+-
+-    def __hash__(self) -> int:
+-        return id(self._callback)
+-
+-    def __eq__(self, other: object) -> bool:
+-        return isinstance(other, _CallableCacheDiscriminator) and self._callback is other._callback
+-
+-    def __repr__(self) -> str:
+-        return "<callable-api-key>"
+-
+-
+-def _runtime_cache_discriminator(field: str, value: Any) -> Any:
+-    """Return a hashable, secret-safe runtime cache-key component."""
+-    if field == "api_key" and callable(value):
+-        return _CallableCacheDiscriminator(value)
+-    if field == "api_key" and isinstance(value, str) and value:
+-        return ("api-key-digest", hashlib.blake2b(value.encode("utf-8"), digest_size=16).digest())
+-    return value
+-
+-
+ def _client_cache_key(
+     provider: str, *, async_mode: bool, base_url: Optional[str] = None,
+     api_key: Optional[str] = None, api_mode: Optional[str] = None,
+@@ -5512,8 +5486,11 @@ def _client_cache_key(
+     task: Optional[str] = None, model: Optional[str] = None,
+ ) -> tuple:
+     runtime = _normalize_main_runtime(main_runtime)
+-    # `auto` resolves through the main runtime and task-specific policy, so both join the key.
+-    runtime_key = tuple(_runtime_cache_discriminator(f, runtime.get(f, "")) for f in _MAIN_RUNTIME_FIELDS) if provider == "auto" else ()
++    # `auto` resolves through the live main runtime, else config.yaml's `model:`, and task-specific policy: all join the key.
++    route = runtime
++    if provider == "auto" and not (runtime.get("provider") and runtime.get("model")):
++        route = {f: _read_main_field(f, readonly=True) for f in _MAIN_RUNTIME_FIELDS} | runtime
++    runtime_key = tuple(_runtime_cache_discriminator(f, route.get(f, "")) for f in _MAIN_RUNTIME_FIELDS) if provider == "auto" else ()
+     task_key = (task or "", _task_prefers_fast_model(task)) if provider == "auto" else ""
+     pool_hint = _pool_cache_hint(provider, main_runtime=main_runtime)
+     # Model MUST be in the key: concurrent calls to the same endpoint with different models would
+diff --git a/agent/auxiliary_custom_credentials.py b/agent/auxiliary_custom_credentials.py
+index 1efce4d72de28383c9d64a499f1ed07ed2bf12d9..467fdad482b5114e647372161604a956aed59cec 100644
+--- a/agent/auxiliary_custom_credentials.py
++++ b/agent/auxiliary_custom_credentials.py
+@@ -117,3 +117,30 @@ def fast_catalog_provider(runtime: dict[str, Any], main_provider: str) -> str:
+     # registry name would read that provider's catalog and send its fast model to this entry's URL.
+     key = str(found[1].get("provider_key") or "") if owns else ""
+     return key if key and not is_known_auth_provider(key) else main_provider
++
++
++class _CallableCacheDiscriminator:
++    """Hash a credential callback by identity without exposing its state."""
++
++    __slots__ = ("_callback",)
++
++    def __init__(self, callback: Any) -> None:
++        self._callback = callback  # retained so its id cannot be reused while cached
++
++    def __hash__(self) -> int:
++        return id(self._callback)
++
++    def __eq__(self, other: object) -> bool:
++        return isinstance(other, _CallableCacheDiscriminator) and self._callback is other._callback
++
++    def __repr__(self) -> str:
++        return "<callable-api-key>"
++
++
++def _runtime_cache_discriminator(field: str, value: Any) -> Any:
++    """Return a hashable, secret-safe runtime cache-key component."""
++    if field == "api_key" and callable(value):
++        return _CallableCacheDiscriminator(value)
++    if field == "api_key" and isinstance(value, str) and value:
++        return ("api-key-digest", hashlib.blake2b(value.encode("utf-8"), digest_size=16).digest())
++    return value
+diff --git a/tests/agent/test_auxiliary_cache_follows_config_model.py b/tests/agent/test_auxiliary_cache_follows_config_model.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b360b273e6b60c02e6b37059b7ce7657b8798db7
+--- /dev/null
++++ b/tests/agent/test_auxiliary_cache_follows_config_model.py
+@@ -0,0 +1,67 @@
++"""A cached ``auto`` side-task client follows config.yaml's main model.
++
++Work that runs outside a turn (the /goal judge, title generation) has no live main runtime, so
++``auto`` resolves through config.yaml. A long-running gateway kept serving the client and model it
++built first after the user changed ``model:``, until it was restarted.
++"""
++
++import json
++
++import pytest
++
++import agent.auxiliary_client as aux
++from hermes_constants import get_hermes_home
++
++BASE = {"provider": "custom", "default": "old-model", "base_url": "http://old.test/v1", "api_key": "key-old"}
++
++
++def _configure(**changes) -> None:
++    # JSON is valid YAML.
++    (get_hermes_home() / "config.yaml").write_text(json.dumps({"model": {**BASE, **changes}}), encoding="utf-8")
++
++
++def _judge_client():
++    return aux._get_cached_client("auto", task="goal_judge")
++
++
++@pytest.fixture(autouse=True)
++def _clean_aux_state():
++    aux.shutdown_cached_clients()
++    aux.clear_runtime_main()
++    yield
++    aux.shutdown_cached_clients()
++    aux.clear_runtime_main()
++
++
++def test_auto_client_follows_a_changed_config_model():
++    _configure()
++    client, model = _judge_client()
++    assert model == "old-model"
++    assert _judge_client()[0] is client  # an unchanged config still reuses the client
++
++    _configure(default="new-model")
++    assert _judge_client()[1] == "new-model"
++
++
++@pytest.mark.parametrize(("change", "attribute", "expected"), [
++    ({"base_url": "http://new.test/v1"}, "base_url", "http://new.test/v1"),
++    ({"api_key": "key-new"}, "api_key", "key-new"),
++])
++def test_auto_client_follows_a_changed_config_endpoint(change, attribute, expected):
++    """The same model on another endpoint or key is another route too."""
++    _configure()
++    _judge_client()
++
++    _configure(**change)
++    assert str(getattr(_judge_client()[0], attribute)).rstrip("/") == expected
++
++
++def test_live_runtime_is_not_rekeyed_by_a_config_change():
++    """A turn's own model wins over config.yaml, so editing the default must not rebuild its client."""
++    _configure()
++    with aux.scoped_runtime_main({"provider": "custom", "model": "chat-model",
++                                  "base_url": "http://chat.test/v1", "api_key": "key-chat"}):
++        client, model = _judge_client()
++        _configure(default="new-model", base_url="http://new.test/v1", api_key="key-new")
++        assert _judge_client() == (client, model)
++    assert model == "chat-model"
