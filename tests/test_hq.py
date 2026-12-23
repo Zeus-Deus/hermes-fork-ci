@@ -173,6 +173,26 @@ class TestFailureSignature(unittest.TestCase):
 
 
 class TestIsolatedRetry(unittest.TestCase):
+    def test_a_measured_official_failure_is_accepted_for_one_file_on_one_release_only(self):
+        from hqlib import hosted
+        base, path = '064c0c9df2d1df27a813b5978bcd11fd757dcb2d', 'tests/gateway/test_shutdown_spool_limits.py'
+        self.assertEqual(list(hosted.MEASURED_RED), [(base, path)])
+
+        def red(size, name='test_memory', extra=()):
+            return 'assert', (f'E       AssertionError: recovery retained {size} bytes', f'E       assert {size} < 4194304',
+                              f'FAILED {path}::{name} - AssertionError: recovery retained {size} bytes', *extra)
+        ok = hosted.measured_official_red
+        self.assertTrue(ok(base, path, red(15332315), red(15334889)))
+        self.assertTrue(ok(base, path, red(15334889), red(15332315)))
+        self.assertFalse(ok(base, path, red(30000000), red(15334889)))                 # retains more than official
+        self.assertFalse(ok(base, path, red(15332315), None))                          # official is green
+        self.assertFalse(ok(base, path, red(15332315, 'test_other'), red(15334889)))   # another test
+        self.assertFalse(ok(base, path, red(15332315, extra=('FAILED x',)), red(15334889)))
+        self.assertFalse(ok(base, path, ('assert', ()), ('assert', ())))
+        self.assertFalse(ok(base, path, ('timeout', red(1)[1]), red(1)))
+        self.assertFalse(ok('0' * 40, path, red(1), red(1)))                           # another release
+        self.assertFalse(ok(base, 'tests/gateway/test_other.py', red(1), red(1)))
+
     def test_a_file_is_only_cleared_when_it_passes_alone_every_time(self):
         from hqlib import hosted
 

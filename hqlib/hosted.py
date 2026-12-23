@@ -425,6 +425,32 @@ def passes_alone(run, path, trials=2):
     return True
 
 
+# One test that official's own release fails too, where the failure prints a measurement that differs on
+# every run and so never compares equal with bare official. Keyed by (official base commit, file).
+MEASURED_RED = {
+    # v1.1.0 imports pydantic and 88 more modules inside the traced window; the test counts them as retained.
+    ('064c0c9df2d1df27a813b5978bcd11fd757dcb2d', 'tests/gateway/test_shutdown_spool_limits.py'):
+        re.compile(r'recovery retained (\d+) bytes'),
+}
+
+
+def measured_official_red(base, path, cause, bare):
+    """Whether bare official failed the same tests of this file, with a measurement no lower than 95% of ours."""
+    pattern = MEASURED_RED.get((base, path))
+    if pattern is None or not bare or not cause[1] or cause[0] != bare[0]:
+        return False
+
+    def split(lines):
+        found = {n for line in lines for n in pattern.findall(line)}
+        if len(found) != 1:
+            return None, None
+        number = found.pop()
+        return int(number), tuple(re.sub(r'\b' + number + r'\b', 'N', line) for line in lines)
+
+    (ours, text), (official, control) = split(cause[1]), split(bare[1])
+    return ours is not None and official is not None and text == control and ours * 95 <= official * 100
+
+
 def failed_files(paths):
     Path('failed-files.json').write_text(json.dumps(sorted(paths)[:12]))
 
@@ -448,6 +474,8 @@ def lane(kind):
             for path, cause in failed.items():
                 if cause[1] and bare.get(path) == cause:
                     print('Bare control:', path, cause[0]); continue
+                if measured_official_red(base, path, cause, bare.get(path)):
+                    print('Bare control (measured):', path, cause[0]); continue
                 trials = [python_files([path])[0] for _ in range(2)]
                 if any(trials):
                     failed_files([path])
