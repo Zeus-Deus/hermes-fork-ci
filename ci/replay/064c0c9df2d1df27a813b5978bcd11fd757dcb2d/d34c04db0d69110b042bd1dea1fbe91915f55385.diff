@@ -1,0 +1,89 @@
+diff --git a/hermes_cli/plugins_cmd_catalog.py b/hermes_cli/plugins_cmd_catalog.py
+index bd56017c26f6a2b3b1d6ac27d73e6c0c05fc5e7f..15aa0219e117631ea5efd2fc6d19bbec1c040575 100644
+--- a/hermes_cli/plugins_cmd_catalog.py
++++ b/hermes_cli/plugins_cmd_catalog.py
+@@ -706 +705,0 @@ _SURFACE_LABELS = {"capabilities": "host capabilities", "tools": "tools", "hooks
+-<<<<<<< ours
+@@ -708,2 +706,0 @@ _SURFACE_LABELS = {"capabilities": "host capabilities", "tools": "tools", "hooks
+-                   "python_dependencies": "Python dependencies", "desktop": "Desktop UI half",
+-=======
+@@ -711 +707,0 @@ _SURFACE_LABELS = {"capabilities": "host capabilities", "tools": "tools", "hooks
+->>>>>>> theirs
+@@ -794 +789,0 @@ def repin_catalog_plugin(
+-<<<<<<< ours
+@@ -805,8 +800,2 @@ def repin_catalog_plugin(
+-=======
+-    is a new grant. ``consent_cb(delta) -> bool`` decides before publication; absent or declined raises
+-    :class:`RepinConsentRequired` with the installed tree untouched. The gate runs on the update
+-    transaction's own staged clone, so the pin is cloned once (sparse for a monorepo subdirectory).
+-    A pin that may be older than the install (:func:`stale_catalog_pin`) is refused.
+-    Only an exact pin and delta reviewed by Desktop can also authorize dependency preparation.
+-    CLI callers still confirm Python requirements separately.
+->>>>>>> theirs
++    For every other install, only an exact pin and delta reviewed by Desktop can also authorize
++    dependency preparation. CLI callers still confirm Python requirements separately.
+@@ -863 +852,3 @@ def repin_catalog_plugin(
+-<<<<<<< ours
++        delta = surface_delta(installed_surface, plugin_surface(manifest, tree))
++        if approved_delta is not None and (entry.sha != inspected_sha or delta != approved_delta):
++            raise PluginOperationError("The reviewed plugin update changed. Check for updates again.")
+@@ -868 +858,0 @@ def repin_catalog_plugin(
+-            delta = surface_delta(installed_surface, plugin_surface(manifest, tree))
+@@ -871,7 +860,0 @@ def repin_catalog_plugin(
+-=======
+-        delta = surface_delta(installed_surface, plugin_surface(manifest, tree))
+-        if approved_delta is not None and (entry.sha != inspected_sha or delta != approved_delta):
+-            raise PluginOperationError("The reviewed plugin update changed. Check for updates again.")
+-        if delta and not (consent_cb is not None and consent_cb(delta)):
+-            raise RepinConsentRequired(catalog_name, entry.sha, delta)
+->>>>>>> theirs
+diff --git a/hermes_cli/plugins_transaction.py b/hermes_cli/plugins_transaction.py
+index 4888a7f3490e44264752b26f7b9e46343d87c14b..abf022238eb8b7ab9a32ded0784d5bd628ae45c3 100644
+--- a/hermes_cli/plugins_transaction.py
++++ b/hermes_cli/plugins_transaction.py
+@@ -83 +82,0 @@ def consent_turning_on(target: Path, staged: Path, manifest: dict, *, interactiv
+-<<<<<<< ours
+@@ -90,0 +90 @@ def _refresh_declared_dependencies(
++    approved_dependencies: tuple[str, ...] = (),
+@@ -92,4 +91,0 @@ def _refresh_declared_dependencies(
+-=======
+-def _refresh_declared_dependencies(target: Path, staged: Path, manifest: dict, *, interactive: bool,
+-                                   approved_dependencies: tuple[str, ...] = ()) -> None:
+->>>>>>> theirs
+@@ -137 +132,0 @@ def _refresh_declared_dependencies(target: Path, staged: Path, manifest: dict, *
+-<<<<<<< ours
+@@ -141 +136 @@ def _refresh_declared_dependencies(target: Path, staged: Path, manifest: dict, *
+-=======
++        return
+@@ -145 +139,0 @@ def _refresh_declared_dependencies(target: Path, staged: Path, manifest: dict, *
+->>>>>>> theirs
+@@ -173 +166,0 @@ def update_plugin(
+-<<<<<<< ours
+@@ -175,4 +168,2 @@ def update_plugin(
+-    *assume_deps_consent* is True for an already-active plugin (active ``tier: official`` catalog re-pins).
+-=======
+-    otherwise only the catalog gate may return explicitly reviewed requirement strings.
+->>>>>>> theirs
++    *assume_deps_consent* is True for an already-active plugin (active ``tier: official`` catalog re-pins)
++    or the catalog gate returned the explicitly reviewed requirement strings.
+@@ -282 +272,0 @@ def update_plugin(
+-<<<<<<< ours
+@@ -284,0 +275 @@ def update_plugin(
++                approved_dependencies=approved if catalog_entry and approved else (),
+@@ -286,4 +276,0 @@ def update_plugin(
+-=======
+-            _refresh_declared_dependencies(target, staged, manifest, interactive=interactive,
+-                                           approved_dependencies=approved if catalog_entry and approved else ())
+->>>>>>> theirs
+diff --git a/tests/hermes_cli/test_plugins_cmd_catalog.py b/tests/hermes_cli/test_plugins_cmd_catalog.py
+index b4d5701d668797379d5f5d58c06ba3bdcc2f692f..938aae45faf6ff8a3d2147ad2947339c43d06a2a 100644
+--- a/tests/hermes_cli/test_plugins_cmd_catalog.py
++++ b/tests/hermes_cli/test_plugins_cmd_catalog.py
+@@ -742 +741,0 @@ def test_repin_that_widens_the_plugin_requires_consent_on_every_surface(world, m
+-<<<<<<< ours
+@@ -883 +882,2 @@ def test_official_repin_resolves_symlink_target_before_activity_check(world, tmp
+-=======
++
++
+@@ -947 +946,0 @@ def test_approved_manifest_delta_cannot_admit_undisclosed_requirements(world, mo
+->>>>>>> theirs

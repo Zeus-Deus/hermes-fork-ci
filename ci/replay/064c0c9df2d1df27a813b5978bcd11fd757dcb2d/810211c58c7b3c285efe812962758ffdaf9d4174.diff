@@ -1,0 +1,35 @@
+diff --git a/tests/tui_gateway/test_bot_live_owner_delivery.py b/tests/tui_gateway/test_bot_live_owner_delivery.py
+index 8a13c5f496b10fd8734760888297dc9e005e4989..7b806167e6b1b29eaf38d02360715a9eede9d5aa 100644
+--- a/tests/tui_gateway/test_bot_live_owner_delivery.py
++++ b/tests/tui_gateway/test_bot_live_owner_delivery.py
+@@ -66,30 +65,0 @@ def test_imported_crash_marker_never_autocontinues(tmp_path):
+-<<<<<<< ours
+-=======
+-def test_viewer_poller_never_discovers_or_claims_bot_execution(monkeypatch, tmp_path):
+-    import queue
+-    import time
+-    import bots.live_delivery as mailbox
+-    from terminal_backends.process_registry import process_registry
+-    calls = []
+-    monkeypatch.setattr(mailbox, 'find_canonical_live_owner', lambda home: calls.append(home))
+-    stop = threading.Event()
+-    events = queue.Queue()
+-    events.put({'type': 'owned-completion'})
+-    monkeypatch.setattr(process_registry, 'completion_queue', events)
+-    delivered = []
+-    poll = rebind(session_notifications._notification_poller_scoped_loop, {
+-        'time': time, '_LOOP_POLL_SECONDS': 0, '_KANBAN_POLL_SECONDS': 0,
+-        '_poll_bot_live_delivery_once': lambda *a: calls.append('legacy-claim'),
+-        '_maybe_fire_tui_loop_tick': lambda *a: None,
+-        '_maybe_fire_tui_heartbeat_tick': lambda *a: None,
+-        '_QUOTA_RESUME_POLL_SECONDS': 0, '_maybe_fire_quota_resume': lambda *a: None,
+-        '_notif_poll_kanban': lambda *a: None,
+-        '_session_profile_runtime_scope': lambda session: contextlib.nullcontext(),
+-        '_session_home': lambda session: tmp_path,
+-        '_notif_handle_ready': lambda sid, session, ready, *a, **kw: (delivered.extend(ready), stop.set()),
+-    })
+-    poll(stop, 'live', {'agent': object(), 'history_lock': threading.RLock(), 'session_key': 'chat',
+-                      'active_session_lease': SimpleNamespace(lease_id='lease', released=False)})
+-    assert delivered == [{'type': 'owned-completion'}]
+-    assert calls == []
+->>>>>>> theirs

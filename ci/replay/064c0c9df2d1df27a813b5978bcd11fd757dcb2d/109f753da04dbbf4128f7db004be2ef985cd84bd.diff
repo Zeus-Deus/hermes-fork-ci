@@ -1,0 +1,10 @@
+diff --git a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+index f4d4328976007676e7140e9f9c3d7610037fa130..1a6dff69b1710efa82eea31ca99c94e61498fffc 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+@@ -52 +51,0 @@ import { isApprovalActivity, isCurrentTurnMessage } from '@/components/assistant
+-<<<<<<< ours
+@@ -54 +52,0 @@ import { CronUndoOnReply } from '@/components/assistant-ui/tool/cron-undo'
+-=======
+@@ -56 +53,0 @@ import { ToolHistoryWindow } from '@/components/assistant-ui/tool/tool-history-w
+->>>>>>> theirs

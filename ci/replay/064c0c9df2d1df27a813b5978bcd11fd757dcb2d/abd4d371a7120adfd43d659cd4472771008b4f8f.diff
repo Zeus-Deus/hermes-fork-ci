@@ -1,0 +1,44 @@
+diff --git a/apps/desktop/src/store/gateway.ts b/apps/desktop/src/store/gateway.ts
+index 92a11f61af6624aed616b244c84252d5e9207ef5..7fa3fa7ca7a44b8731ebac01a909f07c6624cc77 100644
+--- a/apps/desktop/src/store/gateway.ts
++++ b/apps/desktop/src/store/gateway.ts
+@@ -1581,5 +1581,4 @@ export async function ensureGatewayForAgent(
+-<<<<<<< ours
+-    await ensureGatewayForProfile(profile, { registryOwner: connectionId && isPrimaryRegistryRoute(connectionId, profile) ? connectionId : undefined })
+-=======
+-    await ensureGatewayForProfile(profile, { signal })
+->>>>>>> theirs
++    await ensureGatewayForProfile(profile, {
++      registryOwner: connectionId && isPrimaryRegistryRoute(connectionId, profile) ? connectionId : undefined,
++      signal
++    })
+@@ -1674,3 +1672,0 @@ export async function ensureGatewayForAgent(
+-<<<<<<< ours
+-export async function ensureGatewayForProfile(profile: string, { registryOwner, show = true }: { registryOwner?: string; show?: boolean } = {}): Promise<void> {
+-=======
+@@ -1679 +1675,5 @@ export async function ensureGatewayForProfile(
+-  { show = true, signal }: { show?: boolean; signal?: AbortSignal } = {}
++  {
++    registryOwner,
++    show = true,
++    signal
++  }: { registryOwner?: string; show?: boolean; signal?: AbortSignal } = {}
+@@ -1681 +1680,0 @@ export async function ensureGatewayForProfile(
+->>>>>>> theirs
+diff --git a/apps/desktop/src/store/profile-select-source.test.ts b/apps/desktop/src/store/profile-select-source.test.ts
+index b796527be9601855049fd0bb7eed1222678009e3..ad1f37bc008e6f22dcbbb33b83abb4753d30647f 100644
+--- a/apps/desktop/src/store/profile-select-source.test.ts
++++ b/apps/desktop/src/store/profile-select-source.test.ts
+@@ -361,12 +360,0 @@ describe('selectProfile startup preference (#79886)', () => {
+-<<<<<<< ours
+-=======
+-  it('remembers the selected workspace for the next Desktop launch', async () => {
+-    activeGatewayConnectionId.mockReturnValue(null)
+-
+-    selectProfile('tilly')
+-
+-    await vi.waitFor(() => expect(rememberProfile).toHaveBeenCalledWith('tilly'))
+-    expect(ensureGatewayForProfile).toHaveBeenCalledWith('tilly', expect.anything())
+-  })
+-
+->>>>>>> theirs

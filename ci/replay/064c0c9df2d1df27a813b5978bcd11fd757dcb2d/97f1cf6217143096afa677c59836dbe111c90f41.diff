@@ -1,0 +1,20 @@
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
+index 45927f9fa9bf65b5c3b3e55a4606ab6d6bd848a2..6df39ef0147ffa15e235facc65c6eeb5c5b7f15d 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/session-control-goal.tsx
+@@ -24,3 +23,0 @@ import { writeClipboardText } from '@/lib/clipboard'
+-<<<<<<< ours
+-import { newGoalDraftId, setGoalCriterionDraft, setGoalEditDraft } from '@/store/goal-editor-drafts'
+-=======
+@@ -28 +25 @@ import { formatDuration } from '@/lib/statusbar'
+->>>>>>> theirs
++import { newGoalDraftId, setGoalCriterionDraft, setGoalEditDraft } from '@/store/goal-editor-drafts'
+@@ -155,6 +151,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+-<<<<<<< ours
+-  // A goal can cross the stale line while the card sits open; a minute clock is plenty for it.
+-  useViewedInterval(() => setNowMs(Date.now()), 60_000, goal.status !== 'done')
+-=======
+-  const isBusy = Boolean(pendingAction)
+-
+@@ -163 +153,0 @@ export const SessionControlGoalSection = memo(function SessionControlGoalSection
+->>>>>>> theirs

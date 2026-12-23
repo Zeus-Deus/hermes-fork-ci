@@ -1,0 +1,36 @@
+diff --git a/apps/desktop/src/app/chat/sidebar/session-row.test.tsx b/apps/desktop/src/app/chat/sidebar/session-row.test.tsx
+index 7730b9d8dbb6e759509b576d69ae87e5dbc08d50..11d22c7b02825c13ba178323fa027bf68dfebfdb 100644
+--- a/apps/desktop/src/app/chat/sidebar/session-row.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/session-row.test.tsx
+@@ -10,0 +11 @@ import type { SessionInfo } from '@/hermes'
++import { createClientSessionState } from '@/lib/chat-runtime'
+@@ -17,0 +19 @@ import type * as SessionStore from '@/store/session'
++import { clearAllSessionStates, publishSessionState } from '@/store/session-states'
+@@ -177,2 +178,0 @@ const renderRow = (session: SessionInfo, extra?: { card?: boolean }) =>
+-<<<<<<< ours
+-=======
+@@ -255,24 +254,0 @@ describe('session row activity integration', () => {
+-// HADESK-284 removes the `.arc-border.arc-row` border sweep from sidebar rows everywhere.
+-describe('SidebarSessionRow running indicator', () => {
+-  afterEach(() => {
+-    clearAllSessionStates()
+-  })
+-
+-  const arc = (container: HTMLElement) => container.querySelector('.arc-row')
+-
+-  it('paints no arc for a settled session', () => {
+-    const { container } = renderRow(makeSession({ title: 'Settled' }))
+-
+-    expect(arc(container)).toBeNull()
+-  })
+-
+-  it('paints no arc even while the session is running', () => {
+-    publishSessionState('rt1', { ...createClientSessionState('s1'), busy: true })
+-
+-    const { container } = renderRow(makeSession({ title: 'Running' }))
+-
+-    expect(arc(container)).toBeNull()
+-  })
+-})
+-
+->>>>>>> theirs

@@ -1,0 +1,618 @@
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/durable-status.ts b/apps/desktop/src/app/chat/composer/status-stack/durable-status.ts
+index 5c257c88c9caba75bf12bc7c0056700f75bb8ec3..b3c7518cc822f2cec62cba88830b0c5dc223f704 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/durable-status.ts
++++ b/apps/desktop/src/app/chat/composer/status-stack/durable-status.ts
+@@ -164 +163,0 @@ export function useStatusBinding(sessionId: null | string): StatusBinding {
+-<<<<<<< ours
+@@ -237,12 +235,0 @@ export function useDurableStatusItems(binding: StatusBinding) {
+-=======
+-  // An overlay with no selected chat (e.g. Settings) has no durable target
+-  // to contradict its runtime. New Chat explicitly rejects it above.
+-  const ownsRuntime = runtimeBelongsToRoute && (durableId === null || boundStoredId === null || sameStoredConversation)
+-  const items = useMemo(
+-    () =>
+-      mergeStatusItems(ownsRuntime ? runtimeItems : [], durableItems, {
+-        runtimeReconciled: ownsRuntime && runtimeSettled,
+-        storedBound: Boolean(durableId && sameStoredConversation)
+-      }),
+-    [durableId, durableItems, ownsRuntime, runtimeItems, runtimeSettled, sameStoredConversation]
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/index.tsx b/apps/desktop/src/app/chat/composer/status-stack/index.tsx
+index accff2e45a05fb2a48cc1c67c181feea32778904..455773efedc06e64547ae7ee661e3103402a2458 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/index.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/index.tsx
+@@ -131,2 +131 @@ export function ComposerStatusStack({ onSubmit, queue, sessionId: runtimeId }: C
+-<<<<<<< ours
+-  const binding = useStatusBinding(sessionId)
++  const binding = useStatusBinding(runtimeId)
+@@ -134,5 +133,3 @@ export function ComposerStatusStack({ onSubmit, queue, sessionId: runtimeId }: C
+-=======
+-  const storedSessionId = useStore(view.$storedId)
+-  const statusTarget = durableStatusTarget(view.kind, location.pathname, storedSessionId, runtimeId)
+-  const durableId = statusTarget.durableId
+->>>>>>> theirs
++  // The route can already be B while the runtime still belongs to A. Use the
++  // same ownership gate for the entire tray (previews, billing, polling too).
++  const sessionId = actionSessionId
+@@ -144 +140,0 @@ export function ComposerStatusStack({ onSubmit, queue, sessionId: runtimeId }: C
+-<<<<<<< ours
+@@ -146,6 +141,0 @@ export function ComposerStatusStack({ onSubmit, queue, sessionId: runtimeId }: C
+-=======
+-  // The route can already be B while the runtime still belongs to A. Use
+-  // the same ownership gate for the entire tray (including previews, past
+-  // tasks and control RPCs), not just its background and subagent rows.
+-  const { actionSessionId: sessionId, items, seededSubagents } = useDurableStatusItems(runtimeId, statusTarget)
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/index.tsx b/apps/desktop/src/app/chat/index.tsx
+index 8fc1b9735f5eb1ae756b0953629bda7906b19bc1..cda6c0981959a07a8d8561bed3b57365ac82817c 100644
+--- a/apps/desktop/src/app/chat/index.tsx
++++ b/apps/desktop/src/app/chat/index.tsx
+@@ -5 +4,0 @@ import type * as React from 'react'
+-<<<<<<< ours
+@@ -7,12 +5,0 @@ import { memo, useCallback, useId, useMemo, useRef, useState, useSyncExternalSto
+-=======
+-import {
+-  memo,
+-  useCallback,
+-  useId,
+-  useLayoutEffect,
+-  useMemo,
+-  useRef,
+-  useState,
+-  useSyncExternalStore
+-} from 'react'
+->>>>>>> theirs
+@@ -196 +182,0 @@ function chatThreadKey(storedId: string | null, runtimeId: string | null, fallba
+-<<<<<<< ours
+@@ -202,12 +187,0 @@ function chatThreadKey(storedId: string | null, runtimeId: string | null, fallba
+-function useMessagesWhileVisible($messages: ReadableAtom<ChatMessage[]>, enabled = true): ChatMessage[] {
+-  const visible = usePaneVisible()
+-  const live = visible && enabled
+-  const heldRef = useRef<ChatMessage[] | null>(null)
+-
+-  const subscribe = useCallback(
+-    (onChange: () => void) => (live ? $messages.listen(onChange) : () => undefined),
+-    [$messages, live]
+-  )
+-=======
+- * commit on reveal, before any passive subscription effect can run.
+- */
+@@ -220,11 +194 @@ function useMessagesWhileVisible(
+-  const frozen = useRef<{ owner: TranscriptOwner; messages: ChatMessage[] } | null>(null)
+-  const subscribe = useCallback((notify: () => void) => (live ? $messages.listen(notify) : () => {}), [$messages, live])
+-  const messages = useSyncExternalStore(subscribe, () => {
+-    if (live || !frozen.current) {
+-      return $messages.get()
+-    }
+-
+-    // The primary route may move while a page covers it. Never re-tag the
+-    // previous chat's frozen rows as belonging to the new destination.
+-    return matchesTranscriptOwner(owner, frozen.current.owner) ? frozen.current.messages : NO_MESSAGES
+-  })
++  const heldRef = useRef<{ messages: ChatMessage[]; owner: TranscriptOwner } | null>(null)
+@@ -232,4 +196,4 @@ function useMessagesWhileVisible(
+-  useLayoutEffect(() => {
+-    frozen.current = { owner, messages }
+-  }, [messages, owner])
+->>>>>>> theirs
++  const subscribe = useCallback(
++    (onChange: () => void) => (live ? $messages.listen(onChange) : () => undefined),
++    [$messages, live]
++  )
+@@ -239 +203 @@ function useMessagesWhileVisible(
+-      heldRef.current = $messages.get()
++      heldRef.current = { messages: $messages.get(), owner }
+@@ -242,2 +206,4 @@ function useMessagesWhileVisible(
+-    return heldRef.current
+-  }, [$messages, live])
++    // The primary route may move while a page covers it. Never re-tag the
++    // previous chat's held rows as belonging to the new destination.
++    return matchesTranscriptOwner(owner, heldRef.current.owner) ? heldRef.current.messages : NO_MESSAGES
++  }, [$messages, live, owner])
+@@ -298,4 +264,7 @@ function useTranscriptScope(
+-  const composerScope = useChatAgentScope(storedId, parentScope, {
+-    connectionId: ownerConnection,
+-    profile: ownerProfile
+-  })
++  const resumedOwner = useResumedChatOwner(runtimeId, storedId)
++  const composerScope = useChatAgentScope(
++    storedId,
++    parentScope,
++    { connectionId: ownerConnection, profile: ownerProfile },
++    routeOwner ? undefined : resumedOwner
++  )
+@@ -366,16 +334,0 @@ export function ChatRuntimeBoundary({
+-<<<<<<< ours
+-  // A main-pane chat can keep the active profile while belonging to another
+-  // agent. Publish that chat's owner as a matched pair for naming and voice
+-  // playback; a tile's scope already names its owner and is kept as is.
+-  const parentScope = useComposerScope()
+-  const resumedOwner = useResumedChatOwner(runtimeId, storedId)
+-
+-  const chatScope = useChatAgentScope(
+-    storedId,
+-    parentScope,
+-    { connectionId: ownerConnection, profile: ownerProfile },
+-    routeOwner ? undefined : resumedOwner
+-  )
+-
+-=======
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/session-tile.tsx b/apps/desktop/src/app/chat/session-tile.tsx
+index 9149a56041bd0325b1421b50eaadf55f4e4dd5d4..5b4eb96b4340484c4a9470767c55c50cdff0f352 100644
+--- a/apps/desktop/src/app/chat/session-tile.tsx
++++ b/apps/desktop/src/app/chat/session-tile.tsx
+@@ -20,3 +19,0 @@ import { atom, computed, type ReadableAtom } from 'nanostores'
+-<<<<<<< ours
+-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+-=======
+@@ -24 +20,0 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
+->>>>>>> theirs
+@@ -282 +277,0 @@ export function sessionTileContent(
+-<<<<<<< ours
+@@ -284,6 +278,0 @@ export function buildTileView(storedSessionId: string, $heldRuntimeId: ReadableA
+-  const $boundRuntimeId = computed(
+-    $sessionTiles,
+-    tiles => tiles.find(t => t.storedSessionId === storedSessionId)?.runtimeId ?? null
+-  )
+-=======
+-function buildTileView(storedSessionId: string, $heldRuntimeId: ReadableAtom<null | string>): SessionView {
+@@ -291 +279,0 @@ function buildTileView(storedSessionId: string, $heldRuntimeId: ReadableAtom<nul
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/redesign/portal-conversation-header.tsx b/apps/desktop/src/app/redesign/portal-conversation-header.tsx
+index 90c957d2c96a1eaaa92ba81e11563ca9866a7ea9..95dba49528f4c609142a384d91c0de9278e1f0d2 100644
+--- a/apps/desktop/src/app/redesign/portal-conversation-header.tsx
++++ b/apps/desktop/src/app/redesign/portal-conversation-header.tsx
+@@ -7,4 +6,0 @@ import { toggleTerminalPane } from '@/app/right-sidebar/terminal/reveal-focus'
+-<<<<<<< ours
+-import { $workspaceIsPage, appViewForPath, isOverlayView, SETTINGS_ROUTE } from '@/app/routes'
+-import { CompactNavButton, CompactNavRow } from '@/app/shell/compact-nav'
+-=======
+@@ -12,2 +8 @@ import { $workspaceIsPage, SETTINGS_ROUTE } from '@/app/routes'
+-import { $openSheet, toggleShellSheet } from '@/app/shell/shell-sheet'
+->>>>>>> theirs
++import { CompactNavButton, CompactNavRow } from '@/app/shell/compact-nav'
+@@ -85 +79,0 @@ export function usePortalConversation(paneId: string) {
+-<<<<<<< ours
+@@ -116,19 +109,0 @@ function CloseConversationPane({ groupId }: { groupId: string }) {
+-=======
+-function shouldShowCompactWorkspacePageNav(opts: {
+-  active: string
+-  compact: boolean
+-  minimized?: boolean
+-  page: boolean
+-  pageHasNavToggle: boolean
+-  portal: boolean
+-  visible: boolean
+-}): boolean {
+-  return (
+-    opts.portal &&
+-    opts.compact &&
+-    !opts.minimized &&
+-    opts.active === 'workspace' &&
+-    opts.page &&
+-    opts.visible &&
+-    !opts.pageHasNavToggle
+->>>>>>> theirs
+@@ -335 +309,0 @@ export const usePortalZoneHeader: ZoneHeaderHook = (node, options) => {
+-<<<<<<< ours
+@@ -339,22 +313 @@ export const usePortalZoneHeader: ZoneHeaderHook = (node, options) => {
+-    const compactPage = portal && compact && !node.minimized && !isOverlayView(appViewForPath(pathname))
+-=======
+-    if (
+-      shouldShowCompactWorkspacePageNav({
+-        active: options.active,
+-        compact,
+-        minimized: node.minimized,
+-        page,
+-        pageHasNavToggle,
+-        portal,
+-        visible
+-      })
+-    ) {
+-      return {
+-        conversationBar: false,
+-        conversationHeader: null,
+-        headerLeading: <PortalCompactPageNavToggle />,
+-        stripless: true,
+-        stripVisible: strip
+-      }
+-    }
+->>>>>>> theirs
++    const compactPage = portal && compact && !node.minimized && visible
+@@ -519 +471,0 @@ export function PortalConversationHeader({ paneId }: { paneId: string }) {
+-<<<<<<< ours
+@@ -524,13 +475,0 @@ function PortalCompactChatsButton() {
+-=======
+-/** Leading left menu trigger for Engineer mode at compact (<640px) widths, replacing the trailing
+- *  sidebar button so mobile chat headers follow [Menu] · [Title/tabs] · [Tools] (HADESK-367). */
+-function PortalCompactNavToggle({ paneId }: { paneId: string }) {
+-  const { t } = useI18n()
+-  const { left } = useSidebarEdges()
+-
+-  if (!useConversationToolsVisible(paneId)) {
+-    return null
+-  }
+-
+-  const label = left.open ? t.simplifiedAgents.hideChats : t.simplifiedAgents.showChats
+->>>>>>> theirs
+@@ -550,4 +489 @@ function PortalCompactNavToggle({ paneId }: { paneId: string }) {
+-  const { pathname } = useLocation()
+-  const page = useStore($workspaceIsPage)
+-
+-  if (isOverlayView(appViewForPath(pathname)) || (paneId === 'workspace' && page)) {
++  if (!useConversationToolsVisible(paneId)) {
+diff --git a/apps/desktop/src/app/redesign/portal-zone-header.test.tsx b/apps/desktop/src/app/redesign/portal-zone-header.test.tsx
+index 36d5b7933e74f2677dcd8c0f2a1cd984f3af4ed4..2331f3675376970aeb0782488ffcf448e3768f31 100644
+--- a/apps/desktop/src/app/redesign/portal-zone-header.test.tsx
++++ b/apps/desktop/src/app/redesign/portal-zone-header.test.tsx
+@@ -340 +339,0 @@ it('keeps a visible chat switcher in Simple mode for stacked group chat tabs and
+-<<<<<<< ours
+@@ -342 +340,0 @@ it('keeps a visible chat switcher in Simple mode for stacked group chat tabs and
+-=======
+@@ -344,2 +341,0 @@ it('keeps a visible chat switcher in Simple mode for stacked group chat tabs and
+-    expect(header(container)?.style.height).toBe('var(--portal-chat-bar-height)')
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/session/hooks/use-route-resume.test.tsx b/apps/desktop/src/app/session/hooks/use-route-resume.test.tsx
+index 64ad1f35ac2f35aa331a9764342ee9c9870a1402..212ed8a71130c461cf59ed1cdb317bd3e02bd91c 100644
+--- a/apps/desktop/src/app/session/hooks/use-route-resume.test.tsx
++++ b/apps/desktop/src/app/session/hooks/use-route-resume.test.tsx
+@@ -73,2 +72,0 @@ describe('useRouteResume', () => {
+-<<<<<<< ours
+-=======
+@@ -141,56 +138,0 @@ describe('useRouteResume', () => {
+-  it('does not resume stale routed session A while the create guard holds selection on B (#66057)', () => {
+-    // createBackendSessionForSend updates refs/atoms to B and navigates, but the
+-    // router can still report A for a tick. While creatingSessionRef is true,
+-    // stuckOnRoutedSession must NOT treat that as "stranded on A" and call
+-    // resumeSession(A) (jump-back bug).
+-    const resumeSession = vi.fn(async () => undefined)
+-    const startFreshSessionDraft = vi.fn()
+-    const activeSessionIdRef: MutableRefObject<null | string> = { current: 'runtime-B' }
+-    const creatingSessionRef = { current: true }
+-    const runtimeIdByStoredSessionIdRef = { current: new Map([['session-B', 'runtime-B']]) }
+-    const selectedStoredSessionIdRef: MutableRefObject<null | string> = { current: 'session-B' }
+-
+-    const { rerender } = render(
+-      <RouteResumeHarness
+-        activeSessionId="runtime-A"
+-        activeSessionIdRef={{ current: 'runtime-A' }}
+-        creatingSessionRef={{ current: false }}
+-        currentView="chat"
+-        freshDraftReady={false}
+-        gatewayState="open"
+-        locationPathname="/session-A"
+-        resumeSession={resumeSession}
+-        routedSessionId="session-A"
+-        runtimeIdByStoredSessionIdRef={{ current: new Map([['session-A', 'runtime-A']]) }}
+-        selectedStoredSessionId="session-A"
+-        selectedStoredSessionIdRef={{ current: 'session-A' }}
+-        startFreshSessionDraft={startFreshSessionDraft}
+-      />
+-    )
+-
+-    expect(resumeSession).not.toHaveBeenCalled()
+-
+-    // Simulate post-create: refs/atoms already on B, route still on A, create
+-    // guard still held until the router catches up.
+-    rerender(
+-      <RouteResumeHarness
+-        activeSessionId="runtime-B"
+-        activeSessionIdRef={activeSessionIdRef}
+-        creatingSessionRef={creatingSessionRef}
+-        currentView="chat"
+-        freshDraftReady={false}
+-        gatewayState="open"
+-        locationPathname="/session-A"
+-        resumeSession={resumeSession}
+-        routedSessionId="session-A"
+-        runtimeIdByStoredSessionIdRef={runtimeIdByStoredSessionIdRef}
+-        selectedStoredSessionId="session-B"
+-        selectedStoredSessionIdRef={selectedStoredSessionIdRef}
+-        startFreshSessionDraft={startFreshSessionDraft}
+-      />
+-    )
+-
+-    expect(resumeSession).not.toHaveBeenCalled()
+-  })
+-
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/session/hooks/use-route-resume.ts b/apps/desktop/src/app/session/hooks/use-route-resume.ts
+index a861302e002a7c0d1349ae1db2a8b03cfeac04e5..4df92c4558b9eadb8d7b2f1c8fb0619e355d0126 100644
+--- a/apps/desktop/src/app/session/hooks/use-route-resume.ts
++++ b/apps/desktop/src/app/session/hooks/use-route-resume.ts
+@@ -31,0 +32 @@ import { markSelectionRestore } from '@/store/session-states'
++import { relayedWindowOwnerRoute, secondaryWindowOwnerRoute } from '@/store/windows'
+@@ -156 +156,0 @@ function reconcileResumeVisit(
+-<<<<<<< ours
+@@ -158 +158,2 @@ function reconcileResumeVisit(
+-  activeSessionId: string | null
++  activeSessionId: string | null,
++  joined: boolean
+@@ -164,2 +165 @@ function reconcileResumeVisit(
+-    Boolean(cachedRuntime) &&
+-    cachedRuntime === activeSessionId
++    (joined || (Boolean(cachedRuntime) && cachedRuntime === activeSessionId))
+@@ -176,11 +175,0 @@ function reconcileResumeVisit(
+-=======
+-  cachedRuntime: string | undefined,
+-  activeSessionId: string | null,
+-  joined: boolean
+-): boolean {
+-  return (
+-    !ownerChangedOnSamePath &&
+-    routedSessionId === selectedStoredSessionId &&
+-    (joined || (Boolean(cachedRuntime) && cachedRuntime === activeSessionId))
+-  )
+->>>>>>> theirs
+@@ -615 +604,2 @@ export function useRouteResume({
+-      activeSessionIdRef.current
++      activeSessionIdRef.current,
++      navigation === 'joined'
+@@ -627,14 +616,0 @@ export function useRouteResume({
+-<<<<<<< ours
+-=======
+-      const cachedRuntime = runtimeIdByStoredSessionIdRef.current.get(routedSessionId)
+-
+-      const alreadyActive = isRoutedSessionAlreadyActive(
+-        ownerChangedOnSamePath,
+-        routedSessionId,
+-        selectedStoredSessionIdRef.current,
+-        cachedRuntime,
+-        activeSessionIdRef.current,
+-        navigation === 'joined'
+-      )
+-
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/session/hooks/use-session-state-cache.test.tsx b/apps/desktop/src/app/session/hooks/use-session-state-cache.test.tsx
+index 0e64dd0ad3d3fc3666650f9ac9c3860089c8714e..876bd16fcd77670a0e12b3d50d34d68c1866255b 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-state-cache.test.tsx
++++ b/apps/desktop/src/app/session/hooks/use-session-state-cache.test.tsx
+@@ -1446 +1446 @@ describe('useSessionStateCache — parked tiles release their warm transcript (#
+-    $sessionTiles.set([{ runtimeId: runtime, storedSessionId: stored }])
++    $sessionTiles.set([{ storedSessionId: stored }])
+@@ -1495,5 +1494,0 @@ describe('useSessionStateCache — parked tiles release their warm transcript (#
+-    // The pane resumes only when it has no binding. Keep the tab, not a
+-    // runtime pointing at the empty status-only projection on remount.
+-    act(() => setZoneParkedTiles('parked-zone', []))
+-    expect($sessionTiles.get()).toMatchObject([{ storedSessionId: stored }])
+-    expect($sessionTiles.get()[0]?.runtimeId).toBeUndefined()
+@@ -1556 +1550,0 @@ describe('useSessionStateCache — parked tiles release their warm transcript (#
+-    expect($sessionTiles.get()[0]?.runtimeId).toBe(runtime)
+diff --git a/apps/desktop/src/app/session/hooks/use-session-state-cache.ts b/apps/desktop/src/app/session/hooks/use-session-state-cache.ts
+index f7636c8b3659d40e294780403eb73d48328fe81e..66c4a8d5e72638e8f8407dfb089b8a54bda12c84 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-state-cache.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-state-cache.ts
+@@ -43,2 +43 @@ import {
+-  releaseSessionTranscript,
+-  unbindTileRuntime
++  releaseSessionTranscript
+@@ -235 +233,0 @@ export function useSessionStateCache({
+-<<<<<<< ours
+@@ -250,6 +247,0 @@ export function useSessionStateCache({
+-=======
+-        releaseSessionTranscript(runtimeId, state)
+-        // A parked tab outlives its evicted history. Leaving this binding in
+-        // place makes the remounted pane treat a status-only row as hydrated.
+-        unbindTileRuntime(runtimeId)
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx b/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx
+index 7d2c79ce37a76ee212660a4f244c32651b431fc3..2d8411eba7d8b0ee0a1b20d3a51c2d708dbc7be4 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx
+@@ -533,2 +532,0 @@ describe('list session-scroll restore', () => {
+-<<<<<<< ours
+-=======
+@@ -573,85 +570,0 @@ describe('list session-scroll restore', () => {
+-  it('re-pins a following view when the composer grows while a turn is running (#118482, #171390)', async () => {
+-    // Typing in the composer grows the clearance spacer, not the transcript. That is
+-    // layout: a following view (no reader input moved it up) re-pins so the newest
+-    // rows stay above the composer. A reader who scrolled up is never moved.
+-    const previousObserver = globalThis.ResizeObserver
+-    const observers = new Set<{ callback: ResizeObserverCallback; targets: Set<Element> }>()
+-
+-    vi.stubGlobal(
+-      'ResizeObserver',
+-      class {
+-        targets = new Set<Element>()
+-        constructor(public callback: ResizeObserverCallback) {
+-          observers.add(this)
+-        }
+-        observe(target: Element) {
+-          this.targets.add(target)
+-        }
+-        unobserve(target: Element) {
+-          this.targets.delete(target)
+-        }
+-        disconnect() {
+-          this.targets.clear()
+-        }
+-      }
+-    )
+-
+-    const { container, unmount } = render(
+-      <ScrollHarness clampToComposer isRunning messages={sessionMessages('clr')} sessionKey="clr" />
+-    )
+-
+-    const vp = viewportEl(container)
+-    const clearance = vp.querySelector('[data-slot="aui_composer-clearance"]')
+-
+-    // Only rendered when the transcript is clamped to the composer; without the
+-    // spacer there is no composer-only resize to distinguish from row growth.
+-    if (!clearance) {
+-      unmount()
+-      vi.stubGlobal('ResizeObserver', previousObserver)
+-
+-      return
+-    }
+-
+-    await settleScroll(10)
+-    const atBottom = vp.scrollTop
+-
+-    // Composer-only growth: the spacer absorbs the whole scrollHeight delta.
+-    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+-      configurable: true,
+-      get() {
+-        return this.getAttribute?.('data-slot') === 'aui_composer-clearance' ? CLIENT_H + 168 : CLIENT_H
+-      }
+-    })
+-    scrollHeightValue += 168
+-
+-    try {
+-      act(() => {
+-        for (const observer of [...observers]) {
+-          const targets = [...observer.targets].filter(el => el.getAttribute('data-slot') === 'aui_thread-content')
+-
+-          if (targets.length) {
+-            observer.callback(
+-              targets.map(target => ({ target, contentRect: { height: scrollHeightValue } })) as ResizeObserverEntry[],
+-              observer as unknown as ResizeObserver
+-            )
+-          }
+-        }
+-      })
+-
+-      await settleScroll(5)
+-      // #171390 (maintainer rule): while following, composer growth is layout and re-pins to the
+-      // bottom instead of letting the draft push the newest rows under the composer.
+-      expect(vp.scrollTop).toBe(atBottom + 168)
+-    } finally {
+-      Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+-        configurable: true,
+-        get() {
+-          return CLIENT_H
+-        }
+-      })
+-      unmount()
+-      vi.stubGlobal('ResizeObserver', previousObserver)
+-    }
+-  })
+-
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list.tsx b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+index d5ba9901f23d81817a70297586fcb550b7f489e8..8c294c257e6957fbf36b0e5adf84ce413b157d98 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+@@ -65 +64,0 @@ import { useThreadBottomFollow } from './use-thread-bottom-follow'
+-<<<<<<< ours
+@@ -67,4 +66 @@ import { hasInlineEditor, useThreadResizePin } from './use-thread-resize-pin'
+-=======
+-import { useThreadResizePin } from './use-thread-resize-pin'
+-import { useThreadRunStartSnap } from './use-thread-run-start-snap'
+->>>>>>> theirs
++import { shouldSnapOnRunStart, useThreadRunStartSnap } from './use-thread-run-start-snap'
+diff --git a/apps/desktop/src/components/assistant-ui/thread/timeline-rail.test.tsx b/apps/desktop/src/components/assistant-ui/thread/timeline-rail.test.tsx
+index 47f63e4c3d6f5e65d164cf164f84b73890931d67..0c7d65d82a986d4b910973e529e87990f1dcd517 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/timeline-rail.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/timeline-rail.test.tsx
+@@ -56,9 +55,0 @@ describe('TimelineRail', () => {
+-<<<<<<< ours
+-=======
+-  it('bounds mounted buttons for thousands of prompts', () => {
+-    const view = render(<TimelineRail activeIndex={0} entries={entries} loadingId={null} onJump={vi.fn()} />)
+-
+-    expect(view.container.querySelectorAll('button').length).toBeGreaterThan(0)
+-    expect(view.container.querySelectorAll('button').length).toBeLessThan(60)
+-  })
+-
+@@ -84 +74,0 @@ describe('TimelineRail', () => {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/timeline.tsx b/apps/desktop/src/components/assistant-ui/thread/timeline.tsx
+index 49f360ab7a51912325adf0862745ad7e80433ed8..908a96b26f4e7d9b46f9bce38971ebe57a3475dd 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/timeline.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/timeline.tsx
+@@ -82,22 +81,0 @@ const ActiveThreadTimeline: FC = () => {
+-<<<<<<< ours
+-    const rows: TimelineSourceMessage[] = all.length
+-      ? all
+-          .filter(m => m.role === 'user')
+-          .map(m => ({
+-            id: m.id,
+-            rowId: m.rowId,
+-            role: m.role,
+-            text: messageContentText(m.parts),
+-            legacyProcessNotice: m.legacyProcessNotice
+-          }))
+-      : auiRef.current
+-          .thread()
+-          .getState()
+-          .messages.filter(m => m.role === 'user')
+-          .map(m => ({
+-            id: m.id,
+-            role: m.role,
+-            text: messageContentText(m.content),
+-            legacyProcessNotice: m.metadata?.custom?.legacyProcessNotice === true
+-          }))
+-=======
+@@ -108 +86,7 @@ const ActiveThreadTimeline: FC = () => {
+-            .map(m => ({ id: m.id, rowId: m.rowId, role: m.role, text: messageContentText(m.parts) }))
++            .map(m => ({
++              id: m.id,
++              rowId: m.rowId,
++              role: m.role,
++              text: messageContentText(m.parts),
++              legacyProcessNotice: m.legacyProcessNotice
++            }))
+@@ -113,2 +97,6 @@ const ActiveThreadTimeline: FC = () => {
+-            .map(m => ({ id: m.id, role: m.role, text: messageContentText(m.content) }))
+->>>>>>> theirs
++            .map(m => ({
++              id: m.id,
++              role: m.role,
++              text: messageContentText(m.content),
++              legacyProcessNotice: m.metadata?.custom?.legacyProcessNotice === true
++            }))
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+index e0cf8737ce8e90577443be4a2f340658da35172c..9b62a05b3de1c9d02d3e67c8b88a0b3e2439e6d5 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+@@ -440,2 +440,6 @@ export function useThreadResizePin({
+-<<<<<<< ours
+-      const up = top < lastTop && (navigating || readerMoved(el, 'up'))
++      // A prepend can advance the viewport before its scroll event arrives.
++      // Compare fresh upward input with the position just before that gesture.
++      const input = readerInput.get(el)
++      const movedUp = top < lastTop || (input && input !== consumedInput && input.direction === 'up' && top < input.top)
++
++      const up = movedUp && (navigating || readerMoved(el, 'up'))
+@@ -448,10 +451,0 @@ export function useThreadResizePin({
+-=======
+-      // A prepend can advance the viewport before its scroll event arrives.
+-      // Compare fresh upward input with the position just before that gesture.
+-      const input = readerInput.get(el)
+-      const movedUp = top < lastTop || (input && input !== consumedInput && input.direction === 'up' && top < input.top)
+-
+-      if (movedUp && !atEnd && (navigating || readerMoved(el, 'up'))) {
+-        hold.set(true)
+-      } else if (hold.active && atEnd && top > lastTop && (navigating || readerMoved(el, 'down'))) {
+->>>>>>> theirs
+@@ -496 +490 @@ export function useThreadResizePin({
+-      // An upward gesture breaks the lock synchronously; allow 1px rounding.
++      // An upward gesture breaks the lock synchronously; allow for rounding.
+@@ -508 +502 @@ export function useThreadResizePin({
+-        top >= previousBottom - 1 &&
++        top >= previousBottom - threadScrollEndTolerance() &&
+diff --git a/apps/desktop/src/components/ui/pane-tab.test.tsx b/apps/desktop/src/components/ui/pane-tab.test.tsx
+index fae25e8962584c85ae9b8d9070c2354d87988981..6e935b3a95590b180b69ccab8c6939272dd2db2d 100644
+--- a/apps/desktop/src/components/ui/pane-tab.test.tsx
++++ b/apps/desktop/src/components/ui/pane-tab.test.tsx
+@@ -541,2 +540,0 @@ describe('clipped tab title fade marker', () => {
+-<<<<<<< ours
+-=======
+@@ -586,16 +583,0 @@ describe('clipped tab title fade marker', () => {
+-  it('marks a clipped title so the strip can fade its trailing edge', () => {
+-    render(strip(<PaneTabLabel>{title}</PaneTabLabel>))
+-
+-    const label = screen.getByText(title)
+-
+-    // No layout in jsdom: a fresh box reports no overflow.
+-    expect(label.hasAttribute('data-truncated')).toBe(false)
+-
+-    const observer = resizeObserving(label)
+-    setBox(label, 420, 120)
+-    act(() => observer.fire())
+-
+-    expect(label.getAttribute('data-truncated')).toBe('true')
+-  })
+-
+->>>>>>> theirs

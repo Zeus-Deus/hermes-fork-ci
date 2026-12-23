@@ -1,0 +1,250 @@
+diff --git a/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx b/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
+index 399ecff27b1773a57b1b2d129442681401fb62e8..a075c006fce5457ecfae006ce134803fa60441b9 100644
+--- a/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
++++ b/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
+@@ -8,0 +9 @@ import { coalesceToolOnlyAssistants, createToolMergeCache, toRuntimeMessage } fr
++import { $shellChoice } from '@/store/shell-variant'
+@@ -16,0 +18 @@ afterEach(() => {
++  $shellChoice.set(null)
+@@ -20,0 +23 @@ it('keeps an explanation before a sign-in call visible when work folds, live and
++  $shellChoice.set(false) // Classic's turn-level disclosure
+diff --git a/apps/desktop/src/components/assistant-ui/thread/activity-history.test.tsx b/apps/desktop/src/components/assistant-ui/thread/activity-history.test.tsx
+index b098bb07179f21ace5f5772dcbaa56ff53648dd3..3f0cedc2d2cc498f6b0deb98ac770c615d966de9 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/activity-history.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/activity-history.test.tsx
+@@ -72,0 +73 @@ it('does not reclassify mixed, quoted, submitted or incomplete prompts or surfac
++      display_metadata: JSON.stringify({ presentation: 'notice' }),
+diff --git a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+index e3091e38460871ad1e64a3010160ac06420326de..0ad0caad0781ae70e7ff63371b2f235ec242f45c 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+@@ -16,3 +15,0 @@ import { receiptRows, renderedRowIds, responseKeys, TranscriptRowKeysContext } f
+-<<<<<<< ours
+-import { threadMessageIndex } from './thread-message-index'
+-=======
+@@ -20 +17 @@ import { TaskHistory } from './task-history'
+->>>>>>> theirs
++import { threadMessageIndex } from './thread-message-index'
+@@ -66,0 +64,5 @@ export function answersDeliveredResult(messages: readonly (GroupMessage & { id:
++    // A saved task list joins the response, but the reply still answers the prompt before it.
++    if (message.metadata?.custom?.asyncResultKind === 'checkpoint') {
++      continue
++    }
++
+diff --git a/apps/desktop/src/components/assistant-ui/thread/system-message.tsx b/apps/desktop/src/components/assistant-ui/thread/system-message.tsx
+index 22a4e0b172651728a3cab2a1b0d3add81509cd35..58e117944720c7c309d2425ac2c702281f594cbe 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/system-message.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/system-message.tsx
+@@ -11 +10,0 @@ import { ReviewNote } from '@/components/assistant-ui/thread/review-note'
+-<<<<<<< ours
+@@ -13 +11,0 @@ import { ScheduledReport } from '@/components/assistant-ui/thread/scheduled-repo
+-=======
+@@ -15 +12,0 @@ import { InTaskHistory, TaskHistory } from '@/components/assistant-ui/thread/tas
+->>>>>>> theirs
+@@ -227,6 +224,2 @@ const FailedTurnRetryNotice: FC<{
+-function isActivityNotice(kind: unknown): kind is 'checkpoint' | 'notification' {
+-  return kind === 'checkpoint' || kind === 'notification'
+-}
+-
+-function ActivityNotice({ kind, text }: { kind: 'checkpoint' | 'notification'; text: string }) {
+-  const { t } = useI18n()
++/** A task list saved at a context compression: its original text, behind the Checkpoints line. */
++function CheckpointNotice({ text }: { text: string }) {
+@@ -235,18 +228 @@ function ActivityNotice({ kind, text }: { kind: 'checkpoint' | 'notification'; t
+-  if (kind === 'checkpoint') {
+-    const checkpoint = (
+-      <MessagePrimitive.Root
+-        className="w-full min-w-0 self-start py-1"
+-        data-role="system"
+-        data-slot="aui_system-message-root"
+-      >
+-        <MessageTimelineTimestamp />
+-        <pre className="whitespace-pre-wrap wrap-anywhere rounded-lg bg-muted/40 p-3 text-xs leading-relaxed">
+-          {text}
+-        </pre>
+-      </MessagePrimitive.Root>
+-    )
+-
+-    return grouped ? checkpoint : <TaskHistory count={1}>{checkpoint}</TaskHistory>
+-  }
+-
+-  return (
++  const checkpoint = (
+@@ -254 +230 @@ function ActivityNotice({ kind, text }: { kind: 'checkpoint' | 'notification'; t
+-      className="w-full min-w-0 self-start"
++      className="w-full min-w-0 self-start py-1"
+@@ -258 +234,4 @@ function ActivityNotice({ kind, text }: { kind: 'checkpoint' | 'notification'; t
+-      <BackgroundResult process report={text} text={t.statusStack.backgroundTask} />
++      <MessageTimelineTimestamp />
++      <pre className="whitespace-pre-wrap wrap-anywhere rounded-lg bg-muted/40 p-3 text-xs leading-relaxed">
++        {text}
++      </pre>
+@@ -260,0 +240,2 @@ function ActivityNotice({ kind, text }: { kind: 'checkpoint' | 'notification'; t
++
++  return grouped ? checkpoint : <TaskHistory count={1}>{checkpoint}</TaskHistory>
+@@ -267 +247,0 @@ const SystemMessageBody: FC = () => {
+-<<<<<<< ours
+@@ -270,4 +249,0 @@ const SystemMessageBody: FC = () => {
+-=======
+-  const kind = useAuiState(s => s.message.metadata.custom?.asyncResultKind)
+-  const processResult = kind === 'process'
+->>>>>>> theirs
+@@ -299,2 +275,2 @@ const SystemMessageBody: FC = () => {
+-  if (isActivityNotice(kind)) {
+-    return <ActivityNotice kind={kind} text={text} />
++  if (resultKind === 'checkpoint') {
++    return <CheckpointNotice text={text} />
+diff --git a/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.prose.test.tsx b/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.prose.test.tsx
+index a7c722940a4d482143bd31c73e699b3a36f6f728..a8682a5b93bddec68c40c0a1f70dfd22029ea01f 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.prose.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.prose.test.tsx
+@@ -5,0 +6 @@ import { $activeSessionId } from '@/store/session'
++import { $shellChoice } from '@/store/shell-variant'
+@@ -43,0 +45 @@ beforeEach(() => {
++  $shellChoice.set(false) // Classic's turn-level disclosure
+@@ -50,0 +53 @@ afterEach(() => {
++  $shellChoice.set(null)
+diff --git a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+index 6eb38a6b846f9700bf38532579d48e8358552a12..6e31c713302a96161364376555ab07509b6b17e3 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+@@ -1565,3 +1564,0 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+-<<<<<<< ours
+-      .map(part => (part.type === 'tool-call' ? toolGroupKey(part) : ''))
+-=======
+@@ -1572,2 +1569,3 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+-        const key = toolGroupKey(part.toolName, part.args)
+-        if (!groupActivity || isCardTool(key)) {
++        const key = toolGroupKey(part)
++        const { toolName } = toolGroupPart(key)
++        if (!groupActivity || isCardTool(toolName)) {
+@@ -1581 +1579 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+-        if (isSilentTool(key) || !completedSuccessfully(part)) {
++        if (isSilentTool(toolName) || !completedSuccessfully(part)) {
+@@ -1587 +1584,0 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+->>>>>>> theirs
+diff --git a/apps/desktop/src/lib/chat-messages/hydration.ts b/apps/desktop/src/lib/chat-messages/hydration.ts
+index b50761afaf8cdb0e5e43dab156e60b8681962f2a..382c501dfa1bee791f6c57fdcc57e74fed37cfc0 100644
+--- a/apps/desktop/src/lib/chat-messages/hydration.ts
++++ b/apps/desktop/src/lib/chat-messages/hydration.ts
+@@ -251 +251 @@ function transcriptContent(
+-  return role === 'user' && !displayKind && LEGACY_HEARTBEAT_ROW_RE.test(content.trim()) ? null : content
++  return role === 'user' && LEGACY_HEARTBEAT_ROW_RE.test(content.trim()) ? null : content
+@@ -257,9 +257,8 @@ function transcriptContent(
+-function activityKind(message: SessionMessage): ChatMessage['asyncResultKind'] {
+-  if (message.role !== 'user') {
+-    return undefined
+-  }
+-  if (message.display_kind === 'internal_notification') {
+-    return 'notification'
+-  }
+-  if (message.display_kind || message.display_metadata || message.display_content !== undefined) {
+-    return undefined
++function isTaskCheckpoint(message: SessionMessage): boolean {
++  if (
++    message.role !== 'user' ||
++    message.display_kind ||
++    message.display_metadata ||
++    message.display_content !== undefined
++  ) {
++    return false
+@@ -273 +272 @@ function activityKind(message: SessionMessage): ChatMessage['asyncResultKind'] {
+-    return undefined
++    return false
+@@ -282 +281 @@ function activityKind(message: SessionMessage): ChatMessage['asyncResultKind'] {
+-    return undefined
++    return false
+@@ -290 +289 @@ function activityKind(message: SessionMessage): ChatMessage['asyncResultKind'] {
+-      return undefined
++      return false
+@@ -295 +294 @@ function activityKind(message: SessionMessage): ChatMessage['asyncResultKind'] {
+-  return active ? 'checkpoint' : undefined
++  return active
+@@ -588,55 +586,0 @@ function messageReactions(metadata: SessionMessage['display_metadata']): Message
+-<<<<<<< ours
+-=======
+-function activityFields(
+-  message: SessionMessage,
+-  content: unknown,
+-  activity: ChatMessage['asyncResultKind']
+-): Pick<ChatMessage, 'asyncResult' | 'asyncResultKind'> {
+-  if (activity) {
+-    return { asyncResultKind: activity }
+-  }
+-  if (message.display_kind !== 'async_delegation_complete' && message.display_kind !== 'process_complete') {
+-    return {}
+-  }
+-
+-  return {
+-    asyncResult: asyncResultBody(displayContentForMessage(message.role, message.content || content)),
+-    ...(message.display_kind === 'process_complete' ? { asyncResultKind: 'process' as const } : {})
+-  }
+-}
+-
+-// Only parse producer-owned boundaries, never render the model's task preamble.
+-// Older backends can persist an unwrapped result rather than an envelope.
+-function asyncResultBody(content: string): string | undefined {
+-  let bodies = [content]
+-
+-  if (content.startsWith('[IMPORTANT: ')) {
+-    // Background-process completion: one `[IMPORTANT: …]` block per process, a batch header first.
+-    bodies = content
+-      .split(/\n\n(?=\[IMPORTANT: )/)
+-      .map(block => block.replace(/^\[IMPORTANT:\s*/, '').replace(/\]$/, ''))
+-      .filter(block => !/^\d+ background processes completed\./.test(block))
+-  } else if (content.startsWith('[ASYNC DELEGATION')) {
+-    if (content.startsWith('[ASYNC DELEGATION BATCH COMPLETE')) {
+-      // Task goals can span lines; stopping at a newline leaks the next goal and transcript footer.
+-      bodies = content.split(/^--- [✓✗⚠] TASK \d+\/\d+(?:: [\s\S]*?)? {2}\(status=[^\n]*\) ---\r?\n/gm).slice(1)
+-    } else {
+-      const result = content.match(/^--- (?:RESULT|ERROR) ---\r?\n/m)
+-      bodies = result ? [content.slice(result.index! + result[0].length)] : []
+-    }
+-  }
+-
+-  return (
+-    bodies
+-      .map(body => {
+-        const output = body.startsWith('Cron job ') ? body.match(/^--- JOB OUTPUT ---\r?\n/m) : null
+-        const result = output ? body.slice(output.index! + output[0].length) : body
+-
+-        return result.replace(/\nFull live transcript \(complete tool\/assistant trace\): [^\n]*\n*$/, '').trim()
+-      })
+-      .filter(Boolean)
+-      .join('\n\n') || undefined
+-  )
+-}
+-
+->>>>>>> theirs
+@@ -960,6 +904,2 @@ export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
+-<<<<<<< ours
+-    const displayRole = isNoticeRow(message) ? 'system' : message.role
+-=======
+-    const activity = activityKind(message)
+-    const displayRole = activity || isMachineNotice(message.display_kind) ? 'system' : message.role
+->>>>>>> theirs
++    const checkpoint = isTaskCheckpoint(message)
++    const displayRole = checkpoint || isNoticeRow(message) ? 'system' : message.role
+@@ -1114,2 +1054 @@ export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
+-<<<<<<< ours
+-      ...asyncResultField(message, content),
++      ...(checkpoint ? { asyncResultKind: 'checkpoint' as const } : asyncResultField(message, content)),
+@@ -1118,3 +1056,0 @@ export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
+-=======
+-      ...activityFields(message, content, activity),
+->>>>>>> theirs
+diff --git a/apps/desktop/src/lib/chat-messages/types.ts b/apps/desktop/src/lib/chat-messages/types.ts
+index 9318b5f1b4efe7130446b4e2eec274e2694549cb..012a41e9adc8900e9f1f4c75e35a75ef296b87f1 100644
+--- a/apps/desktop/src/lib/chat-messages/types.ts
++++ b/apps/desktop/src/lib/chat-messages/types.ts
+@@ -83,3 +83,3 @@ export type ChatMessage = {
+-<<<<<<< ours
+-  /** How the result renders: verbatim, as a process (`process`, with the terminal glyph) or not (`log`). */
+-  asyncResultKind?: 'log' | 'process'
++  /** How the result renders: verbatim, as a process (`process`, with the terminal glyph) or not (`log`).
++   *  `checkpoint` is no result: a task list saved at a context compression. */
++  asyncResultKind?: 'checkpoint' | 'log' | 'process'
+@@ -88,3 +87,0 @@ export type ChatMessage = {
+-=======
+-  asyncResultKind?: 'checkpoint' | 'notification' | 'process'
+->>>>>>> theirs

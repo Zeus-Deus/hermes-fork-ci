@@ -1,0 +1,12 @@
+diff --git a/agent/chat_completion_helpers.py b/agent/chat_completion_helpers.py
+index ac41d60b711eee0222a0fd90416fe75a2c8ee081..376c5a6adc580432ba5088ae03b271ab7a5f3799 100644
+--- a/agent/chat_completion_helpers.py
++++ b/agent/chat_completion_helpers.py
+@@ -60 +59,0 @@ from agent.repetition_guard import RunawayStreamWatch, is_repetition_dominated
+-<<<<<<< ours
+@@ -62,3 +60,0 @@ from agent.stream_single_writer import claim_stream_writer, stream_writer_is_cur
+-from agent.codex_persistent_turn import apply_codex_persistent_turn
+-=======
+-from agent.stream_single_writer import claim_stream_writer, stream_writer_is_current
+@@ -66 +61,0 @@ from agent.codex_persistent_turn import apply_codex_persistent_turn, iteration_s
+->>>>>>> theirs

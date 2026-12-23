@@ -1,0 +1,32 @@
+diff --git a/hermes_cli/models_cached_catalog.py b/hermes_cli/models_cached_catalog.py
+index 9a67c349aeb30d1a4dcfd311ef47fa5854d5c9ea..d9b11a313039b1f54c685782c4b102a4deaf8594 100644
+--- a/hermes_cli/models_cached_catalog.py
++++ b/hermes_cli/models_cached_catalog.py
+@@ -11,3 +11,7 @@ def provider_cache_state(provider):
+-        # Offline defaults are not account discovery; refresh only the returned view.
+-        from hermes_cli.codex_models import DEFAULT_CODEX_MODELS, _finalize_codex_models
+-        entry = {**entry, "models": _finalize_codex_models(DEFAULT_CODEX_MODELS)}
++        from hermes_cli.codex_models import (
++            DEFAULT_CODEX_MODELS, _finalize_codex_models, codex_model_requires_account_discovery)
++        models_in_row = entry.get("models")
++        # Offline defaults are not account discovery; refresh only the returned view. Offline discovery
++        # never lists an account-gated model, so a row that has one is left to the caller's filter.
++        if isinstance(models_in_row, list) and not any(map(codex_model_requires_account_discovery, models_in_row)):
++            entry = {**entry, "models": _finalize_codex_models(DEFAULT_CODEX_MODELS)}
+diff --git a/tests/hermes_cli/test_model_cache_swr.py b/tests/hermes_cli/test_model_cache_swr.py
+index a4bbae7cac79d6606feab04f775493ea62590983..d6db0b806b59c482dbd26c47792f7ac1c1def18c 100644
+--- a/tests/hermes_cli/test_model_cache_swr.py
++++ b/tests/hermes_cli/test_model_cache_swr.py
+@@ -178 +177,0 @@ class TestProviderModelsSWR:
+-<<<<<<< ours
+@@ -183,10 +181,0 @@ class TestProviderModelsSWR:
+-=======
+-        def unverified(served):
+-            if fallback:  # served as this version's offline defaults, still without gated models
+-                return "gpt-6-sol" in served and not set(gated) & set(served)
+-            return served == ["gpt-6-sol"]
+-
+-        served = mod.cached_provider_model_ids("openai-codex", ttl_seconds=1, non_blocking=True)
+-        assert served == row["models"] if expected else unverified(served)
+-        assert unverified(mod.cached_provider_model_ids("openai-codex", force_refresh=True))
+->>>>>>> theirs

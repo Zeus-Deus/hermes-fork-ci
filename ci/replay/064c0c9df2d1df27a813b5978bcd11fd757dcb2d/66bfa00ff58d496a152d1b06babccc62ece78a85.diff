@@ -1,0 +1,12 @@
+diff --git a/apps/desktop/src/lib/desktop-slash-commands.ts b/apps/desktop/src/lib/desktop-slash-commands.ts
+index 140b3e8796e5f82c343f2633b40f558b022f4ef9..6a7c2c3b5f078652111399a7741accee6608ec7d 100644
+--- a/apps/desktop/src/lib/desktop-slash-commands.ts
++++ b/apps/desktop/src/lib/desktop-slash-commands.ts
+@@ -1018 +1017,0 @@ export function desktopSlashCommandArgumentMode(command: string): DesktopSlashAr
+-<<<<<<< ours
+@@ -1025 +1024,2 @@ export function desktopSlashCommandPicksArgument(command: string): boolean {
+-=======
++}
++
+@@ -1171 +1170,0 @@ export function splitDesktopSlashCommandSequence(input: string): string[] {
+->>>>>>> theirs

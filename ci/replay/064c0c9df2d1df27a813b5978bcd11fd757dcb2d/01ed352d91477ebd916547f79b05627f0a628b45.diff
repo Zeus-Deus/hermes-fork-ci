@@ -1,0 +1,15 @@
+diff --git a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+index b513c5a385db29cd87a66b9ad256bf644158e11a..310fb865aef8f53115f2af92e6b1e549547be322 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+@@ -38,5 +38,5 @@ import { ReactionPicker } from '@/components/assistant-ui/thread/message-reactio
+-<<<<<<< ours
+-import { answersDeliveredResult, ResponseMessageIds } from '@/components/assistant-ui/thread/response-group'
+-=======
+-import { ResponseMessageIds, responseMessageRole } from '@/components/assistant-ui/thread/response-group'
+->>>>>>> theirs
++import {
++  answersDeliveredResult,
++  ResponseMessageIds,
++  responseMessageRole
++} from '@/components/assistant-ui/thread/response-group'
