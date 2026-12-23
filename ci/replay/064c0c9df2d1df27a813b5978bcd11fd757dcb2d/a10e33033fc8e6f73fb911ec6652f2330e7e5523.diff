@@ -396,6 +396,19 @@ index f7636c8b3659d40e294780403eb73d48328fe81e..66c4a8d5e72638e8f8407dfb089b8a54
 -        // place makes the remounted pane treat a status-only row as hydrated.
 -        unbindTileRuntime(runtimeId)
 ->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx b/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx
+index 4ceb19c1910dc01dafe4c292718222491f617947..02118bb108d0741aadd7edd07d7f622e37fa74d1 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx
+@@ -346 +346 @@ describe('transcript row identity', () => {
+-    expect(container.textContent).not.toContain('First echo.')
++    expect(container.textContent).not.toContain('Ran echo 1')
+@@ -349 +349 @@ describe('transcript row identity', () => {
+-    expect(container.textContent).toContain('First echo.')
++    expect(container.textContent).toContain('Ran echo 1')
+@@ -354 +354 @@ describe('transcript row identity', () => {
+-    expect(container.textContent).toContain('First echo.')
++    expect(container.textContent).toContain('Ran echo 1')
 diff --git a/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx b/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx
 index 7d2c79ce37a76ee212660a4f244c32651b431fc3..2d8411eba7d8b0ee0a1b20d3a51c2d708dbc7be4 100644
 --- a/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx

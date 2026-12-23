@@ -1,0 +1,7 @@
+diff --git a/tests/hermes_cli/test_fast_mode_custom_endpoint.py b/tests/hermes_cli/test_fast_mode_custom_endpoint.py
+index c166ebae0128a893eff076c9a71608ac9c85a014..e346bca509406019f410f2761d160187a16da368 100644
+--- a/tests/hermes_cli/test_fast_mode_custom_endpoint.py
++++ b/tests/hermes_cli/test_fast_mode_custom_endpoint.py
+@@ -124 +124 @@ def test_disabled_entry_does_not_opt_in(write_config):
+-    ("https://us.api.openai.com/v1", "gpt-6.1-sol", "custom"),
++    ("https://us.api.openai.com/v1", "gpt-6.1-sol", "custom:mine"),

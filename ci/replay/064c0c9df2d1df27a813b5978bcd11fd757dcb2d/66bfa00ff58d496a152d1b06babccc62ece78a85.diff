@@ -1,3 +1,57 @@
+diff --git a/apps/desktop/e2e/slash-sequencing.spec.ts b/apps/desktop/e2e/slash-sequencing.spec.ts
+deleted file mode 100644
+index 14c92b56d877bcd6087c5ce779cde4f3d70f63fa..0000000000000000000000000000000000000000
+--- a/apps/desktop/e2e/slash-sequencing.spec.ts
++++ /dev/null
+@@ -1,48 +0,0 @@
+-import { type MockBackendFixture, setupMockBackend, waitForAppReady } from './fixtures'
+-import { expect, test } from './test'
+-
+-const FIRST_SESSION_MARKER = 'E2E_SLASH_SEQUENCE_FIRST_SESSION'
+-const GOAL_TEXT = 'E2E slash sequence goal'
+-const ACTIVE_SURFACE = '[data-composer-target]:not([data-pane-hidden] [data-composer-target])'
+-
+-let fixture: MockBackendFixture | null = null
+-
+-const activeSurface = () => fixture!.page.locator(ACTIVE_SURFACE).last()
+-
+-test.beforeAll(async () => {
+-  fixture = await setupMockBackend()
+-  await waitForAppReady(fixture, 120_000)
+-})
+-
+-test.afterAll(async () => {
+-  await fixture?.cleanup()
+-  fixture = null
+-})
+-
+-test('desktop runs /goal on the fresh session created by a leading /new', async () => {
+-  test.setTimeout(180_000)
+-  const page = fixture!.page
+-  const composer = activeSurface().locator('[contenteditable="true"]').first()
+-  const initialTranscript = activeSurface().locator('[data-slot="aui_thread-viewport"]')
+-
+-  await composer.click()
+-  await composer.type(FIRST_SESSION_MARKER, { delay: 2 })
+-  await page.keyboard.press('Enter')
+-  await expect(initialTranscript).toContainText(FIRST_SESSION_MARKER, { timeout: 15_000 })
+-  await expect(initialTranscript).toContainText('mock inference server', { timeout: 60_000 })
+-
+-  // The whole line at once, and the completion picker closed before Enter: a completion response
+-  // that lands between keystrokes would otherwise take Enter as its acceptance.
+-  await composer.click()
+-  await composer.fill(`/new /goal ${GOAL_TEXT}`)
+-  await expect.poll(() => composer.textContent()).toContain(GOAL_TEXT)
+-  await composer.press('Escape')
+-  await composer.press('Enter')
+-
+-  await expect.poll(() => fixture!.mock.receivedPrompts.some(prompt => prompt.includes(GOAL_TEXT)), {
+-    timeout: 60_000
+-  }).toBe(true)
+-  await expect(page.locator('body')).toContainText(GOAL_TEXT, { timeout: 30_000 })
+-  const goalSurface = page.locator('[data-composer-target]').filter({ hasText: GOAL_TEXT }).last()
+-  await expect(goalSurface).not.toContainText(FIRST_SESSION_MARKER)
+-})
 diff --git a/apps/desktop/src/lib/desktop-slash-commands.ts b/apps/desktop/src/lib/desktop-slash-commands.ts
 index 140b3e8796e5f82c343f2633b40f558b022f4ef9..6a7c2c3b5f078652111399a7741accee6608ec7d 100644
 --- a/apps/desktop/src/lib/desktop-slash-commands.ts

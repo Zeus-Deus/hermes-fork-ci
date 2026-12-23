@@ -19,6 +19,10 @@ on:
       specs:
         description: apps/desktop Playwright specs (paths under apps/desktop), space separated
         type: string
+      forkserver:
+        description: Start Python files through the runner's fork server, as official's own CI does
+        type: boolean
+        default: false
 permissions: {}
 jobs:
   probe:
@@ -36,6 +40,7 @@ jobs:
       PY: ${{ inputs.python }}
       DESKTOP: ${{ inputs.desktop }}
       SPECS: ${{ inputs.specs }}
+      HERMES_TEST_FORKSERVER: ${{ inputs.forkserver && '1' || '' }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with: {path: controller, persist-credentials: false}
