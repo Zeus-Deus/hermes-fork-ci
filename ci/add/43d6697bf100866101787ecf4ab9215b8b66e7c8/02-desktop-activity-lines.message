@@ -1,0 +1,33 @@
+feat(desktop): one line per stretch of work, counting up in place
+
+In the redesigned shell a stretch of work is now one line whose count goes
+up, live and settled, across the bubbles of a turn. Before, every thought
+between two tool calls started a new group, so a long turn read as a list
+of small groups and loose rows. The line opens onto every step.
+
+Replies, file edits, questions, delegations, images, cards, app replies
+and messages to other agents end a stretch and stay in view. So do the
+current step, calls still running, and a failure nothing recovered from.
+A failure the agent got past is counted in the line.
+
+A turn whose prompt is on an older page folds too, a row the reader has
+open holds its line open, and an opened line belongs to its own chat. It
+stays open when an older reply or a slow parallel call joins it in front.
+
+The line decides first what is off screen. The older-steps window pages
+only rows no closed line holds, and the first paint no longer counts
+folded steps, so a long closed line is there from the first frame. The
+Classic shell is unchanged.
+
+"Response stopped", "Continuing" and a reaction that failed stay in view
+beside folded work, and steps outside a line page the same way whether the
+line is closed or open.
+
+Left out because the official release has it: finished work folding where
+it happened (baff0ca3001) and its test follow-up (3460596fb8e), with their
+docs, rig scenario and core spec. The branch's formatting-only edits to
+official code and tests are left out too.
+
+Fork-Patch: desktop-activity-lines
+Fork-Source: Zeus-Deus:desktop-toolcall-collapses 4de63b7e6a2dd487c29c1342cfd34140d7124abf
+Fork-Test: red

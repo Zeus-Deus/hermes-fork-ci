@@ -1,0 +1,24 @@
+perf: chats open sooner, and the gateway is ready sooner after a start
+
+Desktop starts reading a chat when the mouse goes down, opens it with a few
+screens of rows, and fills in the rest once the reader pauses. Long chats page
+in small steps and keep their place. After a launch on this computer the saved
+chat list shows while the backend is still starting. Tooltips are built only
+when someone reaches for them.
+
+The gateway reports ready before it prepares the first turn; turns and incoming
+messages wait for that preparation themselves. Stored closes and handed-off
+receipts are found by index at launch, and older pages of a chat read fewer
+rows. Commands, cron and kanban workers yield the CPU to the gateway and the app
+while the machine is full.
+
+Changed from the branch: a message that arrives during startup now holds an idle
+restart, a stuck preparation is waited for once instead of before every turn,
+and a launch that goes back to the last used machine does not show this
+computer's chats first. Left out: the delay on the "Will send to" label and the
+exemption from the chat switch mask, which official already solved, and the
+plugin catalog parse saved to disk, a file official does not write.
+
+Fork-Patch: desktop-speed
+Fork-Source: Zeus-Deus:perf/desktop-speed 46f10453616814e9fba5551c42562f64289a77d1
+Fork-Test: red
