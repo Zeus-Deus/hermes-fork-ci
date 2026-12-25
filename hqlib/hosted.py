@@ -432,7 +432,7 @@ def passes_alone(run, path, trials=2):
 # them (HERMES_TEST_POOLED=1): file -> the official neighbours that share its process here. The memory test
 # counts whatever its first recovery imports as retained payload, so alone it is red on bare official too.
 OFFICIAL_POOL = {
-    'tests/gateway/test_shutdown_spool_limits.py': ('tests/gateway/test_shutdown_flush.py',),
+    'tests/gateway/test_shutdown_spool_limits.py': ('tests/gateway/test_pending_queue_spool.py',),
 }
 
 
