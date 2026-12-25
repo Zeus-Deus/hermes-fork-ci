@@ -1,0 +1,52 @@
+diff --git a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+index a7de45a1ebe244983ba192e6eee7e904ff50e4b0..fcb090c27906f6d97f5b1e5efa1f76ce35b0d2dc 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+@@ -476,9 +475,0 @@ function useOpenDisclosures(ids: readonly string[]): string {
+-<<<<<<< ours
+-/** A response's container, and the lines its turns' finished work folds into (`turn-work-fold.tsx`). */
+-function TurnWorkSection({
+-  children,
+-  ids,
+-  promptId,
+-  rows
+-}: {
+-=======
+@@ -487 +477,0 @@ interface TurnWorkSectionProps {
+->>>>>>> theirs
+@@ -526,0 +517 @@ function TurnWorkSection(props: TurnWorkSectionProps) {
++/** Classic: a response's container, and the lines its turns' finished work folds into (`turn-work-fold.tsx`). */
+diff --git a/apps/desktop/src/components/assistant-ui/thread/turn-work-in-place.test.tsx b/apps/desktop/src/components/assistant-ui/thread/turn-work-in-place.test.tsx
+index 1e868437de48c5bdee26e0890237f539c23183f0..a47ff92ccdea3fc7a7915a713a1e62a2399e6da4 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/turn-work-in-place.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/turn-work-in-place.test.tsx
+@@ -5,0 +6 @@ import { $activeSessionId } from '@/store/session'
++import { $shellChoice } from '@/store/shell-variant'
+@@ -128,0 +130 @@ beforeEach(() => {
++  $shellChoice.set(false) // Classic's turn-level disclosure
+@@ -135,0 +138 @@ afterEach(() => {
++  $shellChoice.set(null)
+diff --git a/apps/desktop/src/lib/chat-messages/tool-parts.ts b/apps/desktop/src/lib/chat-messages/tool-parts.ts
+index f4f8fe4fac8d68f35a48626fb08f5129c30d3dc7..995fd2577f3adb3874da8a4ad07043fe175afadc 100644
+--- a/apps/desktop/src/lib/chat-messages/tool-parts.ts
++++ b/apps/desktop/src/lib/chat-messages/tool-parts.ts
+@@ -574 +574,3 @@ export function toolEventOwnerMessageId(
+-export const isTurnPrompt = (message: ChatMessage) => message.role === 'user' || Boolean(message.asyncResultKind)
++// A saved task list is written inside a turn, at a context compression, and starts none.
++export const isTurnPrompt = (message: ChatMessage) =>
++  message.role === 'user' || (Boolean(message.asyncResultKind) && message.asyncResultKind !== 'checkpoint')
+diff --git a/apps/desktop/src/lib/chat-messages/types.ts b/apps/desktop/src/lib/chat-messages/types.ts
+index 28f8b84ba4e1e38f2dea796312a5a6ce09d327ec..d816171c5be20bf3a53ed41696cec1a453368d07 100644
+--- a/apps/desktop/src/lib/chat-messages/types.ts
++++ b/apps/desktop/src/lib/chat-messages/types.ts
+@@ -83,5 +83 @@ export type ChatMessage = {
+-<<<<<<< ours
+-  /** How the result renders: verbatim, as a process (`process`, with the terminal glyph), a delegation (`delegation`), or a log (`log`). */
+-  asyncResultKind?: 'delegation' | 'log' | 'process'
+-=======
+-  /** How the result renders: verbatim, as a process (`process`, with the terminal glyph) or not (`log`).
++  /** How the result renders: verbatim, as a process (`process`, with the terminal glyph), a delegation (`delegation`), or a log (`log`).
+@@ -89,2 +85 @@ export type ChatMessage = {
+-  asyncResultKind?: 'checkpoint' | 'log' | 'process'
+->>>>>>> theirs
++  asyncResultKind?: 'checkpoint' | 'delegation' | 'log' | 'process'

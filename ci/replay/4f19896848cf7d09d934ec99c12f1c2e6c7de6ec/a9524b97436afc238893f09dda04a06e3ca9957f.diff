@@ -1,0 +1,54 @@
+diff --git a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+index 4948acf80ef2f6be659dbe555a7a4523d01c7f7e..ffaadd40f40e9b681d46fb6fcb65442663cf2a0f 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+@@ -1533 +1532,0 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+-<<<<<<< ours
+@@ -1535,2 +1533,0 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+-=======
+-  const folded = useWorkFolded(messageId, startIndex)
+@@ -1539,7 +1535,0 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+-  // A finished turn's work is one line above the answer; only what the user
+-  // asked for or decided on (an image, a consent card) stays out of it.
+-  if (folded) {
+-    return rows.filter((_, index) => partKeys[index]?.keep)
+-  }
+->>>>>>> theirs
+-
+@@ -1555 +1544,0 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+-<<<<<<< ours
+@@ -1557,0 +1547 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
++        const earlier = recordView ? null : history
+@@ -1563 +1553,5 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+-          .filter((_, index) => partKeys[start + index]?.keep || !partFolded(fold, messageId, startIndex + start + index))
++          .filter(
++            (_, index) =>
++              !earlier?.hidden.has(startIndex + start + index) &&
++              (partKeys[start + index]?.keep || !partFolded(fold, messageId, startIndex + start + index))
++          )
+@@ -1567,0 +1562,3 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
++            {earlier && earlier.first >= startIndex + start && earlier.first <= startIndex + end && (
++              <EarlierToolSteps history={earlier} />
++            )}
+@@ -1577,21 +1573,0 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+-=======
+-      {!recordView && history && history.first >= startIndex && history.first <= endIndex && (
+-        <EarlierToolSteps history={history} />
+-      )}
+-      {items.map(item => {
+-        if (item.kind === 'card') {
+-          return <Fragment key={`card:${item.index}`}>{rows[item.index]}</Fragment>
+-        }
+-
+-        const run = rows.slice(item.start, item.end + 1)
+-        const visible =
+-          history && !recordView
+-            ? run.filter((_, offset) => !history.hidden.has(startIndex + item.start + offset))
+-            : run
+-
+-        return visible.length ? (
+-          <ToolRun endIndex={startIndex + item.end} key={`run:${item.start}`} startIndex={startIndex + item.start}>
+-            {visible}
+-          </ToolRun>
+-        ) : null
+->>>>>>> theirs

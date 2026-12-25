@@ -1,0 +1,89 @@
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-sticky-prompt-clip.ts b/apps/desktop/src/components/assistant-ui/thread/use-sticky-prompt-clip.ts
+index 9b09d436fd7694fa2fb789176af1312d808cddff..61b754191284aa14fc821ad2fc08cafd17e2a346 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-sticky-prompt-clip.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-sticky-prompt-clip.ts
+@@ -193 +192,0 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
+-<<<<<<< ours
+@@ -196,4 +194,0 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
+-=======
+-  const measure = (viewportRect = viewport.getBoundingClientRect()) => {
+-    frame = 0
+->>>>>>> theirs
+@@ -262 +256,0 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
+-<<<<<<< ours
+@@ -279,5 +272,0 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
+-=======
+-  const schedule = () => {
+-    if (!frame) {
+-      frame = requestAnimationFrame(() => measure())
+->>>>>>> theirs
+@@ -287 +276 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
+-  const measure = () => {
++  const measure = (viewportRect: DOMRect) => {
+@@ -290 +279 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
+-    writeClipPlan(readClipPlan(viewport.getBoundingClientRect()))
++    writeClipPlan(readClipPlan(viewportRect))
+@@ -351,4 +339,0 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
+-<<<<<<< ours
+-    measure()
+-=======
+-    cancelAnimationFrame(frame)
+@@ -356 +340,0 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+index ef7517752fff18b7c8b674d016b8a2d1322094bf..5cf00debd7a1c8b928bdc6ba9b4494e26db01333 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+@@ -517,17 +516,0 @@ export function useThreadResizePin({
+-<<<<<<< ours
+-      // Compare against the scrollTop read at the top of this callback: nothing writes before
+-      // the pin check, and re-reading it is a second layout-dependent property read.
+-      const isStaleOwnPin =
+-        ownPinnedScrollTop !== null &&
+-        nextResizeMetrics.clientHeight === previousResizeMetrics.clientHeight &&
+-        (top === ownPinnedScrollTop ||
+-          (nextResizeMetrics.scrollHeight > previousResizeMetrics.scrollHeight && top === ownPinnedScrollTop - 1))
+-
+-      ownPinnedScrollTop = null
+-
+-      if (isStaleOwnPin) {
+-        return
+-      }
+-
+-=======
+->>>>>>> theirs
+@@ -592 +574,0 @@ export function useThreadResizePin({
+-<<<<<<< ours
+@@ -595,5 +576,0 @@ export function useThreadResizePin({
+-        ownPinnedScrollTop = null
+-=======
+-        stickState.ignoreScrollToTop = el.scrollTop
+-        stickState.lastScrollTop = el.scrollTop
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/chat/diff-lines.tsx b/apps/desktop/src/components/chat/diff-lines.tsx
+index 5a9c73f7ccc884eb33a8c2e6d895b3c830819e08..101ecc103b99a9b5fee9c82b3335344e02045956 100644
+--- a/apps/desktop/src/components/chat/diff-lines.tsx
++++ b/apps/desktop/src/components/chat/diff-lines.tsx
+@@ -307,9 +306,0 @@ function DiffBody({ lines }: { lines: DiffLine[] }) {
+-<<<<<<< ours
+-      {lines.map((line, index) => (
+-        <span
+-          className={cn(DIFF_LINE_BASE, DIFF_KIND_TINT[line.kind], !syntax && DIFF_KIND_TEXT[line.kind])}
+-          data-find-row={index}
+-          key={`${index}-${line.text}`}
+-        >
+-          {line.text || ' '}
+-=======
+@@ -319 +309,0 @@ function DiffBody({ lines }: { lines: DiffLine[] }) {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/pane-shell/tree/store.ts b/apps/desktop/src/components/pane-shell/tree/store.ts
+index 23d90a8bed3e4052bc87011d2060378cfd224246..f1230455955d181b84e4f57696e392543904c9fb 100644
+--- a/apps/desktop/src/components/pane-shell/tree/store.ts
++++ b/apps/desktop/src/components/pane-shell/tree/store.ts
+@@ -54 +53,0 @@ import {
+-<<<<<<< ours
+@@ -63,2 +61,0 @@ import {
+-=======
+-import { $panesWithCloser, paneCloser, paneOpener, registerPaneCloser, registerPaneOpener } from './pane-handlers'
+@@ -66 +62,0 @@ import { registeredPanes } from './pane-index'
+->>>>>>> theirs

@@ -1,0 +1,131 @@
+diff --git a/hermes_cli/cli_stream_mixin.py b/hermes_cli/cli_stream_mixin.py
+index 5d5818d3fbec5dc10e627fbea85de8f9e1e320bc..b00e4c93eed7d3ed298eb81c2e559f5fa7be8c00 100644
+--- a/hermes_cli/cli_stream_mixin.py
++++ b/hermes_cli/cli_stream_mixin.py
+@@ -710 +710,4 @@ class CLIStreamMixin:
+-<<<<<<< ours
++    def _flush_lock(self) -> threading.RLock:
++        """One flush paints at a time; re-entrant, because ending the turn flushes its last segment."""
++        return self.__dict__.setdefault("_stream_flush_lock", threading.RLock())
++
+@@ -712,2 +715,3 @@ class CLIStreamMixin:
+-        """Emit any remaining partial line from the stream buffer and close the box."""
+-        lock = self.__dict__.setdefault("_stream_flush_lock", threading.Lock())
++        """End of the turn's stream: emit the remaining partial line, then close the reply frame;
++        status lines held while the text streamed print after its bottom rule."""
++        lock = self._flush_lock()
+@@ -717,33 +721,2 @@ class CLIStreamMixin:
+-            from agent.markdown_tables import is_table_divider, looks_like_table_row
+-            from cli import _ACCENT, _RST, _cprint, _strip_markdown_syntax
+-            # Still inside a "reasoning block" at end-of-stream = false positive (the model
+-            # mentioned a tag in prose and never closed it): recover the buffer as regular text.
+-            if getattr(self, "_in_reasoning_block", False) and getattr(self, "_stream_prefilt", ""):
+-                self._in_reasoning_block = False
+-                self._emit_stream_text(self._stream_prefilt)
+-                self._stream_prefilt = ""
+-            self._close_reasoning_box()  # in case no content tokens arrived
+-            self._drop_stream_preview()  # before the rest prints (that repaint clears it)
+-            # A trailing partial table row joins the table buffer so the whole block is re-aligned
+-            # together (else the final row prints under-padded).
+-            if (
+-                self._stream_buf
+-                and getattr(self, "_in_stream_table", False)
+-                and (looks_like_table_row(self._stream_buf) or is_table_divider(self._stream_buf))):
+-                self._stream_table_buf.append(self._stream_buf)
+-                self._stream_buf = ""
+-            if getattr(self, "_stream_table_buf", None):
+-                self._flush_stream_table_buf()
+-            if self._stream_buf:
+-                source = self._stream_buf
+-                line = _strip_markdown_syntax(source) if self.final_response_markdown == "strip" else source
+-                self._emit_stream_line(line, source_row=source)
+-                self._stream_buf = ""
+-            if self._stream_box_opened and getattr(self, "_stream_box_live", False):
+-                if getattr(self, "_modern_layout", False):
+-                    from hermes_cli.cli_modern_layout import closing_separator
+-                    _cprint(closing_separator(True))
+-                else:
+-                    w = self._scrollback_box_width()
+-                    _cprint(f"{_ACCENT}╰{'─' * (w - 2)}╯{_RST}")
+-            self._stream_box_live = False
++            self._flush_stream_segment(release_held=False)
++            self._close_reply_frame()
+@@ -753,7 +725,0 @@ class CLIStreamMixin:
+-=======
+-    def _flush_stream(self) -> None:
+-        """End of the turn's stream: emit the remaining partial line, then close the reply frame;
+-        status lines held while the text streamed print after its bottom rule."""
+-        self._flush_stream_segment(release_held=False)
+-        self._close_reply_frame()
+-        self._release_held_status_lines()
+@@ -784,35 +750,35 @@ class CLIStreamMixin:
+-        from agent.markdown_tables import is_table_divider, looks_like_table_row
+-        from cli import _cprint, _strip_markdown_syntax
+-        self._flush_explore_group()
+-        # Still inside a "reasoning block" at end-of-stream = false positive (the model
+-        # mentioned a tag in prose and never closed it): recover the buffer as regular text.
+-        if getattr(self, "_in_reasoning_block", False) and getattr(self, "_stream_prefilt", ""):
+-            self._in_reasoning_block = False
+-            self._emit_stream_text(self._stream_prefilt)
+-            self._stream_prefilt = ""
+-        self._close_reasoning_box()  # in case no content tokens arrived
+-        self._drop_stream_preview()  # before the rest prints (that repaint clears it)
+-        # A trailing partial table row joins the table buffer so the whole block is re-aligned
+-        # together (else the final row prints under-padded).
+-        if (
+-            self._stream_buf
+-            and getattr(self, "_in_stream_table", False)
+-            and (looks_like_table_row(self._stream_buf) or is_table_divider(self._stream_buf))):
+-            self._stream_table_buf.append(self._stream_buf)
+-            self._stream_buf = ""
+-        if getattr(self, "_stream_table_buf", None):
+-            self._flush_stream_table_buf()
+-        if self._stream_buf:
+-            source = self._stream_buf
+-            line = _strip_markdown_syntax(source) if self.final_response_markdown == "strip" else source
+-            self._emit_stream_line(line, source_row=source)
+-            self._stream_buf = ""
+-        # The glyph layout closes each answer segment with its bar; the classic reply frame stays
+-        # open until the turn ends (_close_reply_frame).
+-        if self._stream_box_opened and getattr(self, "_stream_box_live", False) and getattr(self, "_modern_layout", False):
+-            from hermes_cli.cli_modern_layout import close_text_block
+-            close_text_block()  # the turn's end closes its last block (the answer) with the accent bar
+-        self._stream_box_live = False
+-        if release_held:
+-            self._release_held_status_lines()
+->>>>>>> theirs
++        with self._flush_lock():
++            from agent.markdown_tables import is_table_divider, looks_like_table_row
++            from cli import _cprint, _strip_markdown_syntax
++            self._flush_explore_group()
++            # Still inside a "reasoning block" at end-of-stream = false positive (the model
++            # mentioned a tag in prose and never closed it): recover the buffer as regular text.
++            if getattr(self, "_in_reasoning_block", False) and getattr(self, "_stream_prefilt", ""):
++                self._in_reasoning_block = False
++                self._emit_stream_text(self._stream_prefilt)
++                self._stream_prefilt = ""
++            self._close_reasoning_box()  # in case no content tokens arrived
++            self._drop_stream_preview()  # before the rest prints (that repaint clears it)
++            # A trailing partial table row joins the table buffer so the whole block is re-aligned
++            # together (else the final row prints under-padded).
++            if (
++                self._stream_buf
++                and getattr(self, "_in_stream_table", False)
++                and (looks_like_table_row(self._stream_buf) or is_table_divider(self._stream_buf))):
++                self._stream_table_buf.append(self._stream_buf)
++                self._stream_buf = ""
++            if getattr(self, "_stream_table_buf", None):
++                self._flush_stream_table_buf()
++            if self._stream_buf:
++                source = self._stream_buf
++                line = _strip_markdown_syntax(source) if self.final_response_markdown == "strip" else source
++                self._emit_stream_line(line, source_row=source)
++                self._stream_buf = ""
++            # The glyph layout closes each answer segment with its bar; the classic reply frame stays
++            # open until the turn ends (_close_reply_frame).
++            if self._stream_box_opened and getattr(self, "_stream_box_live", False) and getattr(self, "_modern_layout", False):
++                from hermes_cli.cli_modern_layout import close_text_block
++                close_text_block()  # the turn's end closes its last block (the answer) with the accent bar
++            self._stream_box_live = False
++            if release_held:
++                self._release_held_status_lines()
