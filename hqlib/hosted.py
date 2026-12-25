@@ -275,8 +275,11 @@ def verify_union(tip, expected, reports):
         raise ValueError('completed Python files differ from the candidate manifest')
 
 
-def python_files(paths, slice_id=None):
+def python_files(paths, slice_id=None, *, pooled=False):
     env = os.environ.copy(); env.pop('HERMES_TEST_PATHS', None); env.pop('HERMES_TEST_SLICE', None)
+    env.pop('HERMES_TEST_POOLED', None)
+    if pooled:
+        env['HERMES_TEST_POOLED'] = '1'
     if slice_id:
         env['HERMES_TEST_SLICE'] = f'{slice_id}/{SLICES}'
     p = sp.run(['scripts/run_tests.sh', '-q', '-p', 'no:cacheprovider', '-p', 'shadow_temproot', *paths],
@@ -425,30 +428,23 @@ def passes_alone(run, path, trials=2):
     return True
 
 
-# One test that official's own release fails too, where the failure prints a measurement that differs on
-# every run and so never compares equal with bare official. Keyed by (official base commit, file).
-MEASURED_RED = {
-    # v1.1.0 imports pydantic and 88 more modules inside the traced window; the test counts them as retained.
-    ('064c0c9df2d1df27a813b5978bcd11fd757dcb2d', 'tests/gateway/test_shutdown_spool_limits.py'):
-        re.compile(r'recovery retained (\d+) bytes'),
+# Tests that only hold in a process where related tests already ran, which is how official's own CI runs
+# them (HERMES_TEST_POOLED=1): file -> the official neighbours that share its process here. The memory test
+# counts whatever its first recovery imports as retained payload, so alone it is red on bare official too.
+OFFICIAL_POOL = {
+    'tests/gateway/test_shutdown_spool_limits.py': ('tests/gateway/test_shutdown_flush.py',),
 }
 
 
-def measured_official_red(base, path, cause, bare):
-    """Whether bare official failed the same tests of this file, with a measurement no lower than 95% of ours."""
-    pattern = MEASURED_RED.get((base, path))
-    if pattern is None or not bare or not cause[1] or cause[0] != bare[0]:
+def passes_as_official_ci(path, cause, bare):
+    """Whether a file red on its own, with the same failing tests on bare official, passes on the candidate
+    when it runs the way official's CI runs it. Nothing is waived: the test has to pass."""
+    def ids(lines):
+        return {line.split(' - ')[0] for line in lines if line.startswith(('FAILED ', 'ERROR '))}
+    peers = OFFICIAL_POOL.get(path)
+    if not peers or not bare or cause[0] != bare[0] or not ids(cause[1]) or ids(cause[1]) != ids(bare[1]):
         return False
-
-    def split(lines):
-        found = {n for line in lines for n in pattern.findall(line)}
-        if len(found) != 1:
-            return None, None
-        number = found.pop()
-        return int(number), tuple(re.sub(r'\b' + number + r'\b', 'N', line) for line in lines)
-
-    (ours, text), (official, control) = split(cause[1]), split(bare[1])
-    return ours is not None and official is not None and text == control and ours * 95 <= official * 100
+    return not python_files([*peers, path], pooled=True)[0]
 
 
 def failed_files(paths):
@@ -474,8 +470,8 @@ def lane(kind):
             for path, cause in failed.items():
                 if cause[1] and bare.get(path) == cause:
                     print('Bare control:', path, cause[0]); continue
-                if measured_official_red(base, path, cause, bare.get(path)):
-                    print('Bare control (measured):', path, cause[0]); continue
+                if passes_as_official_ci(path, cause, bare.get(path)):
+                    print('Passes as official CI runs it:', path); continue
                 trials = [python_files([path])[0] for _ in range(2)]
                 if any(trials):
                     failed_files([path])

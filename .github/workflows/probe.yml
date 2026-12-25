@@ -23,6 +23,10 @@ on:
         description: Start Python files through the runner's fork server, as official's own CI does
         type: boolean
         default: false
+      pooled:
+        description: Run the named Python files in one shared process, as official's own CI does
+        type: boolean
+        default: false
 permissions: {}
 jobs:
   probe:
@@ -41,6 +45,7 @@ jobs:
       DESKTOP: ${{ inputs.desktop }}
       SPECS: ${{ inputs.specs }}
       HERMES_TEST_FORKSERVER: ${{ inputs.forkserver && '1' || '' }}
+      HERMES_TEST_POOLED: ${{ inputs.pooled && '1' || '' }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with: {path: controller, persist-credentials: false}

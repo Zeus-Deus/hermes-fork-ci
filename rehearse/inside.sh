@@ -247,7 +247,31 @@ settle() {  # titles are written a moment after a turn: wait until two reports i
   rm -f "$OUT/settle-a.json" "$OUT/settle-b.json"
 }
 
+await_housekeeping() {
+  # The gateway records a result-compaction mark in each store it holds open, on a 60 s housekeeping
+  # tick. Capture both builds after that tick, or the comparison depends on which side of it a leg
+  # ended. Bounded and never a verdict: without the mark the capture goes ahead and shapediff decides.
+  local i
+  for i in $(seq 1 45); do
+    python3 - "$H/state.db" "$H/profiles/work/state.db" <<'PY' && return 0
+import sqlite3, sys
+for path in sys.argv[1:]:
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        row = db.execute("SELECT 1 FROM state_meta WHERE key='gateway.admission.result_compaction.v1'").fetchone()
+        db.close()
+    except sqlite3.Error:
+        row = None
+    if row is None:
+        sys.exit(1)
+PY
+    sleep 2
+  done
+  check INFO "no housekeeping mark in both stores after 90 s; the home is captured as it is"
+}
+
 shape() {
+  await_housekeeping
   if python3 "$R/state.py" shape --home "$HOME" --out "$OUT/shape.json" > "$OUT/shape.log" 2>&1; then
     check PASS "shape of the home captured ($(head -n 1 "$OUT/shape.log"))"
   else
