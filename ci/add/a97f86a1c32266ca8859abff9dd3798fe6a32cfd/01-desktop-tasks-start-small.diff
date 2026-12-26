@@ -1,0 +1,195 @@
+diff --git a/apps/desktop/e2e/core/webapp-checklist-reopen.spec.ts b/apps/desktop/e2e/core/webapp-checklist-reopen.spec.ts
+index 6ee8838867a4c9267712eb0fd882ed1d79614a6d..9f3adf326017e0bb648468818c440e36506113a2 100644
+--- a/apps/desktop/e2e/core/webapp-checklist-reopen.spec.ts
++++ b/apps/desktop/e2e/core/webapp-checklist-reopen.spec.ts
+@@ -61,7 +61,7 @@ test('switching back mid-reply does not replay a finished checklist', async () =
+         const observer = new MutationObserver(() => {
+           const panel = window.document.querySelector('[data-slot="composer-status-stack"]')
+ 
+-          if (panel?.textContent?.includes('Check colors')) {
++          if (panel?.textContent?.includes('Tasks 1/1')) {
+             flashed = true
+           }
+         })
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/collapsed-indicator.test.tsx b/apps/desktop/src/app/chat/composer/status-stack/collapsed-indicator.test.tsx
+index 49798f13c8331825ce3b563272002bc7f2d8fde7..520dd8c0744d2431c1e90a0166a0ea9fe16b3c4f 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/collapsed-indicator.test.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/collapsed-indicator.test.tsx
+@@ -1,4 +1,4 @@
+-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
++import { cleanup, render, screen, within } from '@testing-library/react'
+ import { MemoryRouter } from 'react-router'
+ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+ 
+@@ -34,13 +34,10 @@ describe('ComposerStatusStack collapsed todo indicator', () => {
+     )
+ 
+     const button = screen.getByRole('button', { name: /Tasks 0\/1/ })
+-    fireEvent.click(button)
+-
+     const label = screen.getByText('Tasks 0/1')
+-    const indicator = screen.getByRole('status')
++    const indicator = within(button).getByRole('status')
+ 
+-    expect(screen.queryByText('Wire the status stack')).toBeNull()
+-    expect(button.contains(indicator)).toBe(true)
++    expect(button.getAttribute('aria-expanded')).toBe('false')
+     expect(label.compareDocumentPosition(indicator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+   })
+ 
+@@ -55,8 +52,7 @@ describe('ComposerStatusStack collapsed todo indicator', () => {
+       </MemoryRouter>
+     )
+ 
+-    fireEvent.click(screen.getByRole('button', { name: /Tasks 1\/1/ }))
+-
++    expect(screen.getByRole('button', { name: /Tasks 1\/1/ }).getAttribute('aria-expanded')).toBe('false')
+     expect(screen.queryByText('Wire the status stack')).toBeNull()
+     expect(screen.queryByRole('status')).toBeNull()
+   })
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/default-collapse.test.tsx b/apps/desktop/src/app/chat/composer/status-stack/default-collapse.test.tsx
+index d6857ef4b47db8487fd43491043caa579b877d15..5852003aeb3d701af522a478f248202a91376a06 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/default-collapse.test.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/default-collapse.test.tsx
+@@ -65,7 +65,52 @@ it('offers a collapsed read-only checklist from an idle session, without a runni
+   expect(screen.queryByLabelText('Running')).toBeNull()
+ })
+ 
+-it('auto-expands only todos and keeps other groups closed as activity arrives', () => {
++it('opens a long plan on its running task, unfolds on press, and starts small again on the next visit', () => {
++  const todos = [
++    { id: 'done', content: 'Finished task', status: 'completed' as const },
++    { id: 'now', content: 'Running task', status: 'in_progress' as const },
++    { id: 'later', content: 'Later task', status: 'pending' as const }
++  ]
++  $todosBySession.set({ other: todos, owner: todos })
++  const visit = (sessionId: string) => (
++    <MemoryRouter initialEntries={['/settings']}>
++      <ComposerStatusStack queue={null} sessionId={sessionId} />
++    </MemoryRouter>
++  )
++  const header = () => screen.getByRole('button', { name: /Tasks 1\/3/ })
++  const expectSmall = () => {
++    expect(header().getAttribute('aria-expanded')).toBe('false')
++    expect(screen.getByText('Running task')).toBeTruthy()
++    expect(screen.queryByText('Finished task')).toBeNull()
++    expect(screen.queryByText('Later task')).toBeNull()
++  }
++  const view = render(visit('owner'))
++  expectSmall()
++
++  fireEvent.click(header())
++  for (const { content } of todos) {
++    expect(screen.getAllByText(content)).toHaveLength(1)
++  }
++
++  view.rerender(visit('other'))
++  expectSmall()
++  view.rerender(visit('owner'))
++  expectSmall()
++
++  // The small view follows the plan as the agent moves on.
++  act(() =>
++    $todosBySession.set({
++      owner: todos.map(todo => ({
++        ...todo,
++        status: todo.id === 'later' ? ('in_progress' as const) : ('completed' as const)
++      }))
++    })
++  )
++  expect(screen.getByText('Later task')).toBeTruthy()
++  expect(screen.queryByText('Running task')).toBeNull()
++})
++
++it('shows only the running todo and keeps other groups closed as activity arrives', () => {
+   $todosBySession.set({ owner: [{ id: 'todo', content: 'Visible todo', status: 'in_progress' }] })
+   $goalsBySession.set({ owner: { status: 'active', title: 'Hidden legacy goal', updatedAt: 1 } })
+   $backgroundStatusBySession.set({
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/index.tsx b/apps/desktop/src/app/chat/composer/status-stack/index.tsx
+index e185094f0a31146b8cd4314bef5887ddaf0a5756..545a314a499ce80218a5d4f48cf5155ac3f2a55b 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/index.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/index.tsx
+@@ -91,8 +91,17 @@ const groupLabel = (group: StatusGroup, s: Translations['statusStack']) => {
+   return group.type === 'subagent' ? s.subagents(group.items.length) : s.background(group.items.length)
+ }
+ 
+-const hasRunningTodo = (group: StatusGroup) =>
+-  group.type === 'todo' && group.items.some(item => item.todoStatus === 'in_progress' && item.state === 'running')
++const runningTodos = (group: StatusGroup) =>
++  group.type === 'todo' ? group.items.filter(item => item.todoStatus === 'in_progress' && item.state === 'running') : []
++
++const runningIndicator = (running: ComposerStatusItem[], ariaLabel: string) =>
++  running.length > 0 ? (
++    <GlyphSpinner
++      ariaLabel={ariaLabel}
++      className="text-[0.8rem] leading-none text-muted-foreground/80"
++      spinner="braille"
++    />
++  ) : undefined
+ 
+ /** The redesign's tray motion (HADESK-465): it grows up out of the composer in 340ms and folds
+  *  back in 260ms, the fade always the shorter of the two, on a curve with no overshoot. */
+@@ -286,33 +295,31 @@ export function ComposerStatusStack({ onSubmit, queue, sessionId: runtimeId }: C
+       continue
+     }
+ 
++    const row = (item: ComposerStatusItem) => (
++      <StatusItemRow
++        interactive={Boolean(sessionId)}
++        item={item}
++        key={item.id}
++        onDismiss={onDismissStatus}
++        onOpen={() => openSubagent(item)}
++        onStop={onStopStatus}
++      />
++    )
++
++    const running = runningTodos(group)
++
+     sections.push({
+       key: group.type,
+       node: (
+         <StatusSection
+-          collapsedIndicator={
+-            hasRunningTodo(group) ? (
+-              <GlyphSpinner
+-                ariaLabel={t.statusStack.running}
+-                className="text-[0.8rem] leading-none text-muted-foreground/80"
+-                spinner="braille"
+-              />
+-            ) : undefined
+-          }
++          collapsedIndicator={runningIndicator(running, t.statusStack.running)}
+           defaultCollapsed={tasks.groupCollapsed(group.type)}
+           icon={<Codicon className="text-muted-foreground/70" name={GROUP_ICON[group.type]} size="0.8rem" />}
+           label={groupLabel(group, t.statusStack)}
++          // A long plan opens on the task being worked on; the header unfolds the rest.
++          preview={running.length > 0 ? running.map(row) : undefined}
+         >
+-          {group.items.map(item => (
+-            <StatusItemRow
+-              interactive={Boolean(sessionId)}
+-              item={item}
+-              key={item.id}
+-              onDismiss={onDismissStatus}
+-              onOpen={() => openSubagent(item)}
+-              onStop={onStopStatus}
+-            />
+-          ))}
++          {group.items.map(row)}
+         </StatusSection>
+       )
+     })
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/tasks-running-line.tsx b/apps/desktop/src/app/chat/composer/status-stack/tasks-running-line.tsx
+index e9fe82e04054035242030896316b962d7a414425..b298b7d7807853a8558393454bad128a997c43b9 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/tasks-running-line.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/tasks-running-line.tsx
+@@ -86,7 +86,7 @@ export function useSimpleTasks(input: SimpleTasksInput): SimpleTasks {
+   return {
+     count,
+     expanded,
+-    groupCollapsed: type => type !== 'todo' && !expanded,
++    groupCollapsed: type => type === 'todo' || !expanded,
+     pollSubagents: runningSubagents > 0,
+     runningBackground,
+     showGroup,

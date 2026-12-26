@@ -1,0 +1,13 @@
+feat(desktop): open the task list on the running task, not the whole plan
+
+A long-running chat unfolded its entire checklist above the composer each
+time it was opened, so dozens of finished tasks covered up to 40% of the
+window and pushed the running one out of view.
+
+The Tasks section now starts folded and keeps the running task visible
+below its header. Pressing the header unfolds the full list, and the next
+visit starts small again. The composer grip still hides the whole panel.
+
+Fork-Patch: desktop-tasks-start-small
+Fork-Source: Zeus-Deus:feat/tasks-panel-start-small ddfe73e897a382e94e537bb08f67669c5def626e
+Fork-Test: red
