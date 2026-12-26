@@ -1,16 +1,3 @@
-diff --git a/apps/desktop/e2e/core/webapp-checklist-reopen.spec.ts b/apps/desktop/e2e/core/webapp-checklist-reopen.spec.ts
-index 6ee8838867a4c9267712eb0fd882ed1d79614a6d..9f3adf326017e0bb648468818c440e36506113a2 100644
---- a/apps/desktop/e2e/core/webapp-checklist-reopen.spec.ts
-+++ b/apps/desktop/e2e/core/webapp-checklist-reopen.spec.ts
-@@ -61,7 +61,7 @@ test('switching back mid-reply does not replay a finished checklist', async () =
-         const observer = new MutationObserver(() => {
-           const panel = window.document.querySelector('[data-slot="composer-status-stack"]')
- 
--          if (panel?.textContent?.includes('Check colors')) {
-+          if (panel?.textContent?.includes('Tasks 1/1')) {
-             flashed = true
-           }
-         })
 diff --git a/apps/desktop/src/app/chat/composer/status-stack/collapsed-indicator.test.tsx b/apps/desktop/src/app/chat/composer/status-stack/collapsed-indicator.test.tsx
 index 49798f13c8331825ce3b563272002bc7f2d8fde7..520dd8c0744d2431c1e90a0166a0ea9fe16b3c4f 100644
 --- a/apps/desktop/src/app/chat/composer/status-stack/collapsed-indicator.test.tsx

@@ -8,6 +8,9 @@ The Tasks section now starts folded and keeps the running task visible
 below its header. Pressing the header unfolds the full list, and the next
 visit starts small again. The composer grip still hides the whole panel.
 
+Left out: the branch edit to a Webapp browser spec, which the release gate runs
+without a Webapp build. The app code is the same.
+
 Fork-Patch: desktop-tasks-start-small
 Fork-Source: Zeus-Deus:feat/tasks-panel-start-small ddfe73e897a382e94e537bb08f67669c5def626e
 Fork-Test: red
