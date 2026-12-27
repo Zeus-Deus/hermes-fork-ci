@@ -50,12 +50,52 @@ tail_of() { tail -n "${2:-25}" "$1" 2>/dev/null | cut -c1-300; }
 finish() { : > "$OUT/checks/$SCENARIO.done"; step "scenario $SCENARIO finished"; exit 0; }
 stop_here() { check FAIL "$1" "${2:-}"; step "scenario $SCENARIO stopped early: later checks did not run"; exit 0; }
 
+# ---- an unreachable GitHub ---------------------------------------------------------------------
+
+# Official releases up to 1.1.1 look the stable release up once, so one refused connection ends the
+# update before anything moves. That says nothing about the build: such a step is run again.
+github_unreachable() {  # github_unreachable <log>: the updater stopped because api.github.com could not be reached
+  grep -qE 'Could not resolve the stable source channel: (Connection to api\.github\.com failed|api\.github\.com did not answer|GitHub is having trouble)' "$1"
+}
+network_facts() {  # what this container sees of api.github.com, for the report. No credentials.
+  printf 'at %s\n' "$(date -u +%H:%M:%S)"
+  grep '^nameserver' /etc/resolv.conf
+  python3 - <<'EOF'
+import socket
+try:
+    found = sorted({(a[0], a[4][0]) for a in socket.getaddrinfo("api.github.com", 443, type=socket.SOCK_STREAM)})
+except OSError as exc:
+    found = []
+    print("lookup failed:", exc)
+for family, address in found:
+    with socket.socket(family, socket.SOCK_STREAM) as s:
+        s.settimeout(5)
+        try:
+            s.connect((address, 443))
+            print(address, "connects")
+        except OSError as exc:
+            print(address, exc)
+EOF
+}
+updater_step() {  # updater_step <log> <command...>: its exit status; at most 4 tries, only while GitHub is unreachable
+  local log="$1" try rc
+  shift
+  for try in 1 2 3 4; do
+    rc=0
+    "$@" > "$log" 2>&1 || rc=$?
+    if [ "$try" -eq 4 ] || ! github_unreachable "$log"; then break; fi
+    check INFO "the updater could not reach api.github.com (try $try of 4); running the step again" "$(network_facts 2>&1)"
+    sleep $((try * 20))
+  done
+  return "$rc"
+}
+
 # ---- installs ---------------------------------------------------------------------------------
 
 official_installer_from() {  # official_installer_from <git url> <owner/repo> <tag> -> path of scripts/install.sh at that tag
   local dest="$OUT/installer-$3.sh"
   case "$1" in
-    https://github.com/*) curl -fsSL --connect-timeout 10 --max-time 120 "https://raw.githubusercontent.com/$2/$3/scripts/install.sh" -o "$dest" || return 1 ;;
+    https://github.com/*) curl -fsSL --retry 4 --retry-connrefused --connect-timeout 10 --max-time 120 "https://raw.githubusercontent.com/$2/$3/scripts/install.sh" -o "$dest" || return 1 ;;
     *) rm -rf "$OUT/installer-src" && git init -q "$OUT/installer-src" \
          && git -C "$OUT/installer-src" fetch -q --depth 1 "$1" "refs/tags/$3" \
          && git -C "$OUT/installer-src" show FETCH_HEAD:scripts/install.sh > "$dest" || return 1
@@ -91,7 +131,7 @@ $(tail_of "$OUT/install.log")"
 install_official_latest() {  # what a device has today: the official one-liner
   step "install official (latest stable) with the official installer"
   local rc
-  curl -fsSL --connect-timeout 10 --max-time 120 https://hermes-agent.nousresearch.com/install.sh -o "$OUT/installer-official.sh" \
+  curl -fsSL --retry 4 --retry-connrefused --connect-timeout 10 --max-time 120 https://hermes-agent.nousresearch.com/install.sh -o "$OUT/installer-official.sh" \
     || stop_here "the official installer downloads"
   env -u HERMES_REPO_URL -u HERMES_INSTALL_CHANNEL bash "$OUT/installer-official.sh" "${INSTALL_FLAGS[@]}" > "$OUT/install.log" 2>&1
   rc=$?
@@ -383,7 +423,7 @@ scenario_fork_then_official() {
   step "switch to official with device/to-official.sh"
   local before_pids rc tag peeled line
   before_pids="$(pgrep -f 'hermes_cli\.main' | sort | tr '\n' ' ' | sed 's/ $//')"
-  bash "$DEVICE/to-official.sh" > "$OUT/to-official.log" 2>&1
+  updater_step "$OUT/to-official.log" bash "$DEVICE/to-official.sh"
   rc=$?
   cat "$OUT/to-official.log"
   [ "$rc" -eq 0 ] || stop_here "device/to-official.sh completes" "exit $rc
@@ -438,7 +478,7 @@ scenario_official_to_fork() {
 
   step "switch to the build with device/to-fork.sh"
   local rc out
-  HERMES_FORK_REPO="$R_DIST" bash "$DEVICE/to-fork.sh" > "$OUT/to-fork.log" 2>&1
+  updater_step "$OUT/to-fork.log" env HERMES_FORK_REPO="$R_DIST" bash "$DEVICE/to-fork.sh"
   rc=$?
   cat "$OUT/to-fork.log"
   [ "$rc" -eq 0 ] || stop_here "device/to-fork.sh completes" "exit $rc
@@ -446,7 +486,8 @@ $(tail_of "$OUT/to-fork.log" 40)"
   check PASS "device/to-fork.sh completes"
   assert_build "after to-fork.sh"
   same "origin is the distribution repository" "$(git -C "$CHECKOUT" config --get remote.origin.url)" "https://github.com/$R_DIST.git"
-  out="$(hermes update --check 2>&1)"
+  updater_step "$OUT/check.log" hermes update --check
+  out="$(cat "$OUT/check.log")"
   printf '%s\n' "$out"
   if grep -q "Update channel: stable" <<< "$out" && grep -q "Up to date with the latest release (stable $R_TAG" <<< "$out"; then
     check PASS "hermes update --check: up to date on stable $R_TAG"
@@ -468,21 +509,23 @@ scenario_previous_build() {
   prev_sha="$(git -C "$CHECKOUT" rev-parse "refs/tags/$R_PREV^{commit}")"
   same "previous build $R_PREV installed" "$(head_sha)" "$prev_sha"
   step "hermes update from $R_PREV"
-  out="$(hermes update --check 2>&1)"
+  updater_step "$OUT/check.log" hermes update --check
+  out="$(cat "$OUT/check.log")"
   printf '%s\n' "$out"
   if grep -q "Selected release available: stable $R_TAG" <<< "$out"; then
     check PASS "hermes update --check on $R_PREV offers stable $R_TAG"
   else
     check FAIL "hermes update --check on $R_PREV offers stable $R_TAG" "$out"
   fi
-  hermes update --yes > "$OUT/update.log" 2>&1
+  updater_step "$OUT/update.log" hermes update --yes
   rc=$?
   cat "$OUT/update.log"
   if [ "$rc" -eq 0 ]; then check PASS "hermes update --yes completes"; else check FAIL "hermes update --yes completes" "exit $rc
 $(tail_of "$OUT/update.log" 40)"; fi
   assert_build "after the update from $R_PREV"
   no_sync_lines "the update printed no upstream-sync or push lines" "$OUT/update.log"
-  out="$(hermes update --check 2>&1)"
+  updater_step "$OUT/check.log" hermes update --check
+  out="$(cat "$OUT/check.log")"
   if grep -q "Up to date with the latest release (stable $R_TAG" <<< "$out"; then
     check PASS "hermes update --check afterwards: up to date on stable $R_TAG"
   else

@@ -138,7 +138,7 @@ INSTALLER="$WORK/install.sh"
 say "Fetching the official installer script from commit ${WANT:0:12} ($TAG)"
 if [ -z "${HQ_DIST_URL:-}" ]; then
   # By commit, not by tag name: the bytes that run are those of the commit verified above.
-  curl -fsSL --connect-timeout 10 --max-time 120 \
+  curl -fsSL --retry 4 --retry-connrefused --connect-timeout 10 --max-time 120 \
     "https://raw.githubusercontent.com/$REPO/$WANT/scripts/install.sh" -o "$INSTALLER" \
     || die "could not download scripts/install.sh at $WANT from $REPO"
 else
