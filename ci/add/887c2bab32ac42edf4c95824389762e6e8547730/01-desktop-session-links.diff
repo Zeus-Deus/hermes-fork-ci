@@ -617,7 +617,7 @@ index b201fb66aff2bba7f646aa91aeb2cd3fd509dabe..fbf2121365184807a50a779769a93b65
     depth-first list nests it; level 4 and deeper share the last step so titles stay readable. */
  .portal-branch-list .portal-session-item[data-branch-depth='2'] {
 diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
-index 70e2207b65f8f819647f9a7906f98e5bd2340148..772ab41ce1abae1fdf0c77edbf427ad4717036f9 100644
+index 70e2207b65f8f819647f9a7906f98e5bd2340148..af7d10830c638ae5450e42448f4f7222f766819b 100644
 --- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
 +++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
 @@ -69,6 +69,7 @@ import { SimplifiedPinnedSessions } from '../simplified-pinned-sessions'
@@ -653,15 +653,17 @@ index 70e2207b65f8f819647f9a7906f98e5bd2340148..772ab41ce1abae1fdf0c77edbf427ad4
                const owner = agentOwner(agent)
                const key = agentSidebarKey(owner)
                const extraChats = extraChatsByAgent[key] ?? 0
-@@ -882,6 +891,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+@@ -882,6 +891,9 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
                    )}
                    <FocusedSessionList
                      {...shared}
-+                    agentLabel={pinnedAgentLabel}
++                    // Only linked chats name their agent here. The labeler changes with every
++                    // list update, so passing it always would re-render each unchanged row.
++                    agentLabel={sessionLinks ? pinnedAgentLabel : undefined}
                      cap={{
                        extra: extraChats,
                        limit: baseLimit,
-@@ -925,6 +935,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+@@ -925,6 +937,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
                          ? rows => setAgentChatOrder(owner, arrangeAgentChats(rows))
                          : undefined
                      }

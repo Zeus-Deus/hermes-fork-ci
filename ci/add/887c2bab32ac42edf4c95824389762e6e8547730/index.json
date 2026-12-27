@@ -2,7 +2,7 @@
   "build": "v0.0.25",
   "base": "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec",
   "seed": "81bffca0b2f75b3aca8a1601459b1a3f39b1c6e8",
-  "tip": "ef938853ad82f756c74b790915e478eda9fd1f3c",
+  "tip": "c1def060b9024535d38b31a796a7678b2b2dfff9",
   "commits": [
     {
       "name": "01-desktop-session-links",

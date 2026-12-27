@@ -13,7 +13,8 @@ folded away, or when links conflict or form a circle. Linked chats cannot be
 dragged; their menu still pins them.
 
 Changed from the branch: scrolling to the selected linked chat waits for the
-sidebar's layout, as this build does for every selected agent. Left out: a
+sidebar's layout, as this build does for every selected agent, and chat rows get
+the agent names only while links exist, so unchanged rows do not redraw. Left out: a
 change to the empty-machine note that comes from official work made after this
 release.
 
