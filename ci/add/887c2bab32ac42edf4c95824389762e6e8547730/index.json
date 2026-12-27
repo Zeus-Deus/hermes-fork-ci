@@ -1,0 +1,14 @@
+{
+  "build": "v0.0.25",
+  "base": "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec",
+  "seed": "81bffca0b2f75b3aca8a1601459b1a3f39b1c6e8",
+  "tip": "ef938853ad82f756c74b790915e478eda9fd1f3c",
+  "commits": [
+    {
+      "name": "01-desktop-session-links",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-27T16:56:47+01:00"
+    }
+  ]
+}

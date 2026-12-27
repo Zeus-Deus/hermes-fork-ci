@@ -1,0 +1,22 @@
+feat(desktop): plugins can group linked chats in the sidebar
+
+A Desktop plugin can say which loaded chats belong together. The redesigned
+sidebar then shows the linked chats under their parent chat, with a merge icon,
+the name of the agent that owns each one and a fold of its own. Every chat still
+opens on its own machine, and nothing is written to the stored chats. Without a
+plugin that contributes links the sidebar stays as it is.
+
+A link counts only when both chats are loaded and each names exactly one chat
+on a reachable machine. Search, pins, projects and branches keep their ordinary
+place. A linked chat goes back to its own agent when the parent is hidden or
+folded away, or when links conflict or form a circle. Linked chats cannot be
+dragged; their menu still pins them.
+
+Changed from the branch: scrolling to the selected linked chat waits for the
+sidebar's layout, as this build does for every selected agent. Left out: a
+change to the empty-machine note that comes from official work made after this
+release.
+
+Fork-Patch: desktop-session-links
+Fork-Source: Zeus-Deus:feat/desktop-session-links 9bd731201f6c0e26e107242af47dc839b3d11973
+Fork-Test: red

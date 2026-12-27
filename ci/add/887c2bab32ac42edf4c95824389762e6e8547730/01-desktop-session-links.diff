@@ -1,0 +1,1407 @@
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-agent-groups.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-agent-groups.tsx
+index 404242018e611970284ef2bbaf33d992f32e20d6..f63d8d660b67adc649237fcb8bf7db95a3ac0086 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-agent-groups.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-agent-groups.tsx
+@@ -60,7 +60,7 @@ import { $sessionTiles } from '@/store/session-states'
+ import { type NewSessionSplitHandler, startNewSessionDrag } from '../../new-session-drag'
+ import { $pendingNewSessionTabs, newSessionTabKey } from '../../new-session-tab'
+ import { tileOwnerRoute } from '../../session-tile-owner'
+-import { useAgentSections } from '../agent-sections'
++import { type AgentSectionBlock, useAgentSections } from '../agent-sections'
+ import { ProfileGroupHeaderSlot } from '../gateway-groups'
+ import { useHiddenAgentCopy } from '../hidden-agent-copy'
+ import { SimplifiedBotChatRow, useBotModeLoaded } from '../simplified-bot-chat-row'
+@@ -71,10 +71,12 @@ import {
+   startSimplifiedAgentSession
+ } from '../simplified-new-session-model'
+ import { sessionRowKey } from '../simplified-session-identity'
++import type { SessionLinks, useSessionLinks } from '../use-session-links'
+ import {
+   agentKey,
+   agentOwner,
+   agentRowKey,
++  machineDisclosure,
+   type SimplifiedAgent,
+   type useSimplifiedAgents
+ } from '../use-simplified-agents'
+@@ -93,7 +95,12 @@ import { useRevealWhenSelected } from './portal-reveal'
+ import { PortalSectionHeader } from './portal-section-header'
+ import { useAgentOutline, useCaretFlip } from './portal-sidebar-motion'
+ 
+-interface PortalAgentGroupsProps {
++export interface AgentSessionRenderer {
++  projectLinks?: ReturnType<typeof useSessionLinks>
++  renderSessions: (sessions: SessionInfo[], agent: SimplifiedAgent, links?: SessionLinks) => ReactNode
++}
++
++interface PortalAgentGroupsProps extends AgentSessionRenderer {
+   agents: ReturnType<typeof useSimplifiedAgents>
+   allSessions: SessionInfo[]
+   expanded: Record<string, boolean>
+@@ -101,7 +108,6 @@ interface PortalAgentGroupsProps {
+   hideMessaging?: boolean
+   pinnedKeys?: ReadonlySet<string>
+   onToggle: (id: string, open: boolean) => void
+-  renderSessions: (sessions: SessionInfo[], agent: SimplifiedAgent) => ReactNode
+   /** Whether the backend holds older chats of the agent's that its list pages in: content to fold
+    *  even while none of its chats is loaded unpinned (HADESK-268). */
+   hasMore?: (agent: SimplifiedAgent) => boolean
+@@ -543,6 +549,46 @@ function buildMachineGroups(
+   return groups
+ }
+ 
++// All machines must agree on which destinations are folded before any one renders its chats.
++function groupAgentSections(
++  groups: ReadonlyMap<string, MachineGroup>,
++  sectionsOf: ReturnType<typeof useAgentSections>,
++  expanded: Record<string, boolean>,
++  searching: boolean
++) {
++  const sections = new Map<string, { block: AgentSectionBlock; id: string; open: boolean }[]>()
++  const foldedAgents = new Set<string>()
++
++  if (!sectionsOf) {
++    return { sections, foldedAgents }
++  }
++
++  for (const [machineKey, { agents, connectionId }] of groups) {
++    const blocks = sectionsOf(agents).filter(block => block.rows.length > 0)
++
++    // A machine with no filed agent stays flat, even if Unassigned used to be folded.
++    if (!blocks.some(block => block.id)) {
++      continue
++    }
++
++    const disclosures = blocks.map(block => {
++      const id = JSON.stringify(['section', connectionId, block.id])
++      const open = searching || (expanded[id] ?? true)
++
++      if (!open) {
++        for (const agent of block.rows) {
++          foldedAgents.add(agentKey(agent))
++        }
++      }
++
++      return { block, id, open }
++    })
++    sections.set(machineKey, disclosures)
++  }
++
++  return { sections, foldedAgents }
++}
++
+ /** Sort each machine's agents pinned-first and return the pinned agent keys. */
+ function sortPinnedGroups(
+   groups: Map<string, MachineGroup>,
+@@ -738,6 +784,8 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+   })
+ 
+   const pinnedAgents = botMode ? sortPinnedGroups(groups, roster, botMeta) : new Set<string>()
++  const { sections, foldedAgents } = groupAgentSections(groups, sectionsOf, props.expanded, Boolean(query))
++  const sessionLinks = props.projectLinks?.(foldedAgents)
+ 
+   // The hook already ordered agent machines; sorting here places a saved machine with no agent in
+   // its persisted slot too, so drag reorder and Move up / Move down agree with the rendered list.
+@@ -795,7 +843,7 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+             {botMode && machineOrderKey(agent.connectionId) === machineOrderKey(owner) && (
+               <AgentScreenRow agent={agent} />
+             )}
+-            {props.renderSessions(chatsOf(agent), agent)}
++            {props.renderSessions(chatsOf(agent), agent, sessionLinks)}
+           </>
+         )}
+         collapsedSessions={collapsedSessions}
+@@ -825,25 +873,14 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+     )
+   }
+ 
+-  // Bot Mode sections group the cards INSIDE each machine, as the classic Bots pane nests them under
+-  // its gateway headings. A machine none of whose agents is filed stays a plain list: one lone
+-  // "Unassigned" heading there would say nothing.
+-  const renderMachineAgents = (
+-    connectionId: null | string,
+-    machineKey: string,
+-    group: SimplifiedAgent[],
+-    deviceOpen: boolean
+-  ) => {
+-    const blocks = sectionsOf?.(group).filter(block => block.rows.length > 0)
++  const renderMachineAgents = (machineKey: string, group: SimplifiedAgent[], deviceOpen: boolean) => {
++    const blocks = sections.get(machineKey)
+ 
+-    if (!blocks?.some(block => block.id)) {
++    if (!blocks) {
+       return group.map(agent => renderCard(agent, machineKey, group, machineKey, deviceOpen))
+     }
+ 
+-    return blocks.map(block => {
+-      const id = JSON.stringify(['section', connectionId, block.id])
+-      const open = Boolean(query) || (props.expanded[id] ?? true)
+-
++    return blocks.map(({ block, id, open }) => {
+       return (
+         <div
+           aria-label={block.name || b.sections.unassigned}
+@@ -870,17 +907,15 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+   return (
+     <>
+       <FadeScroll className="portal-section-scroll" maxHeight="none" ref={props.scrollRef}>
+-        {orderedGroups.map(([machineKey, { connectionId, agents: group, total }]) => {
++        {orderedGroups.map(([machineKey, { agents: group, total }]) => {
+           // All-hidden machines, and machines a search matched nothing on, keep no orphan heading:
+           // Hidden agents below the list (or clearing search) is the way back.
+           if (!shownMachines.has(machineKey)) {
+             return null
+           }
+ 
+-          const gatewayId = JSON.stringify(['gateway', machineKey])
+-          const legacyLocalId = machineKey === 'local' ? JSON.stringify(['gateway', null]) : null
+-          const expandedOpen = props.expanded[gatewayId] ?? (legacyLocalId ? props.expanded[legacyLocalId] : undefined)
+-          const open = Boolean(query) || (expandedOpen ?? true)
++          const { gatewayId, open: expandedOpen } = machineDisclosure(machineKey, props.expanded)
++          const open = Boolean(query) || expandedOpen
+           const machine = props.newAgent.find(offer => machineOrderKey(offer.connectionId) === machineKey)!
+           const machineIndex = machineKeys.indexOf(machineKey)
+           const machineDragging = dragMachine === machineKey
+@@ -1016,7 +1051,7 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+                 {() => (
+                   <div className="portal-machine-agents">
+                     {group.length > 0 ? (
+-                      renderMachineAgents(connectionId, machineKey, group, open)
++                      renderMachineAgents(machineKey, group, open)
+                     ) : (
+                       <div className="portal-machine-empty" data-slot="gateway-empty">
+                         <p className="portal-sidebar-empty">
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
+index 444dc3d73dd095e931e92bc7fc299f360dde012f..9553725ce8957a1b7edd7ad5eee4fbac425e6649 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
+@@ -34,15 +34,25 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+       return
+     }
+ 
++    // A linked chat can be shown under a different agent. Follow the actual selected
++    // row in this list, not its owner's heading, including while the layout settles.
++    const reveal = () => {
++      const nested = scroller.querySelector<HTMLElement>(
++        '[data-linked-role="child"] > .portal-session-row[aria-current="page"]'
++      )
++
++      revealInScroller(nested ?? el, scroller)
++    }
++
+     if (typeof ResizeObserver === 'undefined') {
+-      revealInScroller(el, scroller)
++      reveal()
+ 
+       return
+     }
+ 
+     // The initial observation is delivered after layout, before paint. This
+     // also avoids measuring a list hidden behind another sidebar.
+-    const follow = new ResizeObserver(() => revealInScroller(el, scroller))
++    const follow = new ResizeObserver(reveal)
+     const stop = () => follow.disconnect()
+     const timer = setTimeout(stop, SETTLE_MS)
+     follow.observe(scroller)
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc28d2fdcc1c287806deebe1ab0a0575756f6d1a
+--- /dev/null
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx
+@@ -0,0 +1,368 @@
++import './portal-sidebar.css'
++
++import { atom, SESSION_LINKS_AREA, type SessionLink } from '@hermes/plugin-sdk'
++import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
++import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
++import { MemoryRouter } from 'react-router'
++import { afterEach, expect, it, vi } from 'vitest'
++
++import { StableNavigateProvider } from '@/app/stable-navigate'
++import { SidebarProvider } from '@/components/ui/sidebar'
++import { RootTooltipProvider } from '@/components/ui/tooltip'
++import { createPluginContext } from '@/contrib/plugin'
++import { $pluginRecords } from '@/contrib/plugins-store'
++import { createClientSessionState } from '@/lib/chat-runtime'
++import { $botMeta } from '@/plugins/hermes-bots/data'
++import { ID as BOT_MODE_ID } from '@/plugins/hermes-bots/shared'
++import { $botSections } from '@/plugins/hermes-bots/user-sections'
++import { $hiddenSidebarAgents, $portalAgentChatOrder, $sidebarAgentExpanded } from '@/store/agent-sidebar-preferences'
++import { $fleetRoster } from '@/store/fleet-roster'
++import { $selectedStoredSessionId, $sessions } from '@/store/session'
++import { $sessionTiles, clearAllSessionStates, publishSessionState } from '@/store/session-states'
++import { stubMenuDomApis } from '@/test/jsdom'
++import { makeSessionInfo } from '@/test/session-info'
++
++import { PortalSidebar } from './portal-sidebar'
++
++const parent = {
++  connectionId: 'local',
++  installId: 'one',
++  profile: 'default',
++  targetProfile: 'default',
++  sessionId: 'main'
++}
++const child = { connectionId: 'remote', installId: 'two', profile: 'alias', targetProfile: 'work', sessionId: 'root' }
++const main = makeSessionInfo({ connection_id: 'local', profile: 'default', id: 'main', title: 'Planning' })
++const worker = makeSessionInfo({
++  connection_id: 'remote',
++  profile: 'work',
++  _lineage_root_id: 'root',
++  id: 'tip',
++  title: 'Research',
++  unread: true
++})
++const noop = () => {}
++const disposers: (() => void)[] = []
++
++function mount() {
++  stubMenuDomApis()
++  $fleetRoster.set({
++    primaryConnectionId: 'local',
++    agents: [parent, child].map(({ connectionId, profile, targetProfile }) => ({
++      connectionId,
++      profile,
++      targetProfile,
++      connectionLabel: connectionId,
++      connectionKind: 'remote',
++      handle: profile
++    })),
++    sources: [parent, child].map(({ connectionId, installId }) => ({
++      connectionId,
++      installId,
++      kind: 'remote',
++      label: connectionId,
++      reachable: true
++    }))
++  })
++  $sessions.set([main, worker])
++  const resume = vi.fn()
++  const { container } = render(
++    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
++      <MemoryRouter>
++        <StableNavigateProvider>
++          <RootTooltipProvider>
++            <SidebarProvider>
++              <PortalSidebar
++                currentView="chat"
++                onArchiveSession={noop}
++                onBranchSession={noop}
++                onDeleteSession={noop}
++                onLoadMoreSessions={noop}
++                onManageCronJob={noop}
++                onNavigate={noop}
++                onNewSessionInWorkspace={noop}
++                onNewSessionSplit={noop}
++                onResumeSession={resume}
++                onRetrySessions={noop}
++                onTriggerCronJob={async () => {}}
++              />
++            </SidebarProvider>
++          </RootTooltipProvider>
++        </StableNavigateProvider>
++      </MemoryRouter>
++    </QueryClientProvider>
++  )
++  const links = atom<readonly SessionLink[]>([])
++  const ctx = createPluginContext('test-links', dispose => disposers.push(dispose))
++  act(() => {
++    ctx.register({ id: 'links', area: SESSION_LINKS_AREA, data: { links } })
++  })
++
++  return { container, links, resume }
++}
++
++afterEach(() => {
++  cleanup()
++  vi.unstubAllGlobals()
++  disposers.splice(0).forEach(dispose => dispose())
++  $sessions.set([])
++  $fleetRoster.set(null)
++  $selectedStoredSessionId.set(null)
++  $sessionTiles.set([])
++  clearAllSessionStates()
++  $sidebarAgentExpanded.set({})
++  $hiddenSidebarAgents.set([])
++  $portalAgentChatOrder.set({})
++})
++
++it('nests a live native row across owners, retaining its route, status and independent disclosure', () => {
++  const { container, links, resume } = mount()
++  const owner = (title: string) => screen.getByText(title).closest('[data-slot="agent-group"]')
++  expect(SESSION_LINKS_AREA).toBe('sessionList.links')
++  expect(owner('Planning')).not.toBe(owner('Research'))
++  act(() => links.set([{ parent, child }]))
++  expect(owner('Planning')).toBe(owner('Research'))
++  const row = screen.getByText('Research').closest('[data-linked-role="child"]')!
++  expect(row.querySelector('[data-state="unread"]')).toBeTruthy()
++  const toggle = container.querySelector('[data-slot="session-links-toggle"]')!
++  fireEvent.click(toggle)
++  expect(screen.queryByText('Research')).toBeNull()
++  expect(resume).not.toHaveBeenCalled()
++  fireEvent.click(toggle)
++  fireEvent.click(screen.getByText('Research'))
++  expect(resume).toHaveBeenCalledWith('tip', worker)
++  act(() => $selectedStoredSessionId.set('tip'))
++  expect(screen.getByText('Research').closest('.portal-session-row')?.getAttribute('aria-current')).toBe('page')
++  act(() => disposers.splice(0).forEach(dispose => dispose()))
++  expect(owner('Planning')).not.toBe(owner('Research'))
++  expect($sessions.get()).toEqual([main, worker])
++})
++
++it('keeps a status slot and merge icon on linked chats after they are read', () => {
++  const { links } = mount()
++  act(() => links.set([{ parent, child }]))
++  const mark = () => screen.getByText('Research').closest('.portal-session-row')!.querySelector('.portal-row-mark')!
++
++  expect(mark().getAttribute('data-state')).toBe('unread')
++  expect(mark().nextElementSibling?.classList.contains('codicon-git-merge')).toBe(true)
++  const display = getComputedStyle(mark()).display
++  expect(display).not.toBe('none')
++
++  act(() => $sessions.set([main, { ...worker, unread: false }]))
++  expect(mark().getAttribute('data-state')).toBe('idle')
++  expect(mark().childElementCount).toBe(0)
++  expect(getComputedStyle(mark()).display).toBe(display)
++  expect(mark().nextElementSibling?.classList.contains('codicon-git-merge')).toBe(true)
++})
++
++it('keeps a selected nested chat in view instead of scrolling to its offscreen owner', () => {
++  // The reveal measures on the observer's initial delivery, which the shared jsdom stub never makes.
++  vi.stubGlobal(
++    'ResizeObserver',
++    class {
++      constructor(private readonly callback: (entries: []) => void) {}
++
++      observe(target: Element) {
++        if (target.matches('.portal-section-scroll')) {
++          this.callback([])
++        }
++      }
++
++      unobserve() {}
++
++      disconnect() {}
++    }
++  )
++  const { links, resume } = mount()
++  const owner = screen.getByText('Research').closest('[data-slot="agent-group"]')!
++  const heading = owner.querySelector<HTMLElement>('[data-slot="agent-heading"]')!
++  const scroller = owner.closest<HTMLElement>('.portal-section-scroll')!
++  scroller.style.overflowY = 'auto'
++  scroller.getBoundingClientRect = () => new DOMRect(0, 0, 300, 300)
++  heading.getBoundingClientRect = () => new DOMRect(0, 600, 300, 40)
++
++  act(() => links.set([{ parent, child }]))
++  const row = screen.getByText('Research').closest<HTMLElement>('.portal-session-row')!
++  row.getBoundingClientRect = () => new DOMRect(0, 100, 300, 40)
++  fireEvent.click(row)
++  expect(resume).toHaveBeenCalledWith('tip', worker)
++  act(() => $selectedStoredSessionId.set('tip'))
++  expect(owner.getAttribute('aria-current')).toBe('true')
++  expect(row.getAttribute('aria-current')).toBe('page')
++  expect(scroller.scrollTop).toBe(0)
++
++  act(() => $selectedStoredSessionId.set('main'))
++  act(() => links.set([]))
++  act(() => $selectedStoredSessionId.set('tip'))
++  expect(scroller.scrollTop).toBeGreaterThan(0)
++})
++
++it('opens an unselected linked chat in a tab on its own machine, without persisting an arrangement', () => {
++  const { links } = mount()
++  act(() =>
++    links.set([
++      { parent, child },
++      { parent, child }
++    ])
++  )
++  const button = screen.getByText('Research')
++  fireEvent.keyDown(button, { key: 'ArrowUp', altKey: true })
++  expect($portalAgentChatOrder.get()).toEqual({})
++  fireEvent.click(button, { ctrlKey: true })
++  expect($sessionTiles.get()).toMatchObject([
++    { storedSessionId: 'tip', ownerRoute: { connectionId: 'remote', profile: 'work' } }
++  ])
++})
++
++it('leaves cyclic, conflicting and malformed links flat, including conflicts between plugins', () => {
++  const { container, links } = mount()
++  const other = { ...parent, sessionId: 'other' }
++  act(() => $sessions.set([main, worker, { ...main, id: 'other', title: 'Other' }]))
++  const flat = () => {
++    expect(container.querySelectorAll('[data-linked-role]')).toHaveLength(0)
++    expect(container.querySelectorAll('.portal-session-item')).toHaveLength(3)
++  }
++  act(() =>
++    links.set([
++      { parent, child },
++      { parent: child, child: parent }
++    ])
++  )
++  flat()
++  act(() => links.set([{ parent, child: { ...child, sessionId: undefined } } as unknown as SessionLink]))
++  flat()
++  const ctx = createPluginContext('another', dispose => disposers.push(dispose))
++  act(() => {
++    links.set([{ parent, child }])
++    ctx.register({ id: 'links', area: SESSION_LINKS_AREA, data: { links: atom([{ parent: other, child }]) } })
++  })
++  flat()
++})
++
++it('restores a child when its parent is hidden, unavailable, stale or not in the window', () => {
++  const { container, links } = mount()
++  const standalone = () => {
++    expect(container.querySelector('[data-linked-role]')).toBeNull()
++    expect(screen.getByText('Research')).toBeTruthy()
++  }
++  for (const mismatch of [
++    { installId: 'wrong' },
++    { profile: 'work' },
++    { targetProfile: 'alias' },
++    { connectionId: 'local' }
++  ]) {
++    act(() => links.set([{ parent, child: { ...child, ...mismatch } }]))
++    standalone()
++  }
++  act(() => links.set([{ parent, child }]))
++  expect(container.querySelector('[data-linked-role="child"]')).toBeTruthy()
++  act(() => $sessions.set([worker]))
++  standalone()
++  act(() => $sessions.set([main, worker, { ...main, id: 'tip', title: 'Twin' }]))
++  standalone()
++  act(() => $sessions.set([main, worker]))
++  act(() => $hiddenSidebarAgents.set([JSON.stringify([null, 'default'])]))
++  standalone()
++  act(() => $hiddenSidebarAgents.set([]))
++  const roster = $fleetRoster.get()!
++  act(() => $fleetRoster.set({ ...roster, sources: [...roster.sources, { ...roster.sources[0], installId: 'stale' }] }))
++  standalone()
++  act(() => $fleetRoster.set({ ...roster, sources: roster.sources.map(source => ({ ...source, reachable: false })) }))
++  standalone()
++})
++
++function mountWaitingChild() {
++  const { links } = mount()
++  const owner = screen.getByText('Research').closest('[data-slot="agent-group"]')!
++  act(() => {
++    publishSessionState('rt-tip', { ...createClientSessionState('tip'), busy: true, needsInput: true })
++    links.set([{ parent, child }])
++  })
++  const waiting = () =>
++    screen.getByText('Research').closest('.portal-session-row')!.querySelector('[data-state="needs-input"]')
++
++  return { owner, waiting }
++}
++
++it('keeps a waiting child with its owner while the parent agent or machine is folded', () => {
++  const { owner, waiting } = mountWaitingChild()
++  const button = screen.getByText('Research').closest('button')!
++  expect(button.textContent).toContain('alias · remote')
++  expect(button.getAttribute('aria-label')).toContain('alias · remote')
++  expect(waiting()?.closest('[data-linked-role="child"]')).toBeTruthy()
++
++  for (const key of [
++    [null, 'default'],
++    ['gateway', 'local'],
++    ['gateway', null]
++  ]) {
++    act(() => $sidebarAgentExpanded.set({ [JSON.stringify(key)]: false }))
++    expect(screen.queryByText('Planning')).toBeNull()
++    expect(waiting()?.closest('[data-slot="agent-group"]')).toBe(owner)
++    act(() => $sidebarAgentExpanded.set({}))
++    expect(waiting()?.closest('[data-linked-role="child"]')).toBeTruthy()
++  }
++  expect($portalAgentChatOrder.get()).toEqual({})
++})
++
++it('keeps a waiting child with its owner while the parent’s Bot Mode section is folded', () => {
++  const records = $pluginRecords.get()
++  disposers.push(() => {
++    $pluginRecords.set(records)
++    $botSections.set([])
++    $botMeta.set({})
++  })
++  $pluginRecords.set({
++    ...records,
++    [BOT_MODE_ID]: { id: BOT_MODE_ID, name: 'Bots', kind: 'bundled', status: 'loaded' }
++  })
++  $botSections.set([{ id: 'ops', name: 'Operations' }])
++  $botMeta.set({ 'local::default': { sectionId: 'ops' } })
++  const { owner, waiting } = mountWaitingChild()
++  const section = screen.getByRole('button', { name: 'Operations' })
++  expect(waiting()?.closest('[data-linked-role="child"]')).toBeTruthy()
++  fireEvent.click(section)
++  expect(screen.queryByText('Planning')).toBeNull()
++  expect(waiting()?.closest('[data-slot="agent-group"]')).toBe(owner)
++  fireEvent.click(section)
++  expect(waiting()?.closest('[data-linked-role="child"]')).toBeTruthy()
++})
++
++it('keeps linked siblings reachable past the fold and out of keyboard reorders', () => {
++  const { container, links } = mount()
++  const sibling = { ...main, id: 'sibling', title: 'Review', last_active: 200 }
++  const recent = Array.from({ length: 5 }, (_, i) => ({
++    ...main,
++    id: `recent-${i}`,
++    title: `Recent ${i}`,
++    last_active: 150 - i
++  }))
++  act(() => {
++    $sessions.set([sibling, ...recent, main, worker])
++    links.set([
++      { parent, child },
++      { parent, child: { ...parent, sessionId: sibling.id } }
++    ])
++  })
++  const group = container.querySelector('[data-slot="session-links-group"]')!
++  expect(group.querySelectorAll('[data-linked-role="child"]')).toHaveLength(2)
++  fireEvent.keyDown(screen.getByText('Planning'), { key: 'ArrowUp', altKey: true })
++  fireEvent.keyDown(screen.getByText('Review'), { key: 'ArrowDown', altKey: true })
++  expect($portalAgentChatOrder.get()).toEqual({})
++  fireEvent.keyDown(screen.getByText('Recent 0'), { key: 'ArrowDown', altKey: true })
++  const [order] = Object.values($portalAgentChatOrder.get())
++  expect(order.ids).toEqual(['sibling', 'recent-1', 'recent-0', 'recent-2', 'recent-3', 'recent-4', 'main'])
++})
++
++it('does not group explicitly archived rows or chats with no captured connection', () => {
++  const { container, links } = mount()
++  act(() => {
++    links.set([{ parent, child }])
++    $sessions.set([{ ...main, connection_id: undefined }, worker])
++  })
++  expect(container.querySelector('[data-linked-role]')).toBeNull()
++  expect(screen.getByText('Research')).toBeTruthy()
++  act(() => $sessions.set([{ ...main, archived: true }, worker]))
++  expect(container.querySelector('[data-linked-role]')).toBeNull()
++  expect(screen.getByText('Research')).toBeTruthy()
++})
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.css b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.css
+index b201fb66aff2bba7f646aa91aeb2cd3fd509dabe..fbf2121365184807a50a779769a93b6592ba8e03 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.css
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.css
+@@ -743,10 +743,33 @@ button.portal-section-title:hover {
+   border-radius: var(--portal-sidebar-chat-radius);
+ }
+ 
+-.portal-branch-list .portal-row-mark:empty {
++/* Ordinary branches omit an empty mark. Linked rows keep the status column so
++   reading a chat doesn't shift its merge icon, title or owner label. */
++.portal-branch-list:not([data-slot='session-links-list']) .portal-row-mark:empty {
+   display: none;
+ }
+ 
++/* A disclosure shares the leading gutter with the status mark, never covering a live dot. */
++.portal-session-item [data-slot='session-links-toggle'] {
++  margin-inline: calc(-1 * var(--portal-space-tight));
++}
++
++/* The linked owner's name has its own line so it never competes with the title or live status. */
++.portal-session-item[data-linked-role='child'] .portal-session-open {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr);
++  align-content: center;
++  padding-block: var(--portal-sidebar-branch-gap);
++}
++
++.portal-session-item[data-linked-role='child'] .portal-session-meta-agent {
++  color: var(--portal-sidebar-meta);
++  font-family: var(--portal-sidebar-meta-font);
++  font-size: var(--portal-sidebar-caption);
++  line-height: var(--portal-sidebar-label-line);
++  white-space: nowrap;
++}
++
+ /* A branch of a branch indents one half-step further per level under its own parent, as classic's
+    depth-first list nests it; level 4 and deeper share the last step so titles stay readable. */
+ .portal-branch-list .portal-session-item[data-branch-depth='2'] {
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
+index 70e2207b65f8f819647f9a7906f98e5bd2340148..772ab41ce1abae1fdf0c77edbf427ad4717036f9 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
+@@ -69,6 +69,7 @@ import { SimplifiedPinnedSessions } from '../simplified-pinned-sessions'
+ import { sessionRowKey } from '../simplified-session-identity'
+ import type { SessionListCap } from '../simplified-session-list'
+ import { useAgentSidebar } from '../use-agent-sidebar'
++import { useSessionLinks } from '../use-session-links'
+ import { useSidebarMessagingViewMetric } from '../use-sidebar-messaging'
+ import { agentKey, agentOwner, sessionAgentLabeler } from '../use-simplified-agents'
+ 
+@@ -695,6 +696,13 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+     return () => observer.disconnect()
+   }, [agents.agents.length, botModeLoaded, pinned.length, sectionsEl])
+   const searching = Boolean(query.trim())
++  const projectLinks = useSessionLinks({
++    agents,
++    ambiguousIds: shared.ambiguousIds,
++    expanded,
++    projects: agentChats.resolvedProjectsByAgent,
++    searching
++  })
+   // Nothing in flight: a settled list may show its empty notes.
+   const quiet = !loading && !search.pending && !search.failed
+   const settled = quiet && rows.length === 0
+@@ -769,8 +777,9 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+             onResumeSession={shared.onResumeSession}
+             onToggle={(id, open) => setExpanded(current => ({ ...current, [id]: !open }))}
+             pinnedKeys={shared.pinnedIds}
++            projectLinks={projectLinks}
+             query={query}
+-            renderSessions={(sessions, agent) => {
++            renderSessions={(sessions, agent, sessionLinks) => {
+               const owner = agentOwner(agent)
+               const key = agentSidebarKey(owner)
+               const extraChats = extraChatsByAgent[key] ?? 0
+@@ -882,6 +891,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+                   )}
+                   <FocusedSessionList
+                     {...shared}
++                    agentLabel={pinnedAgentLabel}
+                     cap={{
+                       extra: extraChats,
+                       limit: baseLimit,
+@@ -925,6 +935,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+                         ? rows => setAgentChatOrder(owner, arrangeAgentChats(rows))
+                         : undefined
+                     }
++                    sessionLinks={sessionLinks}
+                     sessions={looseSessions}
+                   />
+                 </div>
+diff --git a/apps/desktop/src/app/chat/sidebar/reorderable-list.tsx b/apps/desktop/src/app/chat/sidebar/reorderable-list.tsx
+index 26196bd355237133152a994d8d74f198f48d5ffe..facb58cdc911598bc2ba54bd16243f0f48048cec 100644
+--- a/apps/desktop/src/app/chat/sidebar/reorderable-list.tsx
++++ b/apps/desktop/src/app/chat/sidebar/reorderable-list.tsx
+@@ -236,8 +236,18 @@ export function ReorderableList({
+       ;(document.activeElement as HTMLElement | null)?.blur()
+     }
+ 
++    // The last hover can outlive the row's eligibility (e.g. a link appeared mid-drag).
++    const id = String(active.id)
++    const from = ids.indexOf(id)
++
++    if (from < 0) {
++      return
++    }
++
+     if (dropped) {
+-      outside?.onDrop(String(active.id))
++      if (outside?.accepts(id)) {
++        outside.onDrop(id)
++      }
+ 
+       return
+     }
+@@ -246,10 +256,9 @@ export function ReorderableList({
+       return
+     }
+ 
+-    const from = ids.indexOf(String(active.id))
+     const to = ids.indexOf(String(overItem.id))
+ 
+-    if (from >= 0 && to >= 0) {
++    if (to >= 0) {
+       onReorder(arrayMove(ids, from, to))
+     }
+   }
+diff --git a/apps/desktop/src/app/chat/sidebar/simplified-agent-list.tsx b/apps/desktop/src/app/chat/sidebar/simplified-agent-list.tsx
+index 9c0a86e15d29d0e96d627373bf75262e878cfdf7..f2bb97a361f757d211036dd4e7385dacedeace91 100644
+--- a/apps/desktop/src/app/chat/sidebar/simplified-agent-list.tsx
++++ b/apps/desktop/src/app/chat/sidebar/simplified-agent-list.tsx
+@@ -25,7 +25,7 @@ import { setSettingsScope } from '@/store/settings-scope'
+ import type { NewSessionSplitHandler } from '../new-session-drag'
+ 
+ import { type NewAgentOffer, useNewAgentOffers } from './portal/new-agent-offers'
+-import { agentMatches, PortalAgentGroups } from './portal/portal-agent-groups'
++import { agentMatches, type AgentSessionRenderer, PortalAgentGroups } from './portal/portal-agent-groups'
+ import { PortalSectionHeader } from './portal/portal-section-header'
+ import { useFleetRoster } from './use-fleet-roster'
+ import { agentKey, type SimplifiedAgent, type useSimplifiedAgents } from './use-simplified-agents'
+@@ -34,7 +34,7 @@ import { RevealRowContext } from './windowed-rows'
+ // Loaded when first opened: the dialog belongs to the Agents page's chunk.
+ const NewAgentDialog = lazy(() => import('@/app/agent-settings/new-agent-dialog'))
+ 
+-interface SimplifiedAgentListProps {
++interface SimplifiedAgentListProps extends AgentSessionRenderer {
+   query: string
+   filtering?: boolean
+   hideMessaging?: boolean
+@@ -51,7 +51,6 @@ interface SimplifiedAgentListProps {
+   onResumeSession: (id: string, row?: SessionInfo) => void
+   /** Create a new chat as its own tab when main already holds one (HADESK-437). */
+   onNewSessionSplit?: NewSessionSplitHandler
+-  renderSessions: (sessions: SessionInfo[], agent: SimplifiedAgent) => ReactNode
+   hasMore?: (agent: SimplifiedAgent) => boolean
+ }
+ 
+diff --git a/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx b/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
+index f509e7c8c1952be9c12ca6ece503fe3b2c89a6d2..6280592e6866b9de17d770f394d68242f01210c0 100644
+--- a/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
++++ b/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
+@@ -8,6 +8,7 @@ import {
+   memo,
+   type MouseEvent,
+   type PointerEvent,
++  type ReactNode,
+   useCallback,
+   useEffect,
+   useRef,
+@@ -24,6 +25,7 @@ import { formatMessageTimestamp } from '@/components/assistant-ui/thread/timesta
+ import { queryVisible } from '@/components/pane-shell/pane-visibility'
+ import { ActionsContextMenu, ActionsMenu, type MenuKit, renderActionItem } from '@/components/ui/actions-menu'
+ import { Button } from '@/components/ui/button'
++import { Codicon } from '@/components/ui/codicon'
+ import { RowButton } from '@/components/ui/row-button'
+ import {
+   isKeyboardFocusVisible,
+@@ -37,7 +39,7 @@ import type { SessionInfo } from '@/hermes'
+ import { type Translations, useI18n } from '@/i18n'
+ import { sessionTitle } from '@/lib/chat-runtime'
+ import { displayPath } from '@/lib/display-path'
+-import { CornerDownRight, MoreHorizontal } from '@/lib/icons'
++import { ChevronDown, ChevronRight, CornerDownRight, MoreHorizontal } from '@/lib/icons'
+ import { SESSION_ROW_AREAS } from '@/lib/session-row-slots'
+ import { messagingSessionSource, sessionSourceLabel } from '@/lib/session-source'
+ import { coarseElapsed } from '@/lib/time'
+@@ -49,7 +51,7 @@ import { $projectOwnerBySessionId, $projects } from '@/store/projects'
+ import { $activeSessionId, $freshDraftReady, $messages, knownSessionOwner, ownerLookupSessionRows, sessionMatchesStoredId, sessionPinId } from '@/store/session'
+ import { $sessionColorById, $sessionColorOverrides, sessionColorFor } from '@/store/session-color'
+ import { $sessionDotStateById, hasLiveTurn, type SessionDotState } from '@/store/session-dot-state'
+-import { $focusedSessionIsTile, $focusedTreePaneId } from '@/store/session-focus'
++import { $focusedSessionIsTile, $focusedStoredSessionId, $focusedTreePaneId } from '@/store/session-focus'
+ import { canOpenSessionOwner } from '@/store/session-owner-open'
+ import { sessionOwnerRouteFromRow } from '@/store/session-request-router'
+ import { $sessionTiles, runtimeSessionOwner } from '@/store/session-states'
+@@ -93,6 +95,7 @@ import { SessionActionsMenu, SessionContextMenu } from './session-actions-menu'
+ import { resolveSessionRowClick } from './session-row-gesture'
+ import { SessionRowSlot } from './session-row-slots'
+ import { sessionRowKey } from './simplified-session-identity'
++import type { SessionLinks } from './use-session-links'
+ import { WINDOW_ROWS_AT, WindowedRows } from './windowed-rows'
+ 
+ /** An agent card's cap: its most recent chats, stepped "Show more" (+10) and paired "Show less". */
+@@ -251,6 +254,7 @@ function SessionFoldBar({
+ }
+ 
+ interface SimplifiedSessionListProps {
++  sessionLinks?: SessionLinks
+   /** Per-chat worktree branch tags (HADESK-531); absent unless the project spans 2+ lanes. */
+   branchTags?: PortalWorktreeTags
+   cap?: SessionListCap
+@@ -420,13 +424,15 @@ function sessionRowAccessibleName(
+   branchTag: PortalWorktreeTag | undefined,
+   stateLabel: string | undefined,
+   t: Translations,
+-  branchCopy: PortalBranchCopy
++  branchCopy: PortalBranchCopy,
++  linkedAgent?: string
+ ): string {
+   const messagingSource = messagingSessionSource(row.source)
+   const messagingPlatform = messagingSource ? (sessionSourceLabel(messagingSource) ?? messagingSource) : undefined
+ 
+   return [
+     title,
++    linkedAgent,
+     branchParent ? branchCopy.branchOf(sessionTitle(branchParent)) : undefined,
+     branchTag ? t.sidebar.row.branchTag(branchTag.branchLabel) : undefined,
+     messagingPlatform,
+@@ -582,9 +588,19 @@ function SessionRowTrailingMeta({
+ 
+ interface SessionRowProps extends Omit<
+   SimplifiedSessionListProps,
+-  'sessions' | 'activeSessionId' | 'cap' | 'onReorder' | 'ambiguousIds' | 'pinnedIds' | 'contextSessions'
++  | 'sessions'
++  | 'activeSessionId'
++  | 'cap'
++  | 'onReorder'
++  | 'ambiguousIds'
++  | 'pinnedIds'
++  | 'contextSessions'
++  | 'sessionLinks'
+ > {
+   ambiguous: boolean
++  linkedAgent?: string
++  linkedRole?: 'parent' | 'child'
++  linkMarker?: ReactNode
+   pinned: boolean
+   row: SessionInfo
+   selected: boolean
+@@ -732,7 +748,16 @@ function StoredSessionRow({
+   const branchTag = props.branchTags?.get(row.id)
+   const [branchTipOpen, setBranchTipOpen] = useState(false)
+   const archived = archivedRowMark(row, props.markArchived, t)
+-  const spokenName = sessionRowAccessibleName(row, title, branchParent, branchTag, stateLabel, t, branchCopy)
++  const spokenName = sessionRowAccessibleName(
++    row,
++    title,
++    branchParent,
++    branchTag,
++    stateLabel,
++    t,
++    branchCopy,
++    props.linkedAgent
++  )
+   const rowAccessibleName = archived.spoken(spokenName)
+ 
+   // The row element can be replaced while this row stays mounted (a twin drops its context-menu
+@@ -754,7 +779,7 @@ function StoredSessionRow({
+   // and its menus stand down (see the twin guard below). A provisional new-chat row renders
+   // `ProvisionalSessionRow` instead: it has no stored chat to drag, pin or label until the first
+   // send promotes it, so its menus offer Delete alone.
+-  const carryable = !ambiguous && Boolean(row.id)
++  const carryable = !ambiguous && Boolean(row.id && !props.linkedRole)
+   const menu = useRowMenuPlacement()
+ 
+   const pin = storedRowPinActions(props.pinPending?.(row), via => {
+@@ -867,6 +892,7 @@ function StoredSessionRow({
+       ref={attachRow}
+     >
+       <SessionRowMark row={row} state={dotState} />
++      {props.linkMarker}
+       {/* Wrappers with no box: a row no plugin decorates (or one it declines) keeps its geometry. */}
+       <span className="contents" data-slot="session-row-leading">
+         <SessionRowSlot area={SESSION_ROW_AREAS.leading} sessionId={sessionPinId(row)} />
+@@ -897,6 +923,11 @@ function StoredSessionRow({
+       >
+         <BranchArrow branchParent={branchParent} />
+         {popoverEligible ? titleSpan : <OverflowTip label={title}>{titleSpan}</OverflowTip>}
++        {props.linkedAgent && (
++          <OverflowTip label={props.linkedAgent} placement="row">
++            <span className="portal-session-meta-agent">{props.linkedAgent}</span>
++          </OverflowTip>
++        )}
+       </RowButton>
+       {branchTag && (
+         <Tip
+@@ -937,6 +968,7 @@ function StoredSessionRow({
+       data-branch-depth={branchDepthAttr(branchDepth)}
+       data-branch-row={branchParent ? 'true' : undefined}
+       data-dragging={sortable?.dragging || undefined}
++      data-linked-role={props.linkedRole}
+       data-search-context-parent={searchContextParent ? 'true' : undefined}
+       data-session-key={sessionRowKey(row)}
+       ref={sortable?.ref}
+@@ -1146,6 +1178,66 @@ function useMinuteClock(enabled: boolean) {
+ // sortable row reads, whenever the options are a new one.
+ const ROW_DRAG_SENSOR = { activationConstraint: { distance: 6 } }
+ 
++interface LinkedSessionGroupProps extends SessionRowProps {
++  isAmbiguous: (row: SessionInfo) => boolean
++  isPinned: (row: SessionInfo) => boolean
++  linked: SessionInfo[]
++}
++
++function LinkedSessionGroup({ isAmbiguous, isPinned, linked, ...parent }: LinkedSessionGroupProps) {
++  const { t } = useI18n()
++  const [open, setOpen] = useState(true)
++  const focused = useStoreSelector($focusedStoredSessionId, id =>
++    id && linked.some(row => sessionMatchesStoredId(row, id)) ? id : FOCUSED_ELSEWHERE
++  )
++  const isSelected = useFocusedOwner(focused)
++  const toggle = (
++    <Button
++      aria-expanded={open}
++      aria-label={`${open ? t.common.collapse : t.common.expand}: ${sessionTitle(parent.row)} (${linked.length})`}
++      data-slot="session-links-toggle"
++      onClick={event => {
++        event.stopPropagation()
++        setOpen(!open)
++      }}
++      size="icon-xs"
++      variant="ghost"
++    >
++      {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
++    </Button>
++  )
++
++  return (
++    <div
++      aria-label={sessionTitle(parent.row)}
++      className="portal-session-cluster"
++      data-slot="session-links-group"
++      role="group"
++    >
++      <SessionRow {...parent} linkedRole="parent" linkMarker={toggle} />
++      {open && (
++        <div className="portal-branch-list" data-slot="session-links-list">
++          {linked.map(row => (
++            <SessionRow
++              {...parent}
++              ambiguous={isAmbiguous(row)}
++              key={sessionRowKey(row)}
++              linkedAgent={parent.agentLabel?.(row) || defaultAgentDisplayName(row.profile || 'default')}
++              linkedRole="child"
++              linkMarker={
++                <Codicon aria-hidden className="shrink-0 text-(--ui-text-tertiary)" name="git-merge" size={16} />
++              }
++              pinned={isPinned(row)}
++              row={row}
++              selected={isSelected(row)}
++            />
++          ))}
++        </div>
++      )}
++    </div>
++  )
++}
++
+ /** A flat v2 list: owner-qualified keys, live status marks and the desktop's row menu. */
+ export function SimplifiedSessionList({
+   ambiguousIds,
+@@ -1153,6 +1245,7 @@ export function SimplifiedSessionList({
+   contextSessions,
+   pinnedIds,
+   sessions,
++  sessionLinks,
+   activeSessionId,
+   onReorder,
+   ...props
+@@ -1244,13 +1337,14 @@ export function SimplifiedSessionList({
+   }
+ 
+   const keep = (row: SessionInfo) =>
++    sessionLinks?.children.has(row) ||
+     row.provisional ||
+     isRowSelected(row) ||
+     foldStatusOf.get(row.id) === 'l' ||
+     visited.keys.includes(sessionRowKey(row))
+ 
+   const fold = resolveSessionFold(
+-    orderedClusters,
++    sessionLinks ? orderedClusters.filter(cluster => !sessionLinks.nested.has(cluster.parent)) : orderedClusters,
+     cap,
+     Boolean(props.searching),
+     keep,
+@@ -1333,9 +1427,13 @@ export function SimplifiedSessionList({
+ 
+   const lists = partitionClusters(shown).map((clusters, part) => {
+     const keys = clusters.map(cluster => sessionRowKey(cluster.parent))
+-    // Draft rows are selectable but never arrangeable: they have no persisted
+-    // chat identity, so keyboard moves and drags may not name them.
+-    const sortableKeys = keys.filter(key => !byKey.get(key)?.provisional)
++    // Keep drafts and linked groups out of both drag and keyboard moves. The
++    // full orderedClusters above still holds every owner's original slots.
++    const sortableKeys = keys.filter((_, index) => {
++      const { parent } = clusters[index]
++
++      return !parent.provisional && !sessionLinks?.children.has(parent)
++    })
+     // The unpinned chats of an agent's list can also be carried onto Pinned, even a lone one; and
+     // a pinned chat can be carried back out of Pinned, so a lone pinned one is draggable too.
+     const pinnable = reorder && !props.showAgent && part === 1
+@@ -1351,6 +1449,26 @@ export function SimplifiedSessionList({
+     const renderCluster = (index: number) => {
+       const cluster = clusters[index]
+       const parentKey = keys[index]
++      const linked = sessionLinks?.children.get(cluster.parent)
++
++      if (linked) {
++        return (
++          <LinkedSessionGroup
++            {...props}
++            ambiguous={ambiguousIds.has(cluster.parent.id)}
++            isAmbiguous={row => ambiguousIds.has(row.id)}
++            isPinned={isPinned}
++            key={parentKey}
++            linked={linked}
++            now={now}
++            pinned={isPinned(cluster.parent)}
++            row={cluster.parent}
++            selected={isRowSelected(cluster.parent)}
++            surface={surface}
++          />
++        )
++      }
++
+       const rowSortable = sortable && !cluster.parent.provisional
+       const Row = rowSortable ? SortableSessionRow : SessionRow
+       const parentRow = (
+diff --git a/apps/desktop/src/app/chat/sidebar/simplified-session-pin-drop.test.tsx b/apps/desktop/src/app/chat/sidebar/simplified-session-pin-drop.test.tsx
+index 093a5253a80db6ab9363c90f22d591a44c847b44..ed37c984369c67bd44418073926faf5cfb86e793 100644
+--- a/apps/desktop/src/app/chat/sidebar/simplified-session-pin-drop.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/simplified-session-pin-drop.test.tsx
+@@ -10,6 +10,7 @@ import type { SessionInfo } from '@/hermes'
+ import { $portalPinnedSectionOpen } from '@/store/agent-sidebar-preferences'
+ import { $activeGatewayProfile } from '@/store/profile'
+ import { $activeSessionId, $selectedStoredSessionId, $sessions } from '@/store/session'
++import { stubMenuDomApis } from '@/test/jsdom'
+ import { makeSessionInfo } from '@/test/session-info'
+ 
+ import { startSessionDrag } from '../session-drag'
+@@ -17,6 +18,7 @@ import { startSessionDrag } from '../session-drag'
+ import { SimplifiedPinnedSessions } from './simplified-pinned-sessions'
+ import { sessionRowKey } from './simplified-session-identity'
+ import { SimplifiedSessionList } from './simplified-session-list'
++import type { SessionLinks } from './use-session-links'
+ 
+ // The shared session drag is spied, never run: a press must arm it (HADESK-167), while dnd-kit's
+ // own drag stays real for the drop tests. The real module is kept for the rest — the drop selectors.
+@@ -101,10 +103,18 @@ interface SidebarProps {
+   onUpdate: (row: SessionInfo, field: 'pinned' | 'unread', value: boolean) => void
+   pinned?: SessionInfo[]
+   pinPending?: (row: SessionInfo) => boolean
++  sessionLinks?: SessionLinks
+ }
+ 
+ /** The Pinned section over one agent's chats, as the redesigned sidebar stacks them. */
+-function Sidebar({ ambiguousIds = new Set(), onReorder = noop, onUpdate, pinned = [], pinPending }: SidebarProps) {
++function Sidebar({
++  ambiguousIds = new Set(),
++  onReorder = noop,
++  onUpdate,
++  pinned = [],
++  pinPending,
++  sessionLinks
++}: SidebarProps) {
+   const shared = {
+     activeSessionId: null,
+     ambiguousIds,
+@@ -126,7 +136,7 @@ function Sidebar({ ambiguousIds = new Set(), onReorder = noop, onUpdate, pinned
+           <SimplifiedPinnedSessions {...shared} onReorder={noop} sessions={pinned} />
+           <section data-session-unpin-drop="" data-slot="agent-section">
+             <div className="portal-agent-sessions">
+-              <SimplifiedSessionList {...shared} onReorder={onReorder} sessions={chats} />
++              <SimplifiedSessionList {...shared} onReorder={onReorder} sessionLinks={sessionLinks} sessions={chats} />
+             </div>
+           </section>
+         </RootTooltipProvider>
+@@ -208,6 +218,37 @@ it('pins a chat dropped on Pinned, the way its menu does, and leaves the agent
+   expect(onReorder).not.toHaveBeenCalled()
+ })
+ 
++it.each(['parent', 'child'])('rejects a pending pin when the dragged row becomes a linked %s', async role => {
++  const onUpdate = vi.fn()
++  const onReorder = vi.fn()
++  const { rerender } = render(<Sidebar onReorder={onReorder} onUpdate={onUpdate} />)
++  const section = doc.querySelector('[data-slot="pinned-section"]')!
++
++  await carry(agentRow('Chat 2'), 150, 50)
++  expect(section.getAttribute('data-session-drop-hover')).toBe('true')
++
++  // Chat 0 keeps the same drag context alive; release without another pointer move.
++  const [parent, child] = role === 'parent' ? [chats[2], chats[1]] : [chats[1], chats[2]]
++  const sessionLinks = { children: new Map([[parent, [child]]]), nested: new Set([child]) }
++  rerender(<Sidebar onReorder={onReorder} onUpdate={onUpdate} sessionLinks={sessionLinks} />)
++  await letGo(150, 50)
++
++  expect(section.hasAttribute('data-session-drop-hover')).toBe(false)
++  expect(onUpdate).not.toHaveBeenCalled()
++  expect(onReorder).not.toHaveBeenCalled()
++})
++
++it('still pins a linked chat by explicit menu choice', async () => {
++  stubMenuDomApis()
++  const onUpdate = vi.fn()
++  const sessionLinks = { children: new Map([[chats[1], [chats[2]]]]), nested: new Set([chats[2]]) }
++  render(<Sidebar onUpdate={onUpdate} sessionLinks={sessionLinks} />)
++
++  fireEvent.contextMenu(screen.getByText('Chat 2'))
++  fireEvent.click(await screen.findByRole('menuitem', { name: 'Pin' }))
++  expect(onUpdate).toHaveBeenCalledWith(chats[2], 'pinned', true)
++})
++
+ // Carried sideways out of the sidebar — toward a workspace pane to split the chat there — the row
+ // must no longer read as held over Pinned: the list hit-tests the pointer's real x, so the drop
+ // clears and the release neither pins nor unpins (a stale hover would commit pin AND split at once).
+diff --git a/apps/desktop/src/app/chat/sidebar/use-session-links.ts b/apps/desktop/src/app/chat/sidebar/use-session-links.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..66fc6d49fc1f70f587ec8a0d800ea31d72054621
+--- /dev/null
++++ b/apps/desktop/src/app/chat/sidebar/use-session-links.ts
+@@ -0,0 +1,198 @@
++import { useStore } from '@nanostores/react'
++import { computed } from 'nanostores'
++import { useMemo } from 'react'
++
++import { useContributions } from '@/contrib'
++import type { DesktopAgentRoster } from '@/global'
++import type { SessionInfo } from '@/hermes'
++import {
++  SESSION_LINKS_AREA,
++  type SessionLink,
++  type SessionLinkEndpoint,
++  type SessionLinksContribution
++} from '@/lib/session-links'
++import { $hiddenSidebarAgents } from '@/store/agent-sidebar-preferences'
++import { $fleetRoster } from '@/store/fleet-roster'
++import { machineOrderKey } from '@/store/portal-agent-order'
++import { sessionMatchesStoredId } from '@/store/session'
++
++import { groupPortalBranches } from './portal/portal-branch-groups'
++import { agentKey, machineDisclosure, sessionAgentKey, type useSimplifiedAgents } from './use-simplified-agents'
++
++function useContributedLinks() {
++  const contributions = useContributions(SESSION_LINKS_AREA)
++  const store = useMemo(() => {
++    const sources = contributions.flatMap(item => {
++      const links = (item.data as SessionLinksContribution | undefined)?.links
++
++      return links && typeof links.get === 'function' && typeof links.listen === 'function' ? [links] : []
++    })
++
++    return computed(sources, (...lists) => lists.flatMap(list => (Array.isArray(list) ? list : [])))
++  }, [contributions])
++
++  return useStore(store)
++}
++
++interface LinkScope {
++  agents: ReturnType<typeof useSimplifiedAgents>
++  ambiguousIds: ReadonlySet<string>
++  expanded: Record<string, boolean>
++  projects: ReadonlyMap<string, ReadonlyMap<string, string | null>>
++  searching: boolean
++}
++
++/** Use only the already filtered, unpinned loose chats. A real fork cluster stays intact. */
++function candidates(scope: LinkScope, hidden: readonly string[]) {
++  const rows = new Map<string, SessionInfo[]>()
++
++  for (const agent of scope.agents.agents) {
++    const key = agentKey(agent)
++    const projects = scope.projects.get(key)
++
++    if (!projects || hidden.includes(key)) {
++      continue
++    }
++
++    // Two public aliases would render the same parent and all of its children twice.
++    if (rows.has(key)) {
++      rows.set(key, [])
++      continue
++    }
++
++    const loose = scope.agents.sessionsByAgent
++      .get(key)
++      ?.filter(row => !row.provisional && !row.archived && projects.get(row.id) === null)
++    const roots = groupPortalBranches(loose ?? []).filter(cluster => !cluster.branches.length)
++    rows.set(
++      key,
++      roots.map(cluster => cluster.parent)
++    )
++  }
++
++  return rows
++}
++
++function only<T>(matches: T[] | undefined) {
++  return matches?.length === 1 ? matches[0] : undefined
++}
++
++/** No ambient-owner fallback: the actual row, not a plugin payload, will be opened. */
++function resolveEndpoint(endpoint: SessionLinkEndpoint, roster: DesktopAgentRoster, rows: Map<string, SessionInfo[]>) {
++  if (!endpoint) {
++    return
++  }
++
++  const { connectionId, profile, targetProfile, installId, sessionId } = endpoint
++
++  if (
++    ![connectionId, profile, targetProfile, installId, sessionId].every(
++      value => typeof value === 'string' && value.trim()
++    )
++  ) {
++    return
++  }
++
++  const source = only(roster.sources.filter(item => item.connectionId === connectionId))
++  const agent = only(roster.agents.filter(item => item.connectionId === connectionId && item.profile === profile))
++
++  if (
++    !source?.reachable ||
++    source.needsSignIn ||
++    source.installId !== installId ||
++    !agent ||
++    agent.reachable === false ||
++    (agent.targetProfile || agent.profile) !== targetProfile
++  ) {
++    return
++  }
++
++  return only(
++    rows
++      .get(agentKey(agent))
++      ?.filter(
++        row =>
++          row.connection_id === connectionId && row.profile === targetProfile && sessionMatchesStoredId(row, sessionId)
++      )
++  )
++}
++
++// Never take a chat out of its own list for a destination hidden behind a disclosure.
++function parentVisible(parent: SessionInfo, scope: LinkScope, foldedAgents: ReadonlySet<string>) {
++  const key = sessionAgentKey(parent, scope.agents.owner)
++
++  return (
++    !foldedAgents.has(key) &&
++    scope.expanded[key] !== false &&
++    machineDisclosure(machineOrderKey(parent.connection_id), scope.expanded).open
++  )
++}
++
++function resolveClaims(
++  scope: LinkScope,
++  roster: DesktopAgentRoster,
++  hidden: readonly string[],
++  links: readonly SessionLink[]
++) {
++  const rows = candidates(scope, hidden)
++
++  const claims = new Map<SessionInfo, SessionInfo | null>()
++
++  for (const link of links) {
++    const parent = resolveEndpoint(link?.parent, roster, rows)
++    const child = resolveEndpoint(link?.child, roster, rows)
++
++    if (
++      parent &&
++      child &&
++      parent !== child &&
++      !scope.ambiguousIds.has(parent.id) &&
++      !scope.ambiguousIds.has(child.id)
++    ) {
++      claims.set(child, claims.has(child) && claims.get(child) !== parent ? null : parent)
++    }
++  }
++
++  return claims
++}
++
++function projectLinks(
++  claims: ReadonlyMap<SessionInfo, SessionInfo | null>,
++  scope: LinkScope,
++  foldedAgents: ReadonlySet<string>
++) {
++  // Only nest under a standalone root. A cycle has none; conflicting claims never
++  // depend on plugin load order. Remove a row only when its new home exists.
++  const children = new Map<SessionInfo, SessionInfo[]>()
++  const nested = new Set<SessionInfo>()
++
++  for (const [child, parent] of claims) {
++    if (parent && !claims.get(parent) && parentVisible(parent, scope, foldedAgents)) {
++      const siblings = children.get(parent) ?? []
++      siblings.push(child)
++      children.set(parent, siblings)
++      nested.add(child)
++    }
++  }
++
++  return { children, nested }
++}
++
++export type SessionLinks = ReturnType<typeof projectLinks>
++
++export function useSessionLinks({ agents, ambiguousIds, expanded, projects, searching }: LinkScope) {
++  const links = useContributedLinks()
++  const roster = useStore($fleetRoster)
++  const hidden = useStore($hiddenSidebarAgents)
++
++  return useMemo(() => {
++    if (!roster || !links.length || searching) {
++      return
++    }
++
++    const scope = { agents, ambiguousIds, expanded, projects, searching }
++    const claims = resolveClaims(scope, roster, hidden, links)
++
++    return (foldedAgents: ReadonlySet<string>) => projectLinks(claims, scope, foldedAgents)
++  }, [agents, ambiguousIds, expanded, hidden, links, projects, roster, searching])
++}
+diff --git a/apps/desktop/src/app/chat/sidebar/use-simplified-agents.ts b/apps/desktop/src/app/chat/sidebar/use-simplified-agents.ts
+index 6f6a1dba3f54eaaed0ad4a7549de578b5f3af3d3..b0bb6bcac4ec8eea77bc1495fa026055d46ee097 100644
+--- a/apps/desktop/src/app/chat/sidebar/use-simplified-agents.ts
++++ b/apps/desktop/src/app/chat/sidebar/use-simplified-agents.ts
+@@ -80,6 +80,14 @@ export function agentKey(agent: Pick<SimplifiedAgent, 'connectionId' | 'profile'
+   return agentSidebarKey(agentOwner(agent))
+ }
+ 
++/** The machine header and anything nesting rows under it must agree on legacy local folds. */
++export function machineDisclosure(machineKey: string, expanded: Record<string, boolean>) {
++  const gatewayId = JSON.stringify(['gateway', machineKey])
++  const legacyLocalId = machineKey === 'local' ? JSON.stringify(['gateway', null]) : null
++
++  return { gatewayId, open: expanded[gatewayId] ?? (legacyLocalId ? expanded[legacyLocalId] : undefined) ?? true }
++}
++
+ /** Stable listed-row identity: normalizes only the machine ID (`null` and `'local'` share
+  *  `'local'`) while preserving `agent.profile`, so sibling rows targeting the same backend
+  *  profile (such as an alias row `research -> default` beside `default`) keep distinct keys. */
+diff --git a/apps/desktop/src/lib/session-links.ts b/apps/desktop/src/lib/session-links.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..67b1ce0c3055f44987b803055deee4eee6e1907d
+--- /dev/null
++++ b/apps/desktop/src/lib/session-links.ts
+@@ -0,0 +1,25 @@
++import type { ReadableAtom } from 'nanostores'
++
++/** Register `data: { links }` to group loaded chats in the sidebar. */
++export const SESSION_LINKS_AREA = 'sessionList.links'
++
++export interface SessionLinkEndpoint {
++  connectionId: string
++  /** The answering gateway's install_id, not a machine label. */
++  installId: string
++  /** Public profile in the machine roster. */
++  profile: string
++  /** Profile actually served, equal to profile unless aliased. */
++  targetProfile: string
++  /** Durable stored session identifier, never a runtime id. */
++  sessionId: string
++}
++
++export interface SessionLink {
++  parent: SessionLinkEndpoint
++  child: SessionLinkEndpoint
++}
++
++export interface SessionLinksContribution {
++  links: ReadableAtom<readonly SessionLink[]>
++}
+diff --git a/apps/desktop/src/sdk/index.ts b/apps/desktop/src/sdk/index.ts
+index bbe85750af0ee740a86ac9838e82b0fbc0d316a5..1cc7d926f5aadb4e896621a405fd6b7b4e0e4bc4 100644
+--- a/apps/desktop/src/sdk/index.ts
++++ b/apps/desktop/src/sdk/index.ts
+@@ -1845,6 +1845,9 @@ export { reasoningEffortLabel } from '@/lib/reasoning-effort'
+  *  setup.runtime_check, reconciled) — pass `host.request`. Don't hand-roll
+  *  readiness from raw RPC shapes. */
+ export { evaluateRuntimeReadiness, type RuntimeReadinessResult } from '@/lib/runtime-readiness'
++/** Group existing chats without changing their ownership, order or stored metadata. */
++export { SESSION_LINKS_AREA } from '@/lib/session-links'
++export type { SessionLink, SessionLinkEndpoint, SessionLinksContribution } from '@/lib/session-links'
+ /** Row-decoration slots: register a `data` contribution with a `render` for
+  *  `SESSION_ROW_AREAS.leading` / `.trailing` to decorate sidebar session rows
+  *  (the props carry the row's stored session id). */
+diff --git a/apps/docs/content/en/developer-guide/desktop-plugin-sdk.md b/apps/docs/content/en/developer-guide/desktop-plugin-sdk.md
+index 98060e95c97b9a1b2b026a11480fd296a78ca288..9d2010decf2ba646aa5cb69235ded4c10ecbaf51 100644
+--- a/apps/docs/content/en/developer-guide/desktop-plugin-sdk.md
++++ b/apps/docs/content/en/developer-guide/desktop-plugin-sdk.md
+@@ -848,6 +848,28 @@ separate tab stop, so anything clickable must `stopPropagation()` (or the click
+ opens the chat) and should have another way in. A slot that renders `null` takes
+ no room — rows a plugin declines keep their exact geometry.
+ 
++To group related chats in the redesigned sidebar, contribute a readable atom of
++links. The host renders its own rows and opens each chat on its original machine.
++Use a namespace import to keep the plugin loadable on builds without this area:
++
++```ts
++import * as sdk from '@hermes/plugin-sdk'
++
++const links = sdk.atom<readonly sdk.SessionLink[]>([])
++if (sdk.SESSION_LINKS_AREA) {
++  ctx.register({ id: 'related', area: sdk.SESSION_LINKS_AREA, data: { links } })
++}
++// After resolving both endpoints:
++links.set([{ parent, child }])
++```
++
++Each endpoint has five string fields: `connectionId`, `profile` (roster alias),
++`targetProfile` (served profile, otherwise `profile`), `installId` (the roster
++source's backend identity) and `sessionId` (durable stored id). Only unambiguous,
++loaded, standalone chats under visible agents can group. The display is one level
++deep; search, pins, projects and native branches keep their ordinary placement.
++Removing a link or unloading the plugin restores the list without writing session data.
++
+ Pair it with the session list API, which writes the same stores the app's own
+ controls write (so a plugin action and a hand click can never disagree):
+ 
