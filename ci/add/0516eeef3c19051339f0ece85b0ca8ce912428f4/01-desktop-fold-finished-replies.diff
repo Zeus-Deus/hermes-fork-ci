@@ -1,0 +1,3188 @@
+diff --git a/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx b/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
+index 94090cb7c94f75c15f9389c09eac60da7c7945ec..30f03c85b7853a22d33b6889564856d364cd7f45 100644
+--- a/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
++++ b/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
+@@ -19,8 +19,7 @@ afterEach(() => {
+   vi.unstubAllGlobals()
+ })
+ 
+-it('keeps an explanation before a sign-in call visible when work folds, live and on reload', async () => {
+-  $shellChoice.set(false) // Classic's turn-level disclosure
++it('folds the text before each call and keeps the final message, live and on reload', async () => {
+   stubThreadEnvironment()
+   stubThreadViewportSize()
+   $shellChoice.set(false) // Classic's turn-level disclosure
+@@ -66,29 +65,26 @@ it('keeps an explanation before a sign-in call visible when work folds, live and
+         <Thread />
+       </ThreadRuntime>
+     )
+-    // One line per call, each after the text that came before it.
+-    const toggles = await waitFor(() => {
+-      const found = view.container.querySelectorAll<HTMLElement>('[data-slot="aui_turn-work-summary"] [aria-expanded="false"]')
+-      expect(found).toHaveLength(3)
++    // One line holds every call and the text before it; the final message follows.
++    const toggle = await waitFor(() => {
++      const found = view.container.querySelectorAll<HTMLElement>('[data-slot="aui_turn-work-summary"] [aria-expanded]')
++      expect(found).toHaveLength(1)
+ 
+-      return [...found]
++      return found[0]!
+     })
+ 
+-    expect(view.container.textContent).toContain(notice)
+-    expect(view.container.textContent).toContain(detail)
+-    expect(view.getAllByText('Checking.')).toHaveLength(1)
+-    const explanation = view.getByText('Your queued message was saved.')
+-    expect(
+-      explanation
+-        .closest('[data-slot="aui_assistant-message-root"]')
+-        ?.querySelector('[data-slot="aui_work-folded-message"]')
+-    ).toBeNull()
+-    toggles.forEach(toggle => fireEvent.click(toggle))
+-    expect(view.container.textContent).toContain('Checking.')
+-    expect(view.getAllByText('Your queued message was saved.')).toHaveLength(1)
+-    toggles.forEach(toggle => fireEvent.click(toggle))
+-    expect(view.getAllByText('Checking.')).toHaveLength(1)
+-    expect(view.container.textContent).toContain('Your queued message was saved.')
++    // Closed, opened, and closed again by the last click.
++    for (const open of [false, true]) {
++      expect(toggle.getAttribute('aria-expanded')).toBe(String(open))
++
++      for (const note of ['Checking.', detail, 'Your queued message was saved.']) {
++        expect(view.queryAllByText(note), note.slice(0, 20)).toHaveLength(open ? 1 : 0)
++      }
++
++      expect(view.getAllByText(notice)).toHaveLength(1)
++      fireEvent.click(toggle)
++    }
++
+     view.unmount()
+   }
+ })
+diff --git a/apps/desktop/src/components/assistant-ui/thread/activity-runs-paging.test.tsx b/apps/desktop/src/components/assistant-ui/thread/activity-runs-paging.test.tsx
+index b75663ebf5f886c31e6536e80fd2e1f7f7f3a840..75a7248ea607b61136dd262ca3a9167885d36732 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/activity-runs-paging.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/activity-runs-paging.test.tsx
+@@ -83,10 +83,13 @@ const settle = () =>
+     }
+   })
+ 
+-const LINE = '[data-slot="aui_turn-work-summary"]'
++const LINE = '[data-activity-line]'
+ const lines = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>(LINE)].map(el => el.textContent)
+ const toggle = (container: HTMLElement) => fireEvent.click(container.querySelector(`${LINE} button`)!)
+ 
++/** A finished turn folds whole (`turn-fold.ts`); these are about the lines inside it. */
++const openTurn = (container: HTMLElement) => fireEvent.click(container.querySelector('[data-turn-fold] button')!)
++
+ const steps = (container: HTMLElement) =>
+   [...container.querySelectorAll('[data-tool-row]')].map(row => row.textContent?.match(/(?:step|file)-\d+/)?.[0])
+ 
+@@ -95,6 +98,7 @@ describe('a closed activity line, the older-steps window and the first paint', (
+     // The stretch opens with a call, so the tool group draws the line and could leave it for the backfill.
+     const work = [call(0), ...range(60, 1).flatMap(n => [thought(n), call(n)])]
+     const { container } = render(<Page messages={[bubble('a', [say('Starting.'), ...work, say('Done.')])]} />)
++    openTurn(container)
+ 
+     expect(lines(container)).toEqual(['Ran 61 commands'])
+     expect(steps(container)).toEqual([])
+@@ -118,6 +122,7 @@ describe('a closed activity line, the older-steps window and the first paint', (
+   it('pages the steps outside a line the same way whether that line is closed or open', async () => {
+     const loose = range(60, 10).flatMap(n => [say(`note ${n}`), call(n)])
+     const { container } = render(<Page messages={[bubble('a', [call(0), call(1), ...loose, say('Done.')])]} />)
++    openTurn(container)
+     const newest = range(24, 46).map(n => `step-${n}`)
+ 
+     await settle()
+diff --git a/apps/desktop/src/components/assistant-ui/thread/activity-runs.test.tsx b/apps/desktop/src/components/assistant-ui/thread/activity-runs.test.tsx
+index 674f552b4b5983ebb52bbbadffe62d53c30973e2..738d7ebd5c64de7ac244635e6640d4062158d916 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/activity-runs.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/activity-runs.test.tsx
+@@ -58,7 +58,13 @@ const tree = (...messages: ThreadMessage[]) => (
+   </ThreadRuntime>
+ )
+ 
+-const LINE = '[data-slot="aui_turn-work-summary"]'
++/** A finished turn folds whole (`turn-fold.ts`); these are about the lines inside it. */
++async function openTurn(container: HTMLElement) {
++  await waitFor(() => expect(container.querySelector('[data-turn-fold] button')).not.toBeNull())
++  fireEvent.click(container.querySelector('[data-turn-fold] button')!)
++}
++
++const LINE = '[data-activity-line]'
+ const ROWS = `${LINE}, [data-tool-row], [data-slot="aui_thinking-disclosure"], [data-reply-content]`
+ 
+ const seen = (container: HTMLElement) =>
+@@ -94,6 +100,7 @@ const mixed = [
+ describe('work log of the redesigned shell', () => {
+   it('folds thoughts, mixed tools and a failure it got past into one line that owns up to the failure', async () => {
+     const { container } = render(tree(bubble('a', [say('Starting.'), ...mixed, say('Done.')])))
++    await openTurn(container)
+ 
+     await waitFor(() => expect(seen(container)).toHaveLength(3))
+     const [first, line, last] = seen(container)
+@@ -132,6 +139,7 @@ describe('work log of the redesigned shell', () => {
+     const { container } = render(
+       tree(bubble('a', [call(1), thought(2), edit(3), thought(4), call(5), broken(6), thought(7), say('It fails.')]))
+     )
++    await openTurn(container)
+ 
+     await waitFor(() => expect(seen(container).at(-1)).toBe('It fails.'))
+     expect(seen(container)).toEqual([
+@@ -152,6 +160,7 @@ describe('work log of the redesigned shell', () => {
+     const { container } = render(
+       tree(bubble('a', [call(1), call(2), delivery, call(4), call(5), crashed, thought(9), say('It crashed.')]))
+     )
++    await openTurn(container)
+ 
+     await waitFor(() => expect(seen(container).at(-1)).toBe('It crashed.'))
+     expect(container.querySelectorAll(LINE)).toHaveLength(2)
+@@ -166,6 +175,7 @@ describe('work log of the redesigned shell', () => {
+     const { container } = render(
+       tree(bubble('a', [say('Starting.'), call(1), call(2), delivery, call(4), call(5), say('Done.')]))
+     )
++    await openTurn(container)
+ 
+     await waitFor(() => expect(container.querySelectorAll(LINE)).toHaveLength(2))
+     const second = container.querySelectorAll(LINE)[1]!
+diff --git a/apps/desktop/src/components/assistant-ui/thread/activity-runs.ts b/apps/desktop/src/components/assistant-ui/thread/activity-runs.ts
+index ab7cb7db5193082e7fa894f2fb3880e8af092893..661a8e0838466a2c7153d1bf542ce9812c93f689 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/activity-runs.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/activity-runs.ts
+@@ -1,5 +1,6 @@
+ import { hasReadableReasoning } from '@/lib/reasoning-blocks'
+ import { isTodoToolName } from '@/lib/todos'
++import { effectiveToolCall } from '@/lib/tool-media-renderers'
+ import { CONNECTION_CARD_KEY, isFileEditTool, isSilentTool, keepsWhenWorkFolded } from '@/lib/tool-render-class'
+ 
+ import {
+@@ -70,28 +71,52 @@ export interface ActivityRun {
+ 
+ const STAYS_IN_PLACE = new Set(['clarify', 'delegate_task'])
+ 
+-/** "Messaged X" is said to the reader, though it is sent through the terminal. */
++/** "Messaged X" is said to the reader, though it may be sent through the terminal. */
+ export const isDelivery = ({ args, toolName }: Pick<ToolPart, 'args' | 'toolName'>) =>
+-  toolName === 'terminal' && Boolean(deliveryTargetFromCommand(String(parseMaybeObject(args).command ?? '')))
++  toolName === 'message_agent' ||
++  (toolName === 'terminal' && Boolean(deliveryTargetFromCommand(String(parseMaybeObject(args).command ?? ''))))
+ 
+-const exitCode = (tool: Pick<ToolPart, 'result' | 'toolName'>) =>
+-  tool.toolName === 'terminal' ? (numberValue(parseMaybeObject(tool.result).exit_code ?? 0) ?? 0) : 0
++const RUNS_COMMANDS = new Set(['process', 'process_manage', 'terminal'])
++
++/** Of a command, or of the background process a call asked about. One the agent killed did not fail. */
++function exitCode({ args, result, toolName }: Pick<ToolPart, 'args' | 'result' | 'toolName'>): number {
++  // A reloaded chat has a tool loaded on demand under the bridge's name.
++  if (!RUNS_COMMANDS.has(effectiveToolCall({ args, toolName }).toolName ?? '')) {
++    return 0
++  }
++
++  const { completion_reason, exit_code } = parseMaybeObject(result)
++
++  return completion_reason === 'killed' ? 0 : (numberValue(exit_code ?? 0) ?? 0)
++}
+ 
+ const seconds = (value: unknown) => (typeof value === 'number' && value > 0 ? value : undefined)
+ 
+ /** What the line counts as failed. Exit 1 is usually a search without matches or a false test, so it is
+  *  not counted once the agent got past it; as the last word of a stretch it stays in view (`callItem`). */
+-const failed = (tool: Pick<ToolPart, 'isError' | 'result' | 'toolName'>) =>
++const failed = (tool: Pick<ToolPart, 'args' | 'isError' | 'result' | 'toolName'>) =>
+   toolCallFailed(tool) || ![0, 1].includes(exitCode(tool))
+ 
+ /** Cards and app replies that stay out of a line. An app call still running is a step like any other. */
+-function isKept({ args, result, toolName }: ToolPart): boolean {
++export function isKept({ args, result, toolName }: ToolPart): boolean {
+   const card = toolCardName(toolName, args)
+   const runningAppCall = card === CONNECTION_CARD_KEY && toolName !== 'manage_connections' && result === undefined
+ 
+   return !runningAppCall && keepsWhenWorkFolded({ result, toolName: card })
+ }
+ 
++/** A nonzero exit is not a success here even where the row draws it neutral. */
++export function callState(part: ToolPart): Step['state'] {
++  if (part.result === undefined && part.completedAt === undefined && !part.isError) {
++    return 'pending'
++  }
++
++  const unfinished = part.result === undefined && !part.interrupted
++  const exited = exitCode(part) !== 0
++
++  return exited || (!completedSuccessfully(part) && (unfinished || failed(part))) ? 'failed' : 'done'
++}
++
+ function callItem(part: ToolPart, index: number): Item | undefined {
+   const { toolName } = part
+ 
+@@ -103,19 +128,12 @@ function callItem(part: ToolPart, index: number): Item | undefined {
+     return null
+   }
+ 
+-  const pending = part.result === undefined && part.completedAt === undefined && !part.isError
+-  const unfinished = part.result === undefined && !part.interrupted
+-
+   return {
+     call: part,
+     completedAt: seconds(part.completedAt),
+     index,
+     startedAt: seconds(part.timestamp),
+-    state: pending
+-      ? 'pending'
+-      : !completedSuccessfully(part) && (unfinished || failed(part) || exitCode(part) !== 0)
+-        ? 'failed'
+-        : 'done'
++    state: callState(part)
+   }
+ }
+ 
+diff --git a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+index 1a6dff69b1710efa82eea31ca99c94e61498fffc..5b9635a79c8e375260bb0823467d084d7304a8d6 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+@@ -11,7 +11,7 @@ import {
+ } from '@assistant-ui/react'
+ import { LOCAL_CONNECTION_ID } from '@hermes/shared'
+ import { useStore } from '@nanostores/react'
+-import { type FC, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
++import { type FC, type ReactNode, use, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
+ import { useInRouterContext, useNavigate } from 'react-router'
+ 
+ import {
+@@ -44,7 +44,8 @@ import { useResponseHover } from '@/components/assistant-ui/thread/response-hove
+ import { ResponseLoadingIndicator, TurnActivityIndicator } from '@/components/assistant-ui/thread/status'
+ import { threadMessageIndex } from '@/components/assistant-ui/thread/thread-message-index'
+ import { MessageTimelineTimestamp } from '@/components/assistant-ui/thread/timeline-timestamp'
+-import { FoldedMessageMark } from '@/components/assistant-ui/thread/turn-work-fold'
++import { repliesText } from '@/components/assistant-ui/thread/turn-fold'
++import { FoldedMessageMark, noteFolded, TurnWorkFoldContext } from '@/components/assistant-ui/thread/turn-work-fold'
+ import { useMessageReactions, useTapbackDoubleClick } from '@/components/assistant-ui/thread/use-message-reactions'
+ import { AGENT_MESSAGE_RE } from '@/components/assistant-ui/thread/user-message'
+ import { startReplyToMessage } from '@/components/assistant-ui/thread/user-reply-header'
+@@ -94,7 +95,7 @@ import {
+   VolumeXIcon,
+   XIcon
+ } from '@/lib/icons'
+-import { extractPreviewTargets } from '@/lib/preview-targets'
++import { drawnPreviewTargets } from '@/lib/preview-targets'
+ import { markAssistantIdSpoken } from '@/lib/spoken-reply'
+ import { $touchPointer } from '@/lib/touch-interaction'
+ import { useEnterAnimation } from '@/lib/use-enter-animation'
+@@ -304,31 +305,29 @@ const AssistantMessageBody: FC<AssistantMessageProps & { collapsedNotice?: null
+   const turnDurationS = useAuiState(s => s.message.metadata?.custom?.durationS as number | undefined)
+ 
+   // Response-scope text accessors (#118864). The DEFAULT copy/read-aloud reads
+-  // only THIS message's text: joining the whole response group mixed sealed
++  // only THIS message's text (AssistantFooter): joining the whole response group mixed sealed
+   // interim narration and mid-turn commentary into the final reply's clipboard
+   // and speech. The whole-turn semantic survives as an explicit second scope
+   // (Copy full response / Shift-click Read aloud) — the live-view counterpart
+   // of the rehydrated single bubble for the background-continuation grouping
+   // 3bdd4cc5fd delivered.
+-  const getMessageText = useCallback(() => messageContentText(messageRuntime.getState().content), [messageRuntime])
+-
+-  // Watch windows spectate; an empty/tool-only reply has no quotable line. Such
+-  // a message is not a reply target and offers no Reply action.
+-  const readOnly = isWatchWindow()
+-  const canReply =
+-    !readOnly && Boolean(scope.sessionKey) && Boolean(replyExcerpt(messageContentText(messageRuntime.getState().content)))
+-
+   const getFullResponseText = useCallback(
+     () =>
+       responseIds.length
+         ? responseIds
+-            .map(id => messageContentText(threadRuntime.getMessageById(id).getState().content))
++            .map(id => repliesText(threadRuntime.getMessageById(id).getState().content))
+             .filter(Boolean)
+             .join('\n\n')
+-        : messageContentText(messageRuntime.getState().content),
++        : repliesText(messageRuntime.getState().content),
+     [messageRuntime, responseIds, threadRuntime]
+   )
+ 
++  // Watch windows spectate; an empty/tool-only reply has no quotable line. Such
++  // a message is not a reply target and offers no Reply action.
++  const readOnly = isWatchWindow()
++  const canReply =
++    !readOnly && Boolean(scope.sessionKey) && Boolean(replyExcerpt(messageContentText(messageRuntime.getState().content)))
++
+   const fullResponseAvailable = responseIds.length > 1
+ 
+   // useEnterAnimation consults `enabled` ONLY when its callback ref fires,
+@@ -400,7 +399,6 @@ const AssistantMessageBody: FC<AssistantMessageProps & { collapsedNotice?: null
+                 durationS={turnDurationS}
+                 fullResponseAvailable={fullResponseAvailable}
+                 getFullResponseText={getFullResponseText}
+-                getMessageText={getMessageText}
+                 messageId={messageId}
+                 onBranchInNewChat={branchable ? onBranchInNewChat : undefined}
+               />
+@@ -534,17 +532,16 @@ const AssistantStatusSlot: FC = () => {
+  * of its own, so unlike StreamingMarker this needs no placement care.
+  */
+ const AssistantPreviewEmbeds: FC = () => {
++  const fold = use(TurnWorkFoldContext)
++
++  // A folded note takes its links' previews with it, in a bubble of its own or in history's one.
+   const completedText = useAuiState(s =>
+-    s.message.status?.type === 'running' ? '' : messageContentText(s.message.content)
++    s.message.status?.type === 'running'
++      ? ''
++      : messageContentText(s.message.content.filter((_, index) => !noteFolded(fold, s.message.id, index)))
+   )
+ 
+-  const previewTargets = useMemo(() => {
+-    if (!completedText || !/(https?:\/\/|file:\/\/)/i.test(completedText)) {
+-      return []
+-    }
+-
+-    return pickPrimaryPreviewTarget(extractPreviewTargets(completedText))
+-  }, [completedText])
++  const previewTargets = useMemo(() => pickPrimaryPreviewTarget(drawnPreviewTargets(completedText)), [completedText])
+ 
+   if (previewTargets.length === 0) {
+     return null
+@@ -1751,7 +1748,27 @@ const ReadAloudButton: FC<{ action: ReadAloudActionState }> = ({ action }) => {
+   )
+ }
+ 
+-const AssistantFooter: FC<MessageActionProps & { durationS?: number }> = ({ durationS, ...props }) => {
++const AssistantFooter: FC<Omit<MessageActionProps, 'getMessageText'> & { durationS?: number }> = ({
++  durationS,
++  ...props
++}) => {
++  const fold = use(TurnWorkFoldContext)
++  const messageRuntime = useMessageRuntime()
++
++  // A turn read from storage is one message, so its fold hides part of this one: Copy, Read aloud and Reply
++  // take what is in view, and the full response has the rest.
++  const getMessageText = useCallback(() => {
++    const { content, id } = messageRuntime.getState()
++
++    return repliesText(content, index => noteFolded(fold, id, index))
++  }, [fold, messageRuntime])
++
++  const holdsBack = useAuiState(s =>
++    s.message.content.some(
++      (part, index) => part.type === 'text' && noteFolded(fold, s.message.id, index) && part.text.trim() !== ''
++    )
++  )
++
+   const footerRef = useRef<HTMLDivElement>(null)
+   useResponseHover(footerRef)
+ 
+@@ -1775,7 +1792,12 @@ const AssistantFooter: FC<MessageActionProps & { durationS?: number }> = ({ dura
+           <Codicon name="chevron-right" size="0.875rem" />
+         </BranchPickerPrimitive.Next>
+       </BranchPickerPrimitive.Root>
+-      <AssistantActionBar durationS={durationS} {...props} />
++      <AssistantActionBar
++        durationS={durationS}
++        {...props}
++        fullResponseAvailable={props.fullResponseAvailable || holdsBack}
++        getMessageText={getMessageText}
++      />
+     </div>
+   )
+ }
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx b/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx
+index 92697cee4a7b860ae0db69c6a5777aa754257057..ffbda30c739fb4cb99afe94c5eb96bf42b5cd2c9 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list-row-identity.test.tsx
+@@ -492,11 +492,12 @@ describe('transcript row identity', () => {
+     await settle()
+ 
+     // The answer the reader opened stays open; the steered answer stays as it was.
+-    // Prose never folds, so the open/closed state shows in the step rows.
++    // A closed line holds its notes too, never the turn's final message.
+     expect(foldsOpen(container)).toEqual(['true', 'false'])
+     expect(container.textContent).toContain('Ran echo 1')
+     expect(container.textContent).not.toContain('Ran echo 2')
+-    expect(container.textContent).toContain('Second echo.')
++    expect(container.textContent).toContain('First echo.')
++    expect(container.textContent).not.toContain('Second echo.')
+     expect(container.textContent).toContain('Both echoes ran reread')
+   })
+ 
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list.tsx b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+index 8f9b2a25e6707d189695ffba4872f57ffa164eac..73fa603bc43eed5d0a329ed4b599994dd053de2a 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+@@ -78,7 +78,7 @@ import {
+ import { useNewerPagePin, useTranscriptEdgePaging } from './use-transcript-edge-paging'
+ import { useTranscriptSelector } from './use-transcript-selector'
+ import { useWheelScrollHoverRest } from './use-wheel-scroll-hover-rest'
+-import { WorkFoldAnchor } from './work-fold-anchor'
++import { FoldToggleContext, WorkFoldAnchor } from './work-fold-anchor'
+ 
+ type ThreadMessageComponents = ComponentProps<typeof ThreadPrimitive.MessageByIndex>['components']
+ 
+@@ -329,17 +329,20 @@ function groupRowKey(group: MessageGroup, rowKeys: readonly string[]): string {
+ interface TranscriptRowsProps {
+   children: ReactNode
+   ledger: TranscriptRowKeys
++  onFoldToggle: (opening: boolean) => void
+   tailOnly: boolean
+ }
+ 
+-function TranscriptRows({ children, ledger, tailOnly }: TranscriptRowsProps) {
++function TranscriptRows({ children, ledger, onFoldToggle, tailOnly }: TranscriptRowsProps) {
+   const [frames] = useState<ImageFrames>(() => new Map())
+ 
+   return (
+     <TranscriptRowKeysContext value={ledger}>
+-      <ImageFramesContext value={frames}>
+-        <FirstPaintTailContext value={tailOnly}>{children}</FirstPaintTailContext>
+-      </ImageFramesContext>
++      <FoldToggleContext value={onFoldToggle}>
++        <ImageFramesContext value={frames}>
++          <FirstPaintTailContext value={tailOnly}>{children}</FirstPaintTailContext>
++        </ImageFramesContext>
++      </FoldToggleContext>
+     </TranscriptRowKeysContext>
+   )
+ }
+@@ -822,7 +825,7 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+   const { olderAvailable, expandWindow, expandNewerWindow, isHistorical, newerAvailable, returnToLatest } =
+     useTranscriptWindow()
+ 
+-  const { hold, reading, stick, isAtBottom, scrollToBottomUnlessSelecting } = useReaderHold(isHistorical)
++  const { hold, onFoldToggle, reading, stick, isAtBottom, scrollToBottomUnlessSelecting } = useReaderHold(isHistorical)
+   const { contentRef, scrollRef, stopScroll } = stick
+ 
+   const { paneBudget, paneHidden, paneVisible } = useTranscriptPaneBudget()
+@@ -1001,8 +1004,8 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+     // background run, a restored position or a trip into history as a send.
+     const el = scrollRef.current
+     if (
+-      paneVisible && !isHistorical && el && hold.readerScroll &&
+-      shouldSnapOnRunStart(el.scrollHeight - el.clientHeight - el.scrollTop) &&
++      paneVisible && !isHistorical && el &&
++      (hold.fold || (hold.readerScroll && shouldSnapOnRunStart(el.scrollHeight - el.clientHeight - el.scrollTop))) &&
+       !hasTranscriptTextSelection(el) && !hasInlineEditor(el)
+     ) {
+       startJump('instant')
+@@ -1839,7 +1842,7 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+           {renderEmpty ? (
+             <div className="grid flex-1 grid-rows-[minmax(0,1fr)_auto] gap-(--conversation-turn-gap)">{emptyPlaceholder}</div>
+           ) : (
+-            <TranscriptRows ledger={rowKeyLedger} tailOnly={tailOnly}>{rows}</TranscriptRows>
++            <TranscriptRows ledger={rowKeyLedger} onFoldToggle={onFoldToggle} tailOnly={tailOnly}>{rows}</TranscriptRows>
+           )}
+           <TranscriptEdgeButton
+             edge="newer"
+diff --git a/apps/desktop/src/components/assistant-ui/thread/message-parts.tsx b/apps/desktop/src/components/assistant-ui/thread/message-parts.tsx
+index 85fa1107c15fb528d87ae0cee9839bde523c78e2..30a3a11b0893fee628a3269f4e44a552738ed578 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/message-parts.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/message-parts.tsx
+@@ -2,6 +2,7 @@ import {
+   type ReasoningMessagePartComponent,
+   type TextMessagePartProps,
+   type ToolCallMessagePartProps,
++  useAui,
+   useAuiState,
+   useMessagePartReasoning,
+   useMessagePartText
+@@ -22,7 +23,7 @@ import { AgentDeliveryNotice, deliveryTargetFromCommand } from '@/components/ass
+ import { rememberDisclosure, rememberedDisclosure } from '@/components/assistant-ui/thread/reasoning-disclosure-memory'
+ import { TranscriptRowKeysContext } from '@/components/assistant-ui/thread/row-keys'
+ import { TimelineTimestamp } from '@/components/assistant-ui/thread/timeline-timestamp'
+-import { partFolded, TurnWorkFoldContext, workLineAt } from '@/components/assistant-ui/thread/turn-work-fold'
++import { noteFolded, partFolded, TurnWorkFoldContext, workLineAt } from '@/components/assistant-ui/thread/turn-work-fold'
+ import { DelegateTool } from '@/components/assistant-ui/tool/delegate'
+ import { ToolFallback, ToolGroupSlot } from '@/components/assistant-ui/tool/fallback'
+ import { parseMaybeObject, toolCallFailed } from '@/components/assistant-ui/tool/fallback-model'
+@@ -224,17 +225,24 @@ const REPLY_CONTENT_CONTAINER_PROPS = { 'data-reply-content': '' } as ComponentP
+ 
+ const TimelineMarkdownText: FC<TimelineTextPartProps> = ({ completedAt, timestamp }) => {
+   const { text } = useMessagePartText()
++  const { query } = useAui().part
++  const index = query && 'index' in query ? Number(query.index) : -1
++  const messageId = useAuiState(s => s.message.id)
++  const fold = use(TurnWorkFoldContext)
++  // A run of work that opens with this note draws its "Worked for" line here.
++  const line = workLineAt(fold, messageId, index, index)
+ 
+   // assistant-ui adds an empty continuation after a tool starts. It is not
+   // prose yet and must not create paragraph spacing above pending approvals.
+-  // Prose never folds: what the agent wrote for the user stays where it was
+-  // written, even when a later step closes the turn under "Worked for".
+-  if (!text.trim()) {
+-    return null
++  // A note written between steps folds with them once the turn settles; the
++  // turn's final message never does (turn-work-fold.tsx).
++  if (!text.trim() || noteFolded(fold, messageId, index)) {
++    return line
+   }
+ 
+   return (
+     <>
++      {line}
+       <TimelineTimestamp className="mb-0.5 block" completedAt={completedAt} timestamp={timestamp} />
+       <MarkdownText containerProps={REPLY_CONTENT_CONTAINER_PROPS} />
+     </>
+diff --git a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+index 0643ecc1d38f45c6d9963a4fd52333d62d03bfb4..68ab151304a619e09d13000069bbc31323de3da1 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+@@ -1,4 +1,4 @@
+-import { ThreadPrimitive } from '@assistant-ui/react'
++import { ThreadPrimitive, useThreadRuntime } from '@assistant-ui/react'
+ import { useStore } from '@nanostores/react'
+ import { computed } from 'nanostores'
+ import {
+@@ -10,6 +10,7 @@ import {
+   use,
+   useCallback,
+   useMemo,
++  useRef,
+   useState
+ } from 'react'
+ 
+@@ -22,13 +23,15 @@ import { voiceTurnId, voiceTurnKey } from '@/store/voice-spoken-lines'
+ 
+ import { ToolRecordViewContext } from '../tool/fallback'
+ 
+-import { type ActivityRun, activityRuns, type ActivitySpan } from './activity-runs'
++import { type ActivityRun, activityRuns, type ActivitySpan, spanHides } from './activity-runs'
+ import { contentHasVisibleText, messageContentText } from './content'
+ import { ReviewNoteGroup } from './review-note-group'
+ import { receiptRows, renderedRowIds, responseKeys, TranscriptRowKeysContext } from './row-keys'
+ import { TaskHistory } from './task-history'
+ import { threadMessageIndex } from './thread-message-index'
+ import { RunKeys } from './transcript-rows'
++import { drawsText, foldedText, type FoldMessage, repliesText, turnFold } from './turn-fold'
++import { type BoundFold, type FoldText, type TurnFoldLine, TurnFoldSummary, useOpenFolds } from './turn-fold-line'
+ import {
+   ActivitySummary,
+   finiteSeconds,
+@@ -44,6 +47,7 @@ import {
+ } from './turn-work-fold'
+ import { useTranscriptSelector } from './use-transcript-selector'
+ import { VoiceSpokenLines } from './voice-spoken-lines'
++import { FoldToggleContext } from './work-fold-anchor'
+ 
+ interface GroupMessage {
+   role: string
+@@ -271,8 +275,9 @@ export const ResponseMessages = memo(
+         }
+       }
+ 
+-      // An older page can add replies in front of a section: it stays the same section.
+-      const keys = sectionKeys.resolve(result.map(section => section.ids))
++      // An older page can add replies in front of a section, and a finished turn is read again under its
++      // stored ids: it stays the same section.
++      const keys = sectionKeys.resolve(result.map(({ ids, rows }) => [...ids, ...rows.map(row => `row:${row}`)]))
+ 
+       return result.map((section, index) => ({ ...section, key: keys[index]! }))
+     }, [sectionKeys, signature])
+@@ -335,7 +340,8 @@ export interface StretchWorkFold extends TurnWorkFold {
+ 
+ /** The "Worked for" line of one run that made calls. */
+ interface WorkLine {
+-  actions: readonly TurnWorkAction[]
++  /** The run's only piece of work, which its line then names. With notes or thoughts around it, it reads "Worked for". */
++  action?: TurnWorkAction
+   /** The reader's open state: the response, the turn in it, the line in that turn. Live and stored rows agree on all three. */
+   disclosureId: string
+   run: TurnWorkRun
+@@ -349,11 +355,15 @@ function workLines(folds: readonly StretchWorkFold[], responseId: string): WorkL
+ 
+     return fold.runs
+       .filter(run => run.calls > 0)
+-      .map((run, nth) => ({
+-        actions: fold.actions.slice(calls, (calls += run.calls)),
+-        disclosureId: nth ? `${turnId}:run-${nth}` : turnId,
+-        run
+-      }))
++      .map((run, nth) => {
++        const [action, ...others] = fold.actions.slice(calls, (calls += run.calls))
++
++        return {
++          ...(others.length || run.mixed ? {} : { action }),
++          disclosureId: nth ? `${turnId}:run-${nth}` : turnId,
++          run
++        }
++      })
+   })
+ }
+ 
+@@ -467,18 +477,22 @@ function useTurnWorkFolds(ids: readonly string[], promptId?: string): readonly S
+ const NO_FOLDS: readonly StretchWorkFold[] = []
+ 
+ const BoundTurnWorkSummary = memo(function BoundTurnWorkSummary({
+-  line: { actions, disclosureId, run },
++  line: { action, disclosureId, run },
+   open
+ }: {
+   line: WorkLine
+   open: boolean
+ }) {
+-  const onToggle = useCallback(() => setToolDisclosureOpen(disclosureId, !open), [disclosureId, open])
++  const onFoldToggle = use(FoldToggleContext)
++
++  const onToggle = useCallback(() => {
++    onFoldToggle(!open)
++    setToolDisclosureOpen(disclosureId, !open)
++  }, [disclosureId, onFoldToggle, open])
+ 
+   return (
+     <TurnWorkSummary
+-      action={actions.length === 1 ? actions[0] : undefined}
+-      actions={actions}
++      action={action}
+       durationS={run.durationS}
+       onToggle={onToggle}
+       open={open}
+@@ -522,59 +536,197 @@ function useChatScope(): string {
+   return transcriptStoredId || storedId || runtimeId || ''
+ }
+ 
+-const NO_RUNS: readonly ActivityRun[] = []
++interface ResponseActivity {
++  folds: readonly TurnFoldLine[]
++  /** The response is still being written. */
++  live: boolean
++  runs: readonly ActivityRun[]
++}
++
++const NO_ACTIVITY: ResponseActivity = { folds: [], live: false, runs: [] }
++
++interface Turn {
++  messages: ThreadMessages[number][]
++  /** What the turn answers: a prompt, a background result, or its own first reply after a hidden prompt. */
++  start?: GroupMessage
++}
++
++/** A response's turns; the last may have no reply yet. A background result or a hidden prompt starts another
++ *  one; a saved task list does not. */
++function responseTurns(rows: readonly (null | ThreadMessages[number])[], prompt?: GroupMessage): Turn[] {
++  const turns: Turn[] = [{ messages: [], start: prompt }]
++
++  for (const message of rows) {
++    const custom = message?.metadata?.custom
+ 
+-/** The lines of a response, as one value that changes only when a line would: never per streamed token. */
+-function useActivityRuns(ids: readonly string[], checkpoints?: readonly string[]): readonly ActivityRun[] {
++    if (!message || custom?.asyncResultKind === 'checkpoint') {
++      continue
++    }
++
++    if (responseMessageRole(message) === 'background') {
++      turns.push({ messages: [], start: message })
++    } else if (message.role === 'assistant') {
++      if (custom?.afterHiddenPrompt === true && turns.at(-1)!.messages.length) {
++        turns.push({ messages: [], start: message })
++      }
++
++      turns.at(-1)!.messages.push(message)
++
++      if (Array.isArray(custom?.turnRowIds)) {
++        turns.push({ messages: [] })
++      }
++    }
++  }
++
++  return turns
++}
++
++/** The response's folds: one per finished turn, never the turn still being written. */
++function responseFolds(
++  turns: readonly Turn[],
++  runs: readonly ActivityRun[],
++  live: boolean,
++  corrected: boolean
++): TurnFoldLine[] {
++  return (live ? turns.slice(0, -1) : turns).flatMap(({ messages, start }, index) => {
++    const fold = messages.length ? turnFold(messages, runs, corrected && index === turns.length - 1) : null
++
++    if (!fold) {
++      return []
++    }
++
++    const rows = messages.map(message => cachedTurnWorkRow(message.id, message))
++    // A page that starts inside the turn does not know when the turn began.
++    const timed = start !== undefined || rows.some(row => row.durationS !== undefined)
++    const durationS = timed
++      ? turnWorkFold(rows, finiteSeconds(start?.metadata?.custom?.timelineTimestamp))?.durationS
++      : undefined
++
++    return [{ ...fold, ...(durationS ? { durationS } : {}) }]
++  })
++}
++
++const finalReplies = new WeakMap<GroupMessage, boolean>()
++
++/** A reply that has ended: not sealed between two steps, stopped, or cut off at a call. */
++function isFinalReply(message: GroupMessage | null | undefined): boolean {
++  if (message?.role !== 'assistant' || message.status?.type !== 'complete' || message.metadata?.custom?.interim === true) {
++    return false
++  }
++
++  // Asked for every reply on screen on every token; a settled message keeps its identity.
++  let final = finalReplies.get(message)
++
++  if (final === undefined) {
++    const parts: { text?: string; type?: string }[] = Array.isArray(message.content) ? message.content : []
++    final = parts.findLast(part => part.type === 'tool-call' || (part.type === 'text' && drawsText(part)))?.type === 'text'
++    finalReplies.set(message, final)
++  }
++
++  return final
++}
++
++/** Words sent mid-turn split its reply: the part above them goes on until the turn below them has ended. */
++function sealedMidTurn(messages: ThreadMessages, reply: null | ThreadMessages[number] | undefined): boolean {
++  for (let at = reply ? threadMessageIndex(messages, reply.id) : messages.length; at < messages.length; at += 1) {
++    if (isFinalReply(messages[at]) || Array.isArray(messages[at]!.metadata?.custom?.turnRowIds)) {
++      return false
++    }
++  }
++
++  return Boolean(reply)
++}
++
++/** The lines and folds of a response, as one value that changes only when one would: never per streamed token. */
++function useResponseActivity(
++  ids: readonly string[],
++  promptId?: string,
++  checkpoints?: readonly string[]
++): ResponseActivity {
+   const project = useMemo(() => {
+     // Saved task lists draw one row, at the last of them; the earlier ones are not there to end a stretch.
+     const drawn = ids.filter(id => !checkpoints?.includes(id) || id === checkpoints.at(-1))
+-    let last: undefined | { rows: readonly unknown[]; signature: string; tail?: string }
++    let last:
++      | undefined
++      | { corrected: boolean; live: boolean; rows: readonly unknown[]; signature: string; tail?: string }
+ 
+     return ({ isRunning, messages }: { isRunning: boolean; messages: readonly (GroupMessage & { id: string })[] }) => {
+       const rows = drawn.map(id => messageById(messages, id) ?? null)
+       const newest = isRunning ? messages.at(-1)?.id : undefined
+       const tail = newest !== undefined && drawn.includes(newest) ? newest : undefined
+ 
++      const reply = rows.findLast(row => row?.role === 'assistant')
++
++      const live =
++        (tail !== undefined && !isFinalReply(rows.at(-1))) ||
++        reply?.status?.type === 'running' ||
++        (isRunning && sealedMidTurn(messages, reply))
++
++      const corrected = messages[threadMessageIndex(messages, ids.at(-1)!) + 1]?.role === 'user'
++
+       // Every response on screen is asked on every token; only the one being written has changed.
+-      if (!last || last.tail !== tail || rows.some((row, index) => row !== last!.rows[index])) {
++      if (
++        !last ||
++        last.tail !== tail ||
++        last.live !== live ||
++        last.corrected !== corrected ||
++        rows.some((row, index) => row !== last!.rows[index])
++      ) {
+         const runs = activityRuns(rows, tail)
+-        last = { rows, signature: runs.length ? JSON.stringify(runs) : '', tail }
++        const turns = responseTurns(rows, promptId ? messageById(messages, promptId) : undefined)
++        const activity: ResponseActivity = { folds: responseFolds(turns, runs, live, corrected), live, runs }
++        last = { corrected, live, rows, signature: JSON.stringify(activity), tail }
+       }
+ 
+       return last.signature
+     }
+-  }, [checkpoints, ids])
++  }, [checkpoints, ids, promptId])
+ 
+   const signature = useTranscriptSelector(project)
+ 
+-  return useMemo(() => (signature ? (JSON.parse(signature) as ActivityRun[]) : NO_RUNS), [signature])
++  return useMemo(() => JSON.parse(signature) as ResponseActivity, [signature])
+ }
+ 
+ const BoundActivitySummary = memo(function BoundActivitySummary({
+   disclosureIds,
++  foldId,
+   open,
+   run
+ }: {
+   /** One per folded call: the line is open while any of them is. */
+   disclosureIds: readonly string[]
++  /** The finished turn it is inside. */
++  foldId?: string
+   open: boolean
+   run: ActivityRun
+ }) {
++  const onFoldToggle = use(FoldToggleContext)
++  const thread = useThreadRuntime()
++
+   const onToggle = useCallback(() => {
++    // While a reply streams the chat keeps following it, whatever the reader opens above.
++    if (open || !thread.getState().isRunning) {
++      onFoldToggle(!open)
++    }
++
+     if (!open) {
+       setToolDisclosureOpen(disclosureIds[0]!, true)
+ 
+       return
+     }
+ 
++    // The turn may be open only because this line is: closing the line leaves the turn as it is.
++    if (foldId) {
++      setToolDisclosureOpen(foldId, true)
++    }
++
+     // An open row holds its line open, so closing the line lets go of the rows too.
+     for (const id of [...disclosureIds, ...run.entries]) {
+       if ($toolDisclosureStates.get()[id]) {
+         setToolDisclosureOpen(id, false)
+       }
+     }
+-  }, [disclosureIds, open, run])
++  }, [disclosureIds, foldId, onFoldToggle, open, run, thread])
+ 
+   return (
+     <ActivitySummary
+@@ -587,13 +739,16 @@ const BoundActivitySummary = memo(function BoundActivitySummary({
+   )
+ })
+ 
+-/** The redesigned shell's response: each stretch of work is one line that counts up (`activity-runs.ts`). */
+-function ActivitySection({ checkpoints, children, ids }: TurnWorkSectionProps) {
++/**
++ * The redesigned shell's response: each stretch of work is one line that counts up (`activity-runs.ts`), and a
++ * finished turn is one line above its final message (`turn-fold.ts`).
++ */
++function ActivitySection({ checkpoints, children, ids, promptId }: TurnWorkSectionProps) {
+   const showToolActivity = useStore($showToolActivity)
+-  const found = useActivityRuns(ids, checkpoints)
++  const found = useResponseActivity(ids, promptId, checkpoints)
+   // A record outside a chat counts its own calls in one card (`ToolRun`).
+   const recordView = use(ToolRecordViewContext)
+-  const runs = showToolActivity && !recordView ? found : NO_RUNS
++  const { folds, live, runs } = showToolActivity && !recordView ? found : NO_ACTIVITY
+   // Some providers number their calls from zero in every chat, so a call id alone is not enough.
+   const scope = useChatScope()
+   const disclosureIds = useMemo(() => runs.map(run => run.keys.map(key => `turn-work:${scope}:${key}`)), [runs, scope])
+@@ -608,17 +763,64 @@ function ActivitySection({ checkpoints, children, ids }: TurnWorkSectionProps) {
+   )
+   const open = useStore($open)
+ 
++  const boundFolds = useMemo(
++    () =>
++      folds.map((fold): BoundFold => ({
++        disclosureIds: [
++          ...fold.keys.map(key => `turn-fold:${scope}:${key}`),
++          ...fold.runs.flatMap(run => disclosureIds[run]!),
++          ...fold.entries
++        ],
++        fold
++      })),
++    [disclosureIds, folds, scope]
++  )
++  const root = useRef<HTMLDivElement>(null)
++  const thread = useThreadRuntime()
++
++  const text = useMemo<FoldText>(() => {
++    const messages = () => thread.getState().messages as readonly FoldMessage[]
++
++    return {
++      hidden: fold => foldedText(fold, messages()),
++      inView: ({ spans }, id) =>
++        repliesText(messages().find(message => message.id === id)?.content, index => spanHides(spans[id]!, index))
++    }
++  }, [thread])
++
++  const { open: openFolds, release } = useOpenFolds(boundFolds, live, root, text)
++
+   const { above, context } = useMemo(() => {
+-    const above = new Map<string, ReactNode>()
++    const above = new Map<string, ReactNode[]>()
+     const lines: Record<string, Record<number, ReactNode>> = {}
+     const activity: Record<string, ActivitySpan[]> = {}
++    const folded = new Set<number>()
++    const foldIds = new Map<number, string>()
++
++    boundFolds.forEach((bound, index) => {
++      const opened = openFolds[index] === '1'
++      const { id, runs: held, spans } = bound.fold
++      above.set(id, [<TurnFoldSummary bound={bound} key={`fold:${index}`} open={opened} release={release} />])
++
++      held.forEach(run => foldIds.set(run, bound.disclosureIds[0]!))
++
++      if (!opened) {
++        held.forEach(run => folded.add(run))
++        Object.entries(spans).forEach(([message, span]) => (activity[message] = [span]))
++      }
++    })
+ 
+     runs.forEach((run, index) => {
++      if (folded.has(index)) {
++        return
++      }
++
+       const opened = open[index] === '1'
+       const line = (
+         // By place, not by call: a provider can reuse its call ids in every message.
+         <BoundActivitySummary
+           disclosureIds={disclosureIds[index]!}
++          foldId={foldIds.get(index)}
+           key={`line:${index}`}
+           open={opened}
+           run={run}
+@@ -628,7 +830,7 @@ function ActivitySection({ checkpoints, children, ids }: TurnWorkSectionProps) {
+       if (run.inside) {
+         ;(lines[run.id] ??= {})[run.at] = line
+       } else {
+-        above.set(run.id, line)
++        above.set(run.id, [...(above.get(run.id) ?? []), line])
+       }
+ 
+       for (const [id, span] of opened ? [] : Object.entries(run.spans)) {
+@@ -638,21 +840,22 @@ function ActivitySection({ checkpoints, children, ids }: TurnWorkSectionProps) {
+ 
+     return {
+       above,
+-      context: runs.length
+-        ? // Not `folded`: rows outside a line still page (`ToolHistoryWindow`), whichever lines are closed.
+-          { activity, cutoffs: {}, folded: false, lateAfter: {}, lines, summaryOwned: NO_OWNED }
+-        : null
++      context:
++        runs.length || boundFolds.length
++          ? // Not `folded`: rows outside a line still page (`ToolHistoryWindow`), whichever lines are closed.
++            { activity, cutoffs: {}, folded: false, lateAfter: {}, lines, summaryOwned: NO_OWNED }
++          : null
+     }
+-  }, [disclosureIds, open, runs])
++  }, [boundFolds, disclosureIds, open, openFolds, release, runs])
+ 
+   const grouped = checkpoints && checkpoints.length > 1 ? new Set(checkpoints) : null
+ 
+   return (
+     <TurnWorkFoldContext.Provider value={context}>
+-      <div className="flex min-w-0 flex-col gap-(--scaffold-block-gap)" data-slot="aui_response-group">
++      <div className="flex min-w-0 flex-col gap-(--scaffold-block-gap)" data-slot="aui_response-group" ref={root}>
+         {ids.flatMap((id, index): ReactNode[] => {
+           if (!grouped?.has(id)) {
+-            return [above.get(id), children[index]]
++            return [...(above.get(id) ?? []), children[index]]
+           }
+ 
+           return id === checkpoints?.at(-1)
+@@ -694,9 +897,7 @@ function ClassicTurnWorkSection({ children, foldWork, ids, promptId, rows }: Tur
+   const summaryOwned = useMemo(
+     () =>
+       new Set(
+-        lines.flatMap(({ actions: [action, ...others] }) =>
+-          !others.length && action?.toolName === 'delegate_task' && action.tasks?.length ? [action.id] : []
+-        )
++        lines.flatMap(({ action }) => (action?.toolName === 'delegate_task' && action.tasks?.length ? [action.id] : []))
+       ),
+     [lines]
+   )
+@@ -704,10 +905,15 @@ function ClassicTurnWorkSection({ children, foldWork, ids, promptId, rows }: Tur
+   const { above, context } = useMemo(() => {
+     const above = new Map<string, ReactNode>()
+     const inside: Record<string, Record<number, ReactNode>> = {}
++    const notes: Record<string, number[]> = {}
+     const shown: Record<string, TurnWorkSpan[]> = {}
+     const opened = new Set(lines.filter((_, index) => open[index] === '1').map(line => line.run))
+ 
+     for (const run of folds.flatMap(fold => fold.runs)) {
++      for (const [id, at] of Object.entries(run.notes)) {
++        ;(notes[id] ??= []).push(...at)
++      }
++
+       if (!run.calls || opened.has(run)) {
+         for (const [id, span] of Object.entries(run.spans)) {
+           ;(shown[id] ??= []).push(span)
+@@ -735,6 +941,7 @@ function ClassicTurnWorkSection({ children, foldWork, ids, promptId, rows }: Tur
+             folded: opened.size < lines.length,
+             lateAfter: Object.assign({}, ...folds.map(fold => fold.lateAfter)),
+             lines: inside,
++            notes,
+             shown,
+             summaryOwned
+           }
+diff --git a/apps/desktop/src/components/assistant-ui/thread/turn-fold-line.tsx b/apps/desktop/src/components/assistant-ui/thread/turn-fold-line.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..714c3976fce21f63a5bde3cba1c7ef62bd0636d0
+--- /dev/null
++++ b/apps/desktop/src/components/assistant-ui/thread/turn-fold-line.tsx
+@@ -0,0 +1,211 @@
++import { useThreadRuntime } from '@assistant-ui/react'
++import { useStore } from '@nanostores/react'
++import { computed } from 'nanostores'
++import { memo, type RefObject, use, useCallback, useEffect, useMemo, useState } from 'react'
++
++import { useSessionView } from '@/app/chat/session-view'
++import { SCAFFOLD_LABEL_CLASS, SCAFFOLD_META_CLASS, ScaffoldRow } from '@/components/chat/scaffold-row'
++import { DiffCount } from '@/components/ui/diff-count'
++import { useI18n } from '@/i18n'
++import { FIND_ROOT_SELECTOR } from '@/lib/find-in-page-scope'
++import { foldCase } from '@/lib/find-text-match'
++import { UNFOLD_EVENT } from '@/lib/reply-jump'
++import { useStoreSelector } from '@/lib/use-session-slice'
++import { cn } from '@/lib/utils'
++import { $findInPage } from '@/store/find-in-page'
++import { $threadJumpButtonVisibleBySession } from '@/store/thread-scroll'
++import { $toolDisclosureStates, setToolDisclosureOpen } from '@/store/tool-view'
++
++import { UserDeviceMark } from '../tool/user-device-badge'
++
++import type { TurnFold } from './turn-fold'
++import { formatWorkDuration } from './turn-work-fold'
++import { FoldToggleContext } from './work-fold-anchor'
++
++/** A single letter matches nearly every reply, so it would open the whole chat. */
++const FINDS_LITTLE_RE = /^[ -~]?$/
++
++/** List and heading marks, emphasis, code marks and link targets: written, but not in the text on screen. */
++const MARKUP_RE = /\\([^\sA-Za-z0-9])|^\s*(?:[-+>]|#{1,6}|\d+[.)])\s+|\]\([^)\n]*\)|[*`~[\]]|(?<!\w)_+|_+(?!\w)/gm
++
++/** A finished turn's fold with everything its line needs. */
++export interface TurnFoldLine extends TurnFold {
++  durationS?: number
++}
++
++/** A fold and the disclosures that hold it open: its own first, then the lines and rows inside it. */
++export interface BoundFold {
++  disclosureIds: readonly string[]
++  fold: TurnFoldLine
++}
++
++/** Reads a fold's messages as they are now. */
++export interface FoldText {
++  hidden: (fold: TurnFold) => readonly string[]
++  /** What the closed fold leaves in view of one of its messages. */
++  inView: (fold: TurnFold, messageId: string) => string
++}
++
++const TEXT_BLOCKS = 'p, li, td, th, pre, blockquote, h1, h2, h3, h4, h5, h6'
++
++const plain = (text: string) => foldCase(text.replace(MARKUP_RE, '$1').replace(/\s+/g, ' '))
++const flat = (text: string) => foldCase(text.replace(/\s+/g, ' '))
++
++const holds = (texts: readonly string[], query: string) =>
++  texts.some(text => [flat(text), plain(text)].some(it => it.includes(flat(query))) || (plain(query) !== '' && plain(text).includes(plain(query))))
++
++/**
++ * A turn that just finished waits to fold while the reader is scrolled up: what they are reading would
++ * vanish under them. It folds once they are back at the end, or when they close it themselves.
++ */
++function useReadingHold(folds: readonly BoundFold[], live: boolean) {
++  const sessionId = useStore(useSessionView().$runtimeId)
++  const reading = useStoreSelector($threadJumpButtonVisibleBySession, map => Boolean(sessionId && map[sessionId]))
++  // While a turn runs: the folds of the turns before it, which stay as they are when it ends.
++  const [earlier, setEarlier] = useState<null | readonly BoundFold[]>(null)
++  // The calls of the folds held open. An older page can add calls to one, so any of them names it.
++  const [held, setHeld] = useState<readonly string[]>([])
++
++  if (earlier !== (live ? folds : null)) {
++    const known = earlier?.flatMap(({ fold }) => fold.keys)
++    const newest = folds.at(-1)?.fold.keys
++
++    setEarlier(live ? folds : null)
++
++    if (known && reading && newest && !newest.some(key => known.includes(key))) {
++      setHeld([...held, ...newest])
++    }
++  } else if (!reading && held.length) {
++    setHeld([])
++  }
++
++  const release = useCallback((keys: readonly string[]) => setHeld(now => now.filter(key => !keys.includes(key))), [])
++
++  return { held: folds.map(({ fold }) => reading && fold.keys.some(key => held.includes(key))), release }
++}
++
++/** Which folds are open, one character each. Find-in-page opens the ones whose text it matches while it is up. */
++export function useOpenFolds(
++  folds: readonly BoundFold[],
++  live: boolean,
++  root: RefObject<HTMLElement | null>,
++  text: FoldText
++): { open: string; release: (keys: readonly string[]) => void } {
++  const { held, release } = useReadingHold(folds, live)
++
++  const $open = useMemo(() => {
++    let searched = { hits: [] as boolean[], needle: '' }
++
++    return computed([$toolDisclosureStates, $findInPage], (states, { active, query }) => {
++      // Not mounted yet means a page that loads while the bar is up.
++      const inScope = !root.current || root.current.closest(FIND_ROOT_SELECTOR)
++      const needle = active && inScope && !FINDS_LITTLE_RE.test(query.trim()) ? query : ''
++
++      // Stepping through the matches asks again with the same words.
++      if (needle !== searched.needle) {
++        searched = { hits: needle ? folds.map(({ fold }) => holds(text.hidden(fold), needle)) : [], needle }
++      }
++
++      return folds
++        .map(({ disclosureIds }, index) => (disclosureIds.some(id => states[id]) || searched.hits[index] ? '1' : '0'))
++        .join('')
++    })
++  }, [folds, root, text])
++
++  const open = useStore($open)
++
++  useEffect(() => {
++    const element = root.current
++
++    if (!element || !folds.length) {
++      return
++    }
++
++    const openHolding = (target: Element | null | undefined, quoted: string) => {
++      const message = target?.closest('[data-message-id]')
++      const id = message?.getAttribute('data-message-id')
++      const holding = id ? folds.find(({ fold }) => fold.spans[id]) : undefined
++      const words = quoted.replace(/…$/, '').trim()
++
++      // Words that cannot be found in view are taken to be inside.
++      if (holding && (!message!.getClientRects().length || !holds([text.inView(holding.fold, id!)], words))) {
++        setToolDisclosureOpen(holding.disclosureIds[0]!, true)
++      }
++    }
++
++    // The match the reader stopped on stays in view when the bar closes; its mark is still there now.
++    const unlisten = $findInPage.listen((now, before) => {
++      if (before.active && !now.active) {
++        const mark = element.querySelector('mark[data-find-active]')
++        openHolding(mark, (mark?.closest(TEXT_BLOCKS) ?? mark?.closest('button') ?? mark)?.textContent ?? '')
++      }
++    })
++
++    const onUnfold = (event: Event) => openHolding(event.target as Element, (event as CustomEvent<string>).detail)
++    element.addEventListener(UNFOLD_EVENT, onUnfold)
++
++    return () => {
++      unlisten()
++      element.removeEventListener(UNFOLD_EVENT, onUnfold)
++    }
++  }, [folds, root, text])
++
++  return { open: [...open].map((state, index) => (held[index] ? '1' : state)).join(''), release }
++}
++
++/** "Worked for 3m 12s · 2 files changed +10 −3" */
++export const TurnFoldSummary = memo(function TurnFoldSummary({
++  bound,
++  open,
++  release
++}: {
++  bound: BoundFold
++  open: boolean
++  release: (keys: readonly string[]) => void
++}) {
++  const { t } = useI18n()
++  const copy = t.assistant.thread
++  const onFoldToggle = use(FoldToggleContext)
++  const thread = useThreadRuntime()
++  const { disclosureIds, fold } = bound
++  const { durationS, files, userDevice } = fold
++
++  const onToggle = useCallback(() => {
++    // While a reply streams the chat keeps following it. Closing only ever lets go of the view.
++    if (open || !thread.getState().isRunning) {
++      onFoldToggle(!open)
++    }
++
++    if (!open) {
++      setToolDisclosureOpen(disclosureIds[0]!, true)
++
++      return
++    }
++
++    release(fold.keys)
++
++    // A line or row opened inside holds the fold open, so closing it lets go of them too.
++    for (const id of disclosureIds) {
++      if ($toolDisclosureStates.get()[id]) {
++        setToolDisclosureOpen(id, false)
++      }
++    }
++  }, [disclosureIds, fold, onFoldToggle, open, release, thread])
++
++  return (
++    <div className="min-w-0" data-conversation-scaffold="" data-slot="aui_turn-work-summary" data-turn-fold="">
++      <ScaffoldRow onToggle={onToggle} open={open}>
++        <span className={cn(SCAFFOLD_LABEL_CLASS, 'shrink-0')}>
++          {durationS ? copy.workedFor(formatWorkDuration(durationS)) : copy.worked}
++        </span>
++        {files && (
++          <span className={cn(SCAFFOLD_META_CLASS, 'flex items-center gap-1.5')}>
++            · {copy.filesChanged(files.count)}
++            <DiffCount added={files.added} removed={files.removed} />
++          </span>
++        )}
++        {userDevice && <UserDeviceMark />}
++      </ScaffoldRow>
++    </div>
++  )
++})
+diff --git a/apps/desktop/src/components/assistant-ui/thread/turn-fold.test.tsx b/apps/desktop/src/components/assistant-ui/thread/turn-fold.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..706453fb1997d34fb011b0ef56239f006acc34d2
+--- /dev/null
++++ b/apps/desktop/src/components/assistant-ui/thread/turn-fold.test.tsx
+@@ -0,0 +1,441 @@
++import { AssistantRuntimeProvider, type ThreadMessage, useExternalStoreRuntime } from '@assistant-ui/react'
++import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++
++import { jumpToReplyTarget } from '@/lib/reply-jump'
++import { $findInPage, closeFindBar, openFindBar, setFindQuery } from '@/store/find-in-page'
++import { $activeSessionId } from '@/store/session'
++import { $shellChoice } from '@/store/shell-variant'
++import { $threadJumpButtonVisibleBySession } from '@/store/thread-scroll'
++import { $toolDisclosureStates } from '@/store/tool-view'
++
++import {
++  assistantMessage,
++  stubThreadEnvironment,
++  stubThreadViewportSize,
++  ThreadRuntime,
++  userMessage
++} from '../test-utils'
++import { Thread } from '../thread'
++
++stubThreadEnvironment()
++stubThreadViewportSize()
++
++const NO_FIND = { active: false, focusRequest: 0, matchCount: 0, matchOrdinal: 0, query: '' }
++
++beforeEach(() => {
++  $shellChoice.set(true)
++  $activeSessionId.set('sess-fold')
++  $toolDisclosureStates.set({})
++  $findInPage.set(NO_FIND)
++})
++afterEach(() => {
++  cleanup()
++  $shellChoice.set(null)
++  $activeSessionId.set(null)
++  $threadJumpButtonVisibleBySession.set({})
++  vi.unstubAllGlobals()
++  vi.restoreAllMocks()
++})
++
++type Part = Record<string, unknown>
++
++const call = (n: number, toolName = 'terminal', result: unknown = { exit_code: 0, output: `out ${n}` }): Part => {
++  const args = { command: `step-${n}`, path: `file-${n}.ts` }
++
++  return { args, argsText: JSON.stringify(args), result, toolCallId: `c-${n}`, toolName, type: 'tool-call' }
++}
++
++const say = (text: string): Part => ({ text, type: 'text' })
++const edit = (n: number) => call(n, 'patch', { inline_diff: '--- a\n+++ b\n+added line', success: true })
++
++const bubble = (id: string, content: Part[], custom: Part = {}, status: Part = { reason: 'stop', type: 'complete' }) =>
++  ({
++    ...assistantMessage(),
++    content,
++    id,
++    metadata: { ...assistantMessage().metadata, custom },
++    status
++  }) as unknown as ThreadMessage
++
++const RUNNING = { type: 'running' }
++const prompt = (id = 'u') => ({ ...userMessage(), id }) as ThreadMessage
++
++const tree = (...messages: ThreadMessage[]) => (
++  <ThreadRuntime messages={messages[0]?.role === 'user' ? messages : [prompt(), ...messages]}>
++    <Thread />
++  </ThreadRuntime>
++)
++
++/** A chat whose gateway is still at work although its last message is settled. */
++function Working({ messages }: { messages: ThreadMessage[] }) {
++  const runtime = useExternalStoreRuntime<ThreadMessage>({ isRunning: true, messages, onNew: async () => {} })
++
++  return (
++    <AssistantRuntimeProvider runtime={runtime}>
++      <Thread />
++    </AssistantRuntimeProvider>
++  )
++}
++
++const wake = (id: string) =>
++  ({
++    content: [say('Build finished')],
++    createdAt: new Date(0),
++    id,
++    metadata: { custom: { asyncResult: 'All green.', asyncResultKind: 'process' } },
++    role: 'system'
++  }) as unknown as ThreadMessage
++
++const FOLD = '[data-turn-fold]'
++const LINE = '[data-activity-line]'
++const ROWS = `${FOLD}, ${LINE}, [data-tool-row], [data-reply-content]`
++
++const seen = (container: HTMLElement) =>
++  [...container.querySelectorAll<HTMLElement>(ROWS)]
++    .filter(el => el.closest('[data-role="user"]') === null)
++    .filter(el => !el.closest('[data-message-id]')?.querySelector('[data-slot="aui_work-folded-message"]'))
++    .map(el =>
++      el.matches(FOLD)
++        ? `fold: ${el.textContent}`
++        : el.matches(LINE)
++          ? `line: ${el.textContent}`
++          : el.matches('[data-tool-row]')
++            ? `row: ${el.textContent?.match(/(?:step|file)-\d+/)?.[0]}`
++            : el.textContent
++    )
++
++const toggle = (container: HTMLElement, selector = FOLD) =>
++  fireEvent.click(container.querySelector(`${selector} button`)!)
++
++const turn = [say('Checking the logs.'), call(1), call(2), say('Found it.'), call(3), call(4), say('All fixed.')]
++
++const opened = [
++  'fold: Worked',
++  'Checking the logs.',
++  'line: Ran 2 commands',
++  'Found it.',
++  'line: Ran 2 commands',
++  'All fixed.'
++]
++
++describe('a finished turn', () => {
++  it('is one line and its final message, and opens onto the replies with the steps still closed', async () => {
++    const { container } = render(tree(bubble('a', turn)))
++
++    await waitFor(() => expect(seen(container)).toEqual(['fold: Worked', 'All fixed.']))
++    toggle(container)
++    await waitFor(() => expect(seen(container)).toEqual(opened))
++    toggle(container, LINE)
++    await waitFor(() => expect(seen(container)).toContain('row: step-1'))
++    toggle(container)
++    await waitFor(() => expect(seen(container)).toEqual(['fold: Worked', 'All fixed.']))
++  })
++
++  it('shows every reply while it runs, folds when it ends, and reads the same from storage', async () => {
++    const live = [bubble('a', turn.slice(0, 3), { interim: true }), bubble('b', turn.slice(3, 6), { interim: true })]
++    const { container, rerender } = render(tree(...live, bubble('c', [say('All')], {}, RUNNING)))
++
++    await waitFor(() => expect(seen(container)).toContain('Found it.'))
++    expect(seen(container)).toContain('Checking the logs.')
++    expect(container.querySelector(FOLD)).toBeNull()
++
++    rerender(tree(...live, bubble('c', [say('All fixed.')])))
++    await waitFor(() => expect(seen(container)).toEqual(['fold: Worked', 'All fixed.']))
++    toggle(container)
++    await waitFor(() => expect(seen(container)).toEqual(opened))
++
++    rerender(tree(bubble('stored', turn)))
++    await waitFor(() => expect(seen(container)).toEqual(opened))
++  })
++
++  it('keeps what the reader must not have to look for', async () => {
++    const report = `Full report. ${'Every check passed and here is why. '.repeat(30)}`
++    const question = call(3, 'clarify', { responses: [{ answer: 'Staging', question: 'Which target?' }] })
++    const crashed = call(6, 'terminal', { error: 'Build failed', exit_code: 2 })
++    const child = { goal: 'Check the build', status: 'timeout', summary: 'Ran out of time' }
++    const delegated = { ...call(7, 'delegate_task', { results: [child] }), args: { tasks: [{ goal: child.goal }] } }
++    const parts = [
++      say('Starting.'),
++      call(1),
++      say('Here it is: [shot.png](#media:shot.png)'),
++      question,
++      say('Also [the numbers](/workspace/numbers.pdf).'),
++      delegated,
++      call(8, 'message_agent', { status: 'sent' }),
++      say(report),
++      call(5),
++      crashed,
++      say('Done.')
++    ]
++    const { container } = render(tree(bubble('a', parts)))
++
++    await waitFor(() => expect(container.querySelector(FOLD)).not.toBeNull())
++    const text = seen(container)
++    expect(text).not.toContain('Starting.')
++    expect(text.some(row => row?.startsWith('Here it is'))).toBe(true)
++    expect(text.some(row => row?.startsWith('Also'))).toBe(true)
++    expect(text.some(row => row?.startsWith('Full report.'))).toBe(true)
++    expect(container.textContent).toContain('Which target?')
++    expect(container.textContent).toContain('Check the build')
++    expect([...container.querySelectorAll('[data-tool-row]')].map(e => e.textContent)).toEqual(['Message Agent', 'Ran step-6'])
++    expect(text).toContain('row: step-6')
++    expect(text.at(-1)).toBe('Done.')
++  })
++
++  it('keeps a background process that failed, though the call asking about it worked', async () => {
++    const poll = (exit_code: number, completion_reason = 'exited', status = 'exited') =>
++      call(9, 'process_manage', { completion_reason, exit_code, output_preview: 'Build log', status })
++    const reloaded = (part: Part) => ({
++      ...part,
++      args: { calls: [{ arguments: { action: 'poll' }, name: 'process_manage' }] },
++      toolName: 'tool_call'
++    })
++    const rows = async (part: Part) => {
++      const { container, unmount } = render(tree(bubble('a', [say('Building.'), call(1), say('Waiting.'), part, say('Done.')])))
++      await waitFor(() => expect(container.querySelector(FOLD)).not.toBeNull())
++      const shown = container.querySelectorAll('[data-tool-row]').length
++      unmount()
++
++      return shown
++    }
++
++    expect(await rows(poll(2))).toBe(1)
++    expect(await rows(poll(0))).toBe(0)
++    expect(await rows(reloaded(poll(2)))).toBe(1)
++    expect(await rows(poll(2, 'exited', 'already_exited'))).toBe(1)
++    expect(await rows(poll(-15, 'killed'))).toBe(0)
++  })
++
++  it.each(['mermaid', 'listing', 'svg'])('keeps a reply that draws a %s card', async language => {
++    const card = say(`Here:\n\n\`\`\`${language}\nbody\n\`\`\``)
++    const { container } = render(tree(bubble('a', [say('Drawing.'), call(1), card, call(2), say('Done.')])))
++
++    await waitFor(() => expect(container.querySelector(FOLD)).not.toBeNull())
++    expect(container.textContent).toContain('Here:')
++    expect(container.textContent).not.toContain('Drawing.')
++  })
++
++  it('keeps a reply with a link that draws a file card', async () => {
++    const card = say('Here: [report.html]( #preview/%2Ftmp%2Freport.html)')
++    const { container } = render(tree(bubble('a', [say('Writing.'), call(1), card, call(2), say('Done.')])))
++
++    await waitFor(() => expect(container.querySelector(FOLD)).not.toBeNull())
++    expect(container.textContent).toContain('Here:')
++    expect(container.textContent).not.toContain('Writing.')
++  })
++
++  it('stays open when a line opened while it ran is closed again', async () => {
++    const { container, rerender } = render(tree(bubble('a', turn, {}, RUNNING)))
++    await waitFor(() => expect(container.querySelector(LINE)).not.toBeNull())
++    toggle(container, LINE)
++    rerender(tree(bubble('a', turn)))
++    await waitFor(() => expect(seen(container)).toContain('row: step-1'))
++    toggle(container, LINE)
++    await waitFor(() => expect(seen(container)).toEqual(opened))
++  })
++
++  it('keeps all of a reply that hands something over', async () => {
++    const thought = { text: 'Wait.', type: 'reasoning' }
++    const parts = [say('Building.'), call(1), say('Do not'), thought, say('use [this](/tmp/a.zip).'), call(2), say('Done.')]
++    const { container } = render(tree(bubble('a', parts)))
++
++    await waitFor(() => expect(container.querySelector(FOLD)).not.toBeNull())
++    expect(seen(container)).not.toContain('Building.')
++    expect(seen(container)).toContain('Do not')
++  })
++
++  it.each([
++    ['reasoning', '<think>Nothing to add.</think>'],
++    ['citation marks', '\ue200cite\ue202turn0search0\ue201'.repeat(20)],
++    ['an empty card', '```mermaid\n\n```'],
++    ['a preview nothing draws', '[Preview: report](#preview/%2Ftmp%2Freport.html)']
++  ])('does not take %s for a last reply', async (_, unseen) => {
++    const parts = [...turn, call(5), say(unseen)]
++    const { container } = render(tree(bubble('a', parts), prompt('u2'), bubble('b', [say('Ok.')])))
++
++    await waitFor(() => expect(container.querySelector(FOLD)).not.toBeNull())
++    expect(seen(container)).toContain('All fixed.')
++  })
++
++  it('keeps a final reply whole when the model thought in the middle of it', async () => {
++    const thought = { text: 'Is it safe?', type: 'reasoning' }
++    const { container } = render(
++      tree(bubble('a', [...turn.slice(0, 6), say('The deployment is '), thought, say('not safe.')]))
++    )
++
++    await waitFor(() => expect(seen(container)).toEqual(['fold: Worked', 'The deployment is', 'not safe.']))
++  })
++
++  it('says which files changed while their edits are folded away', async () => {
++    const { container } = render(tree(bubble('a', [say('Editing.'), edit(1), edit(2), say('Done.')])))
++
++    await waitFor(() => expect(seen(container)).toHaveLength(2))
++    expect(container.querySelector(FOLD)?.textContent).toMatch(/2 files changed\+2/)
++  })
++
++  it('leaves a turn without an ending as it was: stopped, failed or cut off', async () => {
++    const cut = turn.slice(0, 6)
++
++    for (const reply of [
++      bubble('a', turn, { interrupted: true }),
++      bubble('a', turn, {}, { reason: 'error', type: 'incomplete' }),
++      bubble('a', cut)
++    ]) {
++      const { container, unmount } = render(tree(reply))
++      await waitFor(() => expect(seen(container)).toContain('Checking the logs.'))
++      expect(container.querySelector(FOLD)).toBeNull()
++      unmount()
++    }
++  })
++
++  it("folds the work before the reader's own correction, with the last reply in view", async () => {
++    const { container } = render(tree(prompt(), bubble('a', turn.slice(0, 6)), prompt('u2'), bubble('b', [say('Ok.')])))
++
++    await waitFor(() => expect(seen(container)).toEqual(['fold: Worked', 'Found it.', 'Ok.']))
++  })
++
++  it('does not fold a lone line, which already says more', async () => {
++    const { container } = render(tree(bubble('a', [call(1), call(2), say('Done.')])))
++
++    await waitFor(() => expect(seen(container)).toEqual(['line: Ran 2 commands', 'Done.']))
++  })
++
++  it('stays whole while a message sent mid-turn splits it, and folds both parts when it ends', async () => {
++    const above = bubble('a', turn.slice(0, 6), { interim: true })
++    const parts = (last: ThreadMessage) => tree(prompt(), above, prompt('u2'), last)
++    const { container, rerender } = render(parts(bubble('b', [say('On it.'), call(5)], {}, RUNNING)))
++
++    await waitFor(() => expect(seen(container)).toContain('On it.'))
++    expect(container.querySelector(FOLD)).toBeNull()
++
++    rerender(parts(bubble('b', [say('On it.'), call(5), say('All done.')])))
++    await waitFor(() => expect(seen(container)).toEqual(['fold: Worked', 'Found it.', 'fold: Worked', 'All done.']))
++  })
++
++  it('stays folded when a background result starts another turn', async () => {
++    const folded = ['fold: Worked', 'All fixed.']
++    const messages = [prompt(), bubble('a', turn)]
++    const { container, rerender } = render(<Working messages={messages} />)
++    await waitFor(() => expect(seen(container)).toEqual(folded))
++
++    rerender(<Working messages={[...messages, wake('w')]} />)
++    await waitFor(() => expect(container.textContent).toContain('Build finished'))
++    expect(seen(container)).toEqual(folded)
++
++    rerender(<Working messages={[...messages, wake('w'), bubble('b', [say('Looking.')], {}, RUNNING)]} />)
++    await waitFor(() => expect(seen(container)).toEqual([...folded, 'Looking.']))
++  })
++
++  it('waits while the reader is scrolled up in it, without touching earlier turns, and closes when asked', async () => {
++    const scroll = (up: boolean) => act(() => $threadJumpButtonVisibleBySession.set(up ? { 'sess-fold': true } : {}))
++    const later = turn.map(part => (part.toolCallId ? { ...part, toolCallId: `later-${part.toolCallId}` } : part))
++    const chat = (status?: Part) => tree(bubble('a', turn), wake('w'), bubble('b', later, {}, status))
++    const { container, rerender } = render(chat(RUNNING))
++    await waitFor(() => expect(seen(container)).toEqual(['fold: Worked', 'All fixed.', ...opened.slice(1)]))
++
++    scroll(true)
++    rerender(chat())
++    await waitFor(() => expect(seen(container)).toEqual(['fold: Worked', 'All fixed.', ...opened]))
++
++    // Another turn starting under it does not take it away from them.
++    rerender(
++      <ThreadRuntime
++        messages={[prompt(), bubble('a', turn), wake('w'), bubble('b', later), wake('w2'), bubble('c', [], {}, RUNNING)]}
++      >
++        <Thread />
++      </ThreadRuntime>
++    )
++    await waitFor(() => expect(seen(container)).toEqual(['fold: Worked', 'All fixed.', ...opened]))
++
++    fireEvent.click(container.querySelectorAll(`${FOLD} button`)[1]!)
++    await waitFor(() => expect(seen(container)).toEqual(['fold: Worked', 'All fixed.', 'fold: Worked', 'All fixed.']))
++  })
++
++  it('waits for the reader even if the next turn is already running when it ends', async () => {
++    const { container, rerender } = render(tree(bubble('a', turn, {}, RUNNING)))
++    await waitFor(() => expect(seen(container)).toContain('Found it.'))
++    act(() => $threadJumpButtonVisibleBySession.set({ 'sess-fold': true }))
++
++    rerender(tree(bubble('a', turn), wake('w'), bubble('b', [say('Looking.')], {}, RUNNING)))
++    await waitFor(() => expect(seen(container)).toEqual([...opened, 'Looking.']))
++  })
++
++  it('folds once the reader is back at the end', async () => {
++    const { container, rerender } = render(tree(bubble('a', turn, {}, RUNNING)))
++    await waitFor(() => expect(seen(container)).toContain('Found it.'))
++    act(() => $threadJumpButtonVisibleBySession.set({ 'sess-fold': true }))
++    rerender(tree(bubble('a', turn)))
++    await waitFor(() => expect(seen(container)).toEqual(opened))
++
++    act(() => $threadJumpButtonVisibleBySession.set({}))
++    await waitFor(() => expect(seen(container)).toEqual(['fold: Worked', 'All fixed.']))
++  })
++
++  it('opens for a find-in-page match, and stays open on the one the reader stopped at', async () => {
++    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
++    const parts = turn.map(part => (part.text === 'Found it.' ? say('**Found** the `cause`. It is __really__ bold, the snake\\_case name of **API**\\_KEY, not \\*.log.') : part))
++    const { container } = render(<div data-chat-surface="">{tree(bubble('a', parts))}</div>)
++    await waitFor(() => expect(seen(container)).toHaveLength(2))
++
++    act(openFindBar)
++    await act(() => setFindQuery('nowhere'))
++    expect(seen(container)).toHaveLength(2)
++    await act(() => setFindQuery('found the cause'))
++    expect($findInPage.get()).toMatchObject({ matchCount: 1, matchOrdinal: 1 })
++    expect(seen(container)).toContain('Found the cause. It is really bold, the snake_case name of API_KEY, not *.log.')
++
++    act(closeFindBar)
++    await waitFor(() => expect(seen(container)).toContain('Found the cause. It is really bold, the snake_case name of API_KEY, not *.log.'))
++
++    // Marks that are not on screen do not get in the way of a match.
++    for (const words of ['is really bold', 'the snake_case name', 'of API_KEY', 'not *.log']) {
++      toggle(container)
++      await waitFor(() => expect(seen(container)).toHaveLength(2))
++      act(openFindBar)
++      await act(() => setFindQuery(words))
++      expect(seen(container).length).toBeGreaterThan(2)
++      act(closeFindBar)
++    }
++
++    // A match that was in view all along leaves the fold as it was.
++    toggle(container)
++    await waitFor(() => expect(seen(container)).toHaveLength(2))
++    act(openFindBar)
++    await act(() => setFindQuery('all fixed'))
++    act(closeFindBar)
++    expect(seen(container)).toHaveLength(2)
++  })
++
++  it('opens when words quoted from inside it are jumped to, not for a quote in view', async () => {
++    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
++    const { container } = render(tree(bubble('a', turn)))
++    await waitFor(() => expect(seen(container)).toHaveLength(2))
++
++    act(() => void jumpToReplyTarget({ excerpt: 'All fixed.', messageId: 'a' }))
++    expect(seen(container)).toHaveLength(2)
++    act(() => void jumpToReplyTarget({ excerpt: 'Found it.', messageId: 'a' }))
++    await waitFor(() => expect(seen(container)).toEqual(opened))
++  })
++
++  it('copies what is in view, with everything said as a second choice', async () => {
++    const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) }
++    vi.stubGlobal('navigator', { ...navigator, clipboard })
++    const { container } = render(tree(bubble('a', turn)))
++    await waitFor(() => expect(container.querySelector('[data-slot="aui_msg-actions"]')).not.toBeNull())
++    const actions = within(container.querySelector<HTMLElement>('[data-slot="aui_msg-actions"]')!)
++
++    fireEvent.click(actions.getByRole('button', { name: /^copy$/i }))
++    await waitFor(() => expect(clipboard.writeText).toHaveBeenLastCalledWith('All fixed.'))
++    fireEvent.click(actions.getByRole('button', { name: /copy full response/i }))
++    const whole = 'Checking the logs.\n\nFound it.\n\nAll fixed.'
++    await waitFor(() => expect(clipboard.writeText).toHaveBeenLastCalledWith(whole))
++
++    clipboard.writeText.mockClear()
++    toggle(container)
++    await waitFor(() => expect(seen(container)).toEqual(opened))
++    // The button still says "Copied" from the first time.
++    fireEvent.click(actions.getByRole('button', { name: /^cop(y|ied)$/i }))
++    await waitFor(() => expect(clipboard.writeText).toHaveBeenLastCalledWith(whole))
++  })
++})
+diff --git a/apps/desktop/src/components/assistant-ui/thread/turn-fold.ts b/apps/desktop/src/components/assistant-ui/thread/turn-fold.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6da6b11de1f1c533a51674cdcc3c0507e4b49cf2
+--- /dev/null
++++ b/apps/desktop/src/components/assistant-ui/thread/turn-fold.ts
+@@ -0,0 +1,343 @@
++import { detectArtifact } from '@/lib/artifact-detect'
++import { FILE_LINK_RE, preprocessMarkdown, stripReasoningBlocks } from '@/lib/markdown-preprocess'
++import { drawnPreviewTargets, stripPreviewTargets } from '@/lib/preview-targets'
++import { hasReadableReasoning } from '@/lib/reasoning-blocks'
++import { isFileEditTool, isSilentTool } from '@/lib/tool-render-class'
++import { toolResultRecord } from '@/lib/tool-result-metadata'
++import { DIRECTIVE_WITH_BODY_RE, segmentTranscriptDirectives } from '@/lib/transcript-directives'
++
++import { RICH_FENCE_LANGUAGES } from '../embeds/registry'
++import { delegateRowsFromCall } from '../tool/delegate-model'
++import {
++  fileEditPath,
++  inlineDiffFromResult,
++  parseMaybeObject,
++  toolEntryDisclosureId,
++  type ToolPart
++} from '../tool/fallback-model'
++import { ranOnUserDevice } from '../tool/user-device-badge'
++
++import { type ActivityRun, type ActivitySpan, callState, isDelivery, isKept, spanHides } from './activity-runs'
++import { deriveChangedFiles } from './changed-files'
++import { messageContentText, partText } from './content'
++
++/**
++ * A finished turn of the redesigned transcript: one "Worked for" line, then its final message.
++ *
++ * The line opens onto the turn as it read while it ran: what the agent said between steps, with the
++ * activity lines (`activity-runs.ts`) still closed between it. Those open onto the steps.
++ *
++ * Folding is only for a turn that reached its end. One that was stopped, failed or cut off by a crash has
++ * no final message to fold down to, so it stays as it was. In a finished turn these stay in view, in order, below the line:
++ * its last reply, fuller ones that a shorter last reply followed, anything handed to the reader (a file,
++ * an image, a plugin's card, a question, a message to another agent), subagents that failed or went to the
++ * background, and a failure no later call got past.
++ */
++
++export interface FoldMessage {
++  content: unknown
++  id: string
++  metadata?: { custom?: Record<string, unknown> }
++  role: string
++  status?: { type: string }
++}
++
++export interface TurnFold {
++  /** Disclosure ids of the calls it holds: a row the reader opened keeps it open. */
++  entries: string[]
++  /** Lines changed by the edits it holds, which are out of view with it. */
++  files?: { added: number; count: number; removed: number }
++  /** The message its line goes above. */
++  id: string
++  /** Its calls: live bubbles and stored rows agree on them, never on positions. */
++  keys: string[]
++  /** What its calls outside any activity line are about, for find-in-page. */
++  rows: string[]
++  /** Which of the response's activity lines it holds. */
++  runs: number[]
++  spans: Record<string, ActivitySpan>
++  userDevice: boolean
++}
++
++interface Entry {
++  /** What the reader must not have to look for. */
++  kept: boolean
++  call?: ToolPart
++  id: string
++  index: number
++  text?: string
++}
++
++/** A note longer than this can be the turn's real answer; progress notes run a sentence or three. */
++export const FULL_ANSWER_LENGTH = 600
++
++/** A `MEDIA:` file (rendered as a `#media:` link) or an inline image: something handed to the reader. */
++export const DELIVERS_MEDIA_RE = /\]\(\s*#media:|!\[[^\]\n]*\]\(/
++
++/** The characters a reader sees: no inline reasoning, link targets or layout whitespace. */
++export const readLength = (text: string) =>
++  stripReasoningBlocks(text)
++    .replace(/\]\([^)\n]*\)/g, ']')
++    .replace(/\s+/g, ' ')
++    .trim().length
++
++const FENCE_RE = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)^[ \t>]*\1/gm
++
++const PREVIEW_LINK_RE = /\]\(\s*#preview[:/]/
++const UNSEEN_RE = /<!--[\s\S]*?-->|[\u200b-\u200d\u2060\ufeff]/g
++
++/** A text that draws a file, a plugin's card, a diagram or an artifact card. */
++const handsOver = (text: string) =>
++  DELIVERS_MEDIA_RE.test(text) ||
++  drawnPreviewTargets(text).length > 0 ||
++  PREVIEW_LINK_RE.test(stripPreviewTargets(text)) ||
++  text.search(FILE_LINK_RE) >= 0 ||
++  text.search(DIRECTIVE_WITH_BODY_RE) >= 0 ||
++  text.split('\n').some(line => segmentTranscriptDirectives(line)?.some(({ kind }) => kind === 'directive')) ||
++  [...text.matchAll(FENCE_RE)].some(
++    ([, , language, code]) =>
++      code!.trim() !== '' &&
++      (RICH_FENCE_LANGUAGES.has(language!.trim().split(/\s/)[0]!.toLowerCase()) || detectArtifact(language, code))
++  )
++
++const drawn = new WeakMap<object, boolean>()
++
++/** Whether a text part shows the reader anything: the renderer drops reasoning, citation marks and empty fences. */
++export function drawsText(part: { text?: string }): boolean {
++  let draws = drawn.get(part)
++
++  if (draws === undefined) {
++    const text = stripReasoningBlocks(part.text ?? '').replace(UNSEEN_RE, '')
++    draws = readLength(text) > 0 && (readLength(preprocessMarkdown(text)) > 0 || handsOver(text))
++    drawn.set(part, draws)
++  }
++
++  return draws
++}
++
++/** Subagents with news only their card has: they outlive the call, or one of them failed. */
++const delegationKept = ({ args, result, toolCallId, toolName }: ToolPart) =>
++  toolName === 'delegate_task' &&
++  (parseMaybeObject(result).status === 'dispatched' ||
++    delegateRowsFromCall(args, result, toolCallId).some(({ refused, status }) => refused || status === 'failed'))
++
++/** The parts of a message that draw something, each marked if it stays in view by what it is. */
++function messageEntries({ content, id }: FoldMessage): Entry[] {
++  return (Array.isArray(content) ? content : []).flatMap((part, index): Entry[] => {
++    if (part.type === 'text') {
++      return drawsText(part) ? [{ id, index, kept: handsOver(part.text ?? ''), text: part.text }] : []
++    }
++
++    if (part.type === 'reasoning') {
++      return hasReadableReasoning(part.text ?? '') ? [{ id, index, kept: false }] : []
++    }
++
++    if (part.type !== 'tool-call') {
++      return [{ id, index, kept: true }]
++    }
++
++    if (isSilentTool(part.toolName) && !part.isError) {
++      return []
++    }
++
++    const kept = part.toolName === 'clarify' || isDelivery(part) || isKept(part) || delegationKept(part)
++
++    return [{ call: part, id, index, kept }]
++  })
++}
++
++/** The texts of a turn, by reply. A model can think in the middle of one, which cuts its text in two: it ends at a call. */
++function splitReplies(entries: readonly Entry[]): Entry[][] {
++  const replies: Entry[][] = [[]]
++
++  for (const entry of entries) {
++    if (entry.text !== undefined) {
++      replies.at(-1)!.push(entry)
++    } else if (entry.call && replies.at(-1)!.length) {
++      replies.push([])
++    }
++  }
++
++  return replies.filter(reply => reply.length)
++}
++
++/** Marks what stays in view because of its place in the turn. */
++function keepByPlace(entries: Entry[]): void {
++  const written = splitReplies(entries)
++  const length = (reply: Entry[]) => reply.reduce((sum, { text }) => sum + readLength(text!), 0)
++  const keep = (reply?: Entry[]) => reply?.forEach(entry => (entry.kept = true))
++
++  // Half of a reply that hands something over can say the opposite of the whole.
++  written.filter(reply => reply.some(({ kept }) => kept)).forEach(keep)
++  keep(written.at(-1))
++  // "Full answer, one more call, Done."
++  const shown = length(written.at(-1) ?? [])
++  written.filter(reply => length(reply) > Math.max(FULL_ANSWER_LENGTH, shown)).forEach(keep)
++
++  const recovered = entries.findLastIndex(({ call }) => call && callState(call) === 'done')
++
++  entries.forEach((entry, index) => {
++    entry.kept ||= index > recovered && entry.call !== undefined && callState(entry.call) !== 'done'
++  })
++}
++
++function filesOf(calls: readonly ToolPart[]): Pick<TurnFold, 'files'> {
++  const changed = deriveChangedFiles(calls)
++
++  if (!changed.length) {
++    return {}
++  }
++
++  return {
++    files: {
++      added: changed.reduce((sum, file) => sum + file.added, 0),
++      count: changed.length,
++      removed: changed.reduce((sum, file) => sum + file.removed, 0)
++    }
++  }
++}
++
++const unfinished = ({ metadata, status }: FoldMessage) =>
++  status?.type === 'running' || status?.type === 'incomplete' || metadata?.custom?.interrupted === true
++
++interface TurnParts extends Omit<TurnFold, 'rows' | 'runs'> {
++  /** It stops on a step instead of a reply. */
++  cut: boolean
++  hidden: Entry[]
++}
++
++const readTurns = new WeakMap<FoldMessage, { messages: readonly FoldMessage[]; parts: TurnParts }>()
++
++/** Finished messages keep their identity, so a turn is read once however long the reply after it streams. */
++function turnParts(messages: readonly FoldMessage[]): TurnParts {
++  const cached = readTurns.get(messages[0]!)
++
++  if (cached?.messages.length === messages.length && messages.every((message, at) => message === cached.messages[at])) {
++    return cached.parts
++  }
++
++  const entries = messages.flatMap(messageEntries)
++  keepByPlace(entries)
++
++  const hidden = entries.filter(entry => !entry.kept)
++  const calls = hidden.flatMap(({ call }) => call ?? [])
++
++  const spans: Record<string, ActivitySpan> = Object.fromEntries(
++    messages.map(({ id }) => [id, { except: [], from: 0, to: Number.MAX_SAFE_INTEGER }])
++  )
++
++  entries.forEach(({ id, index, kept }) => kept && spans[id]!.except.push(index))
++
++  const parts: TurnParts = {
++    ...filesOf(calls),
++    cut: entries.findLast(({ call, text }) => call ?? text)?.call !== undefined,
++    entries: hidden.flatMap(({ call, id }) => (call ? [toolEntryDisclosureId(id, call)] : [])),
++    hidden,
++    id: messages[0]!.id,
++    keys: hidden.flatMap(({ call, id, index }) => (call ? [call.toolCallId ?? `${id}:${index}`] : [])),
++    spans,
++    userDevice: calls.some(ranOnUserDevice)
++  }
++
++  readTurns.set(messages[0]!, { messages, parts })
++
++  return parts
++}
++
++/**
++ * The fold of one turn's messages, or null where it would not leave the transcript shorter to read.
++ * `corrected`: the reader's own message ended it, so it may stop on a step.
++ */
++export function turnFold(
++  messages: readonly FoldMessage[],
++  runs: readonly ActivityRun[],
++  corrected = false
++): null | TurnFold {
++  if (messages.some(unfinished)) {
++    return null
++  }
++
++  const { cut, hidden, ...fold } = turnParts(messages)
++  const inside = runs.flatMap((run, index) => (fold.spans[run.id] ? [index] : []))
++
++  const lined = ({ id, index }: Entry) =>
++    inside.some(run => {
++      const span = runs[run]!.spans[id]
++
++      return span !== undefined && spanHides(span, index)
++    })
++
++  const loose = hidden.filter(entry => !lined(entry))
++
++  // A lone line or row is already as short as the fold's own line, and says more.
++  if ((cut && !corrected) || !fold.keys.length || inside.length + loose.length < 2) {
++    return null
++  }
++
++  const rows = loose.flatMap(({ call }) => Object.values(call ? parseMaybeObject(call.args) : {}))
++
++  return {
++    ...fold,
++    rows: rows.flatMap(value => (typeof value === 'string' ? value.slice(0, MAX_ROW_TEXT) : [])),
++    runs: inside
++  }
++}
++
++/** Enough of an argument for the row's own title. */
++const MAX_ROW_TEXT = 300
++
++/** What a fold hides from find-in-page: its replies, and the calls that have no line of their own. */
++export function foldedText({ rows, spans }: Pick<TurnFold, 'rows' | 'spans'>, messages: readonly FoldMessage[]): string[] {
++  const texts = messages.flatMap(message => {
++    const span = spans[message.id]
++
++    return (span && Array.isArray(message.content) ? message.content : []).flatMap((part, index): string[] => {
++      if (!spanHides(span!, index)) {
++        return []
++      }
++
++      if (part.type === 'text') {
++        return [part.text ?? '']
++      }
++
++      if (part.toolName === 'delegate_task') {
++        return delegateRowsFromCall(part.args, part.result).map(({ goal }) => goal)
++      }
++
++      if (part.type !== 'tool-call' || !isFileEditTool(part.toolName)) {
++        return []
++      }
++
++      const result = toolResultRecord(part)
++
++      return [fileEditPath(parseMaybeObject(part.args), result), inlineDiffFromResult(result)]
++    })
++  })
++
++  return [...rows, ...texts]
++}
++
++/** A message's text with a blank line where calls come between its replies, leaving out what `hidden` says. */
++export function repliesText(content: unknown, hidden: (index: number) => boolean = () => false): string {
++  if (!Array.isArray(content)) {
++    return messageContentText(content)
++  }
++
++  const replies = ['']
++
++  content.forEach((part, index) => {
++    if (part?.type === 'tool-call') {
++      replies.push('')
++    } else if (!hidden(index)) {
++      const text = partText(part)
++      const said = replies.at(-1)!
++      // Two texts with a thought between them are drawn apart.
++      replies[replies.length - 1] = said + (/\S$/.test(said) && /^\S/.test(text) ? ' ' : '') + text
++    }
++  })
++
++  return replies
++    .map(reply => reply.trim())
++    .filter(Boolean)
++    .join('\n\n')
++}
+diff --git a/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.prose.test.tsx b/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.prose.test.tsx
+index a8682a5b93bddec68c40c0a1f70dfd22029ea01f..d6ecbc10044b6c061edab1c077fdd8fe8d574a5b 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.prose.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.prose.test.tsx
+@@ -55,7 +55,7 @@ afterEach(() => {
+   $activeSessionId.set(null)
+ })
+ 
+-describe('a settled turn folds its steps, never its prose', () => {
++describe('a settled turn folds its steps and notes, never its final message', () => {
+   it('keeps the user’s typed directory answer visible while other work folds', async () => {
+     const said = 'Use the local files instead.'
+     const directory = {
+@@ -87,8 +87,8 @@ describe('a settled turn folds its steps, never its prose', () => {
+       'report, call and closer each in their own bubble',
+       [settled('a-1', [text(REPORT)]), settled('a-2', [thought, call]), settled('a-3', [text(CLOSER)])]
+     ]
+-  ])('keeps a report written before the last call in view (%s)', async (_shape, messages) => {
+-    const { container, getAllByText, queryAllByRole } = render(
++  ])('folds a report written before the last call, and opens onto it (%s)', async (_shape, messages) => {
++    const { container, getAllByText, queryAllByRole, queryAllByText } = render(
+       <ThreadRuntime messages={[userMessage(), ...messages]}>
+         <Thread />
+       </ThreadRuntime>
+@@ -98,7 +98,7 @@ describe('a settled turn folds its steps, never its prose', () => {
+     const checkFold = (open: boolean) => {
+       expect(container.querySelectorAll('[data-tool-row]')).toHaveLength(open ? 1 : 0)
+       expect(queryAllByRole('button', { name: /thought/i })).toHaveLength(open ? 1 : 0)
+-      expect(getAllByText(REPORT)).toHaveLength(1)
++      expect(queryAllByText(REPORT)).toHaveLength(open ? 1 : 0)
+       expect(getAllByText(CLOSER)).toHaveLength(1)
+     }
+     const toggle = () => within(summary(container)!).getByRole('button')
+@@ -107,9 +107,50 @@ describe('a settled turn folds its steps, never its prose', () => {
+     checkFold(true)
+     fireEvent.click(toggle())
+     checkFold(false)
+-    // Only a bubble of nothing but folded work is hidden whole (styles.css), never one holding prose.
++    // Only a bubble of nothing but folded work is hidden whole (styles.css), never one holding the final message.
+     const hiddenWhole = [...container.querySelectorAll('[data-slot="aui_work-folded-message"]')]
+-    expect(hiddenWhole.filter(mark => mark.closest('[data-message-id]')?.textContent?.includes(REPORT))).toHaveLength(0)
++    expect(hiddenWhole.filter(mark => mark.closest('[data-message-id]')?.textContent?.includes(CLOSER))).toHaveLength(0)
++  })
++})
++
++describe('a settled turn that closes with less than its full answer', () => {
++  const FIRST = `Earlier findings. ${'Every shard was opened and counted. '.repeat(25)}`.trim()
++  const ANSWER = `Full answer. ${'The dataset is complete and ready to train on. '.repeat(20)}`.trim()
++  const LINKED = `Reading [the log](https://example.com/${'signed'.repeat(150)}) next.`
++  const step = (id: string) => ({ ...call, toolCallId: id })
++
++  // Live, a turn spans several bubbles; a reload reads it back as one.
++  const shapes = (...parts: { type: string }[]) => [
++    [settled('a-1', parts)],
++    parts.map((part, index) => settled(`a-${index}`, [part]))
++  ]
++
++  const inView = async (messages: ThreadMessage[], texts: string[]) => {
++    const { container, unmount } = render(
++      <ThreadRuntime messages={[userMessage(), ...messages]}>
++        <Thread />
++      </ThreadRuntime>
++    )
++
++    await waitFor(() => expect(summary(container)).not.toBeNull())
++    const page = container.textContent ?? ''
++    unmount()
++
++    return texts.map(value => page.includes(value.replace(/\]\(.*?\)|\[/g, '')))
++  }
++
++  it('keeps that answer in view, and only the last one', async () => {
++    const parts = [text(FIRST), step('one'), text(ANSWER), step('two'), text(LINKED), step('three'), text(CLOSER)]
++
++    for (const messages of shapes(...parts)) {
++      expect(await inView(messages, [FIRST, ANSWER, LINKED, CLOSER])).toEqual([false, true, false, true])
++    }
++  })
++
++  it('folds a long note when the final message says more', async () => {
++    for (const messages of shapes(text(FIRST), step('one'), text(`${ANSWER} ${ANSWER}`))) {
++      expect(await inView(messages, [FIRST, ANSWER])).toEqual([false, true])
++    }
+   })
+ })
+ 
+diff --git a/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx b/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx
+index 4d925dd276fc4ddfa9e3f788eaecf7d1c9f815fd..4d076a0e497ef3a0028427ed11a52333bb31ab40 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx
+@@ -4,6 +4,7 @@ import { createContext, memo, type ReactNode, use, useMemo } from 'react'
+ 
+ import { useSessionView } from '@/app/chat/session-view'
+ import { type ActivitySpan, spanHides } from '@/components/assistant-ui/thread/activity-runs'
++import { DELIVERS_MEDIA_RE, FULL_ANSWER_LENGTH, readLength } from '@/components/assistant-ui/thread/turn-fold'
+ import { cronUndoJobs } from '@/components/assistant-ui/tool/cron-undo'
+ import { delegateRowsFromCall } from '@/components/assistant-ui/tool/delegate-model'
+ import { formatDurationSeconds, parseMaybeObject, toolCallFailed } from '@/components/assistant-ui/tool/fallback-model'
+@@ -22,18 +23,22 @@ import { useReplyAwaitingContinuation } from '@/store/paused-replies'
+ import { $subagentsBySession } from '@/store/subagents'
+ 
+ /**
+- * A finished turn's work folds where it happened.
++ * A finished turn reads as one "Worked for 1m 3s" line, then its final message.
+  *
+  * While the agent works, every thought and tool call is its own one-line row,
+- * with whatever it said between them. Once the turn settles, the thoughts and
+- * calls fold into "Worked for 1m 3s" lines, one per unbroken run of work, each at
+- * the place its run began (`TurnWorkRun`): nothing the reader watched changes
+- * order. Opening a line brings back its own rows, and each row still opens onto
+- * its command and output.
++ * with whatever it said between them. Once the turn settles, the thoughts, the
++ * calls and the notes between them fold into that line, at the place the work
++ * began (`TurnWorkRun`). Opening it brings the notes and rows back in the order
++ * they happened, and each row still opens onto its command and output.
+  *
+- * Prose never folds. Anything the agent wrote for the user (a report before a
+- * last check, a note between two calls) stays in view where it was written; the
+- * cutoffs below only ever hide thoughts and tool rows.
++ * A note is text a later tool call of the same turn follows, so live bubbles and
++ * stored history agree on it. The turn's last text is never a note: it is the
++ * final message, or what a stopped turn leaves the reader with.
++ *
++ * What stays in view (that last text, a long answer followed by a shorter last
++ * text, a note that delivers a file or an image, a kept card) cuts the work in
++ * two, and each side gets a line of its own there: nothing moves ahead of the
++ * work it followed.
+  *
+  * "Work" is everything up to the turn's last thought or tool call, across every
+  * bubble the turn spans (the live view spreads one turn over several bubbles,
+@@ -68,16 +73,22 @@ export interface TurnWorkAction {
+   toolName: string
+ }
+ 
+-/** A message's parts between two things that stay in view (prose, a kept card), both ends included. */
++/** A message's parts between two things that stay in view, both ends included. */
+ export interface TurnWorkSpan {
+   from: number
+   to: number
+ }
+ 
++/** A message's parts between two pieces of prose or kept cards. */
+ interface RowWorkSpan extends TurnWorkSpan {
++  /** The text just before the span, when it folds if it turns out to be a note. */
++  note?: { at: number; endedAt?: number; startedAt?: number }
++  /** How much there is to read in the text just before the span. */
++  textLength?: number
+   /** Index of the first readable thought or drawn call; -1 when the span holds none. */
+   at: number
+   calls: number
++  thought: boolean
+   userDevice: boolean
+   startedAt?: number
+   completedAt?: number
+@@ -92,6 +103,10 @@ export interface TurnWorkRun {
+   inside: boolean
+   /** How many of the turn's `actions` are this run's. None: thoughts alone, already one line each, so they never fold. */
+   calls: number
++  /** The run holds more than its calls: a note or a thought. */
++  mixed: boolean
++  /** Per message id: the indexes of the notes that fold with the run. */
++  notes: Readonly<Record<string, readonly number[]>>
+   spans: Readonly<Record<string, TurnWorkSpan>>
+   userDevice: boolean
+   durationS?: number
+@@ -99,11 +114,13 @@ export interface TurnWorkRun {
+ 
+ /** One message of a response, as the fold needs it. */
+ export interface TurnWorkRow {
+-  /** The message cut at everything that stays in view; a message with no such part is one span. */
++  /** The message cut at its prose and kept cards; a message with neither is one span. */
+   spans: readonly RowWorkSpan[]
+   /** The calls this row contributes to the turn's work summary. */
+   actions: TurnWorkAction[]
+   id: string
++  /** Index of the message's last tool call, drawn or not; -1 when it holds none. */
++  lastCallIndex: number
+   /** Index of the message's last reasoning or drawn tool-call part; -1 when it holds none. */
+   lastWorkIndex: number
+   /** Index of the message's last non-empty text part; -1 when it holds none. */
+@@ -139,39 +156,80 @@ const latest = (before: number | undefined, end: number | undefined) =>
+   end === undefined ? undefined : Math.max(before ?? end, end)
+ 
+ /**
+- * The runs a turn's work falls into. A lone run is the turn's work, so it reports the turn's length;
++ * The runs a turn's work falls into. A lone line is the turn's work, so it reports the turn's length;
+  * several each report their own first start to last end, or no length when the stored rows lack one.
+  */
+ function turnWorkRuns(rows: readonly TurnWorkRow[], turnDurationS?: number): TurnWorkRun[] {
+-  const runs: { completedAt?: number; run: TurnWorkRun & { spans: Record<string, TurnWorkSpan> }; startedAt?: number }[] = []
++  const runs: {
++    completedAt?: number
++    run: TurnWorkRun & { notes: Record<string, number[]>; spans: Record<string, TurnWorkSpan> }
++    startedAt?: number
++  }[] = []
++
+   let current: (typeof runs)[number] | undefined
++  const lastText = rows.findLastIndex(row => row.lastTextIndex >= 0)
++  const lastCall = rows.findLastIndex(row => row.lastCallIndex >= 0)
++
++  const isNote = (row: number, at: number) =>
++    !(row === lastText && at === rows[row]!.lastTextIndex) &&
++    (row < lastCall || (row === lastCall && at < rows[row]!.lastCallIndex))
++
++  // "Full answer, one more call, Done.": the last long note that says more than the final message stays in view.
++  const texts = rows.flatMap((row, index) =>
++    row.spans.map(span => ({ folds: isNote(index, span.from - 1), length: span.textLength ?? 0, note: span.note }))
++  )
++  const finalLength = texts.reduce((sum, text) => (text.folds ? sum : sum + text.length), 0)
++  const fullAnswer = texts.findLast(
++    ({ folds, length, note }) => folds && note && length > Math.max(FULL_ANSWER_LENGTH, finalLength)
++  )?.note
++
++  rows.forEach((row, rowIndex) => {
++    let inside = false
++
++    const runFrom = (at: number, startedAt?: number) => {
++      if (!current) {
++        const run = { at, calls: 0, id: row.id, inside, mixed: false, notes: {}, spans: {}, userDevice: false }
++        current = { run, startedAt }
++        runs.push(current)
++      }
++
++      return current
++    }
+ 
+-  for (const row of rows) {
+     row.spans.forEach((span, index) => {
+-      if (index > 0) {
++      const note = span.note && span.note !== fullAnswer && isNote(rowIndex, span.note.at) ? span.note : undefined
++
++      if (note) {
++        const open = runFrom(note.at, note.startedAt)
++
++        open.run.mixed = true
++        ;(open.run.notes[row.id] ??= []).push(note.at)
++        open.run.spans[row.id] = { from: open.run.spans[row.id]?.from ?? note.at, to: span.to }
++        open.completedAt = note.endedAt ?? open.completedAt
++      } else if (index > 0) {
+         current = undefined
++        inside = true
+       }
+ 
+       if (span.at < 0) {
+         return
+       }
+ 
+-      if (!current) {
+-        const run = { at: span.at, calls: 0, id: row.id, inside: index > 0, spans: {}, userDevice: false }
+-        current = { run, startedAt: span.startedAt }
+-        runs.push(current)
+-      }
++      const open = runFrom(span.at, span.startedAt)
+ 
+-      current.completedAt = latest(current.completedAt, span.completedAt)
+-      current.run.calls += span.calls
+-      current.run.spans[row.id] = { from: span.from, to: span.to }
+-      current.run.userDevice ||= span.userDevice
++      open.completedAt = latest(open.completedAt, span.completedAt)
++      open.run.calls += span.calls
++      open.run.mixed ||= span.thought
++      open.run.spans[row.id] = { from: open.run.spans[row.id]?.from ?? span.from, to: span.to }
++      open.run.userDevice ||= span.userDevice
+     })
+-  }
++  })
++
++  const lines = runs.filter(({ run }) => run.calls > 0).length
+ 
+   return runs.map(({ completedAt, run, startedAt }) => {
+     const own = startedAt !== undefined && completedAt !== undefined ? Math.round(completedAt - startedAt) : 0
+-    const durationS = runs.length === 1 ? turnDurationS : own > 0 ? own : undefined
++    const durationS = lines === 1 ? turnDurationS : own > 0 ? own : undefined
+ 
+     return { ...run, ...(durationS !== undefined ? { durationS } : {}) }
+   })
+@@ -423,9 +481,9 @@ const isKeptCard = (part: WorkPart) => keepsWhenWorkFolded({ result: part.result
+ const isReadableThought = (part: WorkPart) =>
+   part.type === 'reasoning' && typeof part.text === 'string' && hasReadableReasoning(part.text)
+ 
+-/** A message's parts, cut at each one that stays in view: prose and the cards the fold keeps. */
++/** A message's parts, cut at its prose and at the cards the fold keeps. */
+ function workSpans(parts: readonly WorkPart[]): RowWorkSpan[] {
+-  const spanFrom = (from: number): RowWorkSpan => ({ at: -1, calls: 0, from, to: ALL_PARTS, userDevice: false })
++  const spanFrom = (from: number): RowWorkSpan => ({ at: -1, calls: 0, from, thought: false, to: ALL_PARTS, userDevice: false })
+   const spans = [spanFrom(0)]
+ 
+   parts.forEach((part, index) => {
+@@ -433,8 +491,20 @@ function workSpans(parts: readonly WorkPart[]): RowWorkSpan[] {
+     const call = isDrawnCall(part)
+ 
+     if (isProse(part) || (call && isKeptCard(part))) {
++      const next = spanFrom(index + 1)
++
++      if (!call) {
++        next.textLength = readLength(part.text as string)
++      }
++
++      if (!call && !DELIVERS_MEDIA_RE.test(part.text as string)) {
++        const startedAt = finiteSeconds(part.timestamp)
++
++        next.note = { at: index, endedAt: finiteSeconds(part.completedAt) ?? startedAt, startedAt }
++      }
++
+       span.to = index - 1
+-      spans.push(spanFrom(index + 1))
++      spans.push(next)
+ 
+       return
+     }
+@@ -457,6 +527,8 @@ function workSpans(parts: readonly WorkPart[]): RowWorkSpan[] {
+     if (call) {
+       span.calls += 1
+       span.userDevice ||= ranOnUserDevice(part)
++    } else {
++      span.thought = true
+     }
+   })
+ 
+@@ -465,6 +537,7 @@ function workSpans(parts: readonly WorkPart[]): RowWorkSpan[] {
+ 
+ /** The fold's view of one message: its parts, plus the times stamped on the message itself. */
+ export function turnWorkRow(id: string, parts: readonly WorkPart[], times: WorkMessageTimes = {}): TurnWorkRow {
++  let lastCallIndex = -1
+   let lastWorkIndex = -1
+   let lastTextIndex = -1
+   let lastWorkBeforeTextIndex = -1
+@@ -478,6 +551,10 @@ export function turnWorkRow(id: string, parts: readonly WorkPart[], times: WorkM
+     // ends: an answer written beside it is still the answer and stays out of the fold.
+     const drawnCall = isDrawnCall(part)
+ 
++    if (part.type === 'tool-call') {
++      lastCallIndex = index
++    }
++
+     if (part.type === 'reasoning' || drawnCall) {
+       lastWorkIndex = index
+     }
+@@ -526,6 +603,7 @@ export function turnWorkRow(id: string, parts: readonly WorkPart[], times: WorkM
+   return {
+     actions,
+     id,
++    lastCallIndex,
+     lastTextIndex,
+     lastWorkBeforeTextIndex,
+     lastWorkIndex,
+@@ -560,6 +638,8 @@ type FoldParts = Pick<TurnWorkFold, 'cutoffs' | 'lateAfter'>
+ 
+ interface FoldState extends FoldParts {
+   folded: boolean
++  /** Per message id: the indexes of the in-between notes a line holds. */
++  notes?: Readonly<Record<string, readonly number[]>>
+   /** Per message id: parts in view although they are work, of a run the reader opened or one of thoughts alone. */
+   shown?: Readonly<Record<string, readonly TurnWorkSpan[]>>
+   /** Per message id and part index: the line of a run that begins between that message's parts. */
+@@ -587,16 +667,26 @@ export function workFolded(fold: FoldParts, messageId: string, index: number): b
+   return index <= (fold.cutoffs[messageId] ?? -1) || (answerAt !== undefined && Number.isFinite(index) && index > answerAt)
+ }
+ 
+-/** Whether the part (or part group) starting at `index` is folded away right now. */
++const partShown = (fold: FoldState, messageId: string, index: number) =>
++  fold.shown?.[messageId]?.some(span => index >= span.from && index <= span.to) === true
++
++/** Whether the thought or call (or part group) starting at `index` is folded away right now. */
+ export function partFolded(fold: FoldState | null, messageId: string, index: number): boolean {
+   if (fold?.activity) {
+     return fold.activity[messageId]?.some(span => spanHides(span, index)) === true
+   }
+ 
++  return fold?.folded === true && workFolded(fold, messageId, index) && !partShown(fold, messageId, index)
++}
++
++/** Whether the text at `index` is an in-between note folded away right now. */
++export function noteFolded(fold: FoldState | null, messageId: string, index: number): boolean {
++  if (fold?.activity) {
++    return partFolded(fold, messageId, index)
++  }
++
+   return (
+-    fold?.folded === true &&
+-    workFolded(fold, messageId, index) &&
+-    !fold.shown?.[messageId]?.some(span => index >= span.from && index <= span.to)
++    fold?.folded === true && fold.notes?.[messageId]?.includes(index) === true && !partShown(fold, messageId, index)
+   )
+ }
+ 
+@@ -633,7 +723,7 @@ function bubbleFolded(
+         partFolded(fold, id, index) ||
+         (part.type === 'tool-call'
+           ? isSilentTool(part.toolName ?? '') && !part.isError
+-          : !isProse(part) && !isReadableThought(part))
++          : (part.type === 'text' || part.type === 'reasoning') && !isProse(part) && !isReadableThought(part))
+     ) &&
+     cronUndoJobs(content as Parameters<typeof cronUndoJobs>[0]).length === 0
+   )
+@@ -642,7 +732,7 @@ function bubbleFolded(
+ /**
+  * Marks a bubble that holds nothing but folded work, so it leaves no gap,
+  * timestamp or notice behind (styles.css hides a root carrying the mark). A card
+- * the fold keeps, or a failure, still shows. A leaf rather than a class on the
++ * the fold keeps, an error, or a stop still shows. A leaf rather than a class on the
+  * message root, so a turn settling never re-renders the root.
+  */
+ export const FoldedMessageMark = memo(function FoldedMessageMark(): ReactNode {
+@@ -658,19 +748,34 @@ export const FoldedMessageMark = memo(function FoldedMessageMark(): ReactNode {
+       return !continuing && bubbleFolded(fold, s.message)
+     }
+ 
+-    if (cutoffFor(fold, s.message.id) !== ALL_PARTS || fold?.shown?.[s.message.id]) {
++    const { content, id, metadata, status } = s.message
++
++    if (!fold?.folded || fold.shown?.[id]) {
+       return false
+     }
+ 
++    const beforeLastWork = cutoffFor(fold, id) === ALL_PARTS
++
++    const onlyWork = content.every((part, index) =>
++      part.type === 'text'
++        ? part.text.trim() === '' || noteFolded(fold, id, index)
++        : part.type === 'tool-call'
++          ? !keepsWhenWorkFolded({ result: part.result, toolName: part.toolName }) &&
++            (isSilentTool(part.toolName) || partFolded(fold, id, index))
++          : beforeLastWork || partFolded(fold, id, index)
++    )
++
++    // The thread's last bubble carries the turn's own footer (its changed files) even when its work folds.
++    const hasWork = beforeLastWork || (content.length > 0 && s.thread.messages.at(-1)?.id !== id)
++
+     // A job Hermes saved without a card keeps its bubble: the Undo under it must stay in sight.
+-    return !(
+-      s.message.status?.type === 'incomplete' ||
+-      s.message.content.some(
+-        part =>
+-          (part.type === 'tool-call' && keepsWhenWorkFolded({ result: part.result, toolName: part.toolName })) ||
+-          (part.type === 'text' && part.text.trim() !== '')
+-      ) ||
+-      cronUndoJobs(s.message.content).length > 0
++    return (
++      onlyWork &&
++      hasWork &&
++      status?.type !== 'incomplete' &&
++      !metadata?.custom?.interrupted &&
++      !metadata?.custom?.resolvedError &&
++      cronUndoJobs(content).length === 0
+     )
+   })
+ 
+@@ -713,15 +818,13 @@ const SettledTasks = memo(function SettledTasks({ tasks }: { tasks: readonly Tur
+ /** The line one run of a finished turn's work folds into. */
+ export const TurnWorkSummary = memo(function TurnWorkSummary({
+   action,
+-  actions,
+   durationS,
+   onToggle,
+   open,
+   userDevice
+ }: {
+-  /** The one call this run did, when it did exactly one. */
++  /** The one call this run did, when it did exactly one, with no note or thought around it. */
+   action?: TurnWorkAction
+-  actions: readonly TurnWorkAction[]
+   durationS?: number
+   onToggle?: () => void
+   open: boolean
+@@ -759,7 +862,7 @@ export const TurnWorkSummary = memo(function TurnWorkSummary({
+ 
+   const label = action ? actionLabel(action, copy) : durationS === undefined ? t.assistant.thread.worked : t.assistant.thread.workedFor(formatWorkDuration(durationS))
+   const actionDuration = action?.durationS
+-  const details = actions.length > 1 || Boolean(action?.hasDetail)
++  const details = !action || action.hasDetail
+ 
+   return (
+     <div className="min-w-0" data-conversation-scaffold="" data-slot="aui_turn-work-summary">
+diff --git a/apps/desktop/src/components/assistant-ui/thread/turn-work-in-place.test.tsx b/apps/desktop/src/components/assistant-ui/thread/turn-work-in-place.test.tsx
+index a47ff92ccdea3fc7a7915a713a1e62a2399e6da4..4bcab33cc7b48aa51761fdb7b3c7c31b2787bdad 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/turn-work-in-place.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/turn-work-in-place.test.tsx
+@@ -12,15 +12,17 @@ import { Thread } from '../thread'
+ stubThreadEnvironment()
+ stubThreadViewportSize()
+ 
+-type Step = 'call' | 'card' | 'note' | 'thought'
++type Step = 'call' | 'card' | 'file' | 'note' | 'thought'
+ type Part = Record<string, unknown>
+ 
+ /** Step `n` ran from 100 + 10n to 104 + 10n. */
+ const part = (step: Step, n: number, timed = true): Part => {
+   const times = timed ? { timestamp: 100 + n * 10, completedAt: 104 + n * 10 } : {}
+ 
+-  if (step === 'note') {
+-    return { type: 'text', text: `Note ${n}.`, ...times }
++  if (step === 'note' || step === 'file') {
++    const file = step === 'file' ? '\n\n[build.log](#media:%2Ftmp%2Fbuild.log)' : ''
++
++    return { type: 'text', text: `Note ${n}.${file}`, ...times }
+   }
+ 
+   if (step === 'thought') {
+@@ -86,24 +88,31 @@ const seen = (container: HTMLElement) =>
+     )
+   ]
+     .filter(el => !el.closest('[data-message-id]')?.querySelector('[data-slot="aui_work-folded-message"]'))
+-    .map(el => (el.matches(LINE) ? 'work' : el.matches(CARD) ? 'card' : el.matches('[data-reply-content]') ? el.textContent! : 'thought'))
++    .map(el => (el.matches(LINE) ? 'work' : el.matches(CARD) ? 'card' : el.matches('[data-reply-content]') ? el.textContent!.match(/Note \d+\./)![0] : 'thought'))
+ 
+-/** The steps in the order they happened, each run of steps that made a call as one line. */
++/**
++ * The steps in the order they happened, each run of steps that made a call as one line. A note folds with
++ * its run when a later call follows it; the turn's last text, a file handed over and a card never do.
++ */
+ function happened(steps: readonly Step[]): string[] {
+   const order: string[] = []
+-  let run: Step[] = []
++  const lastText = steps.findLastIndex(step => step === 'note' || step === 'file')
++  const lastCall = steps.findLastIndex(step => step === 'call' || step === 'card')
++  let run: { shown: string; step: Step }[] = []
+ 
+   const close = () => {
+-    order.push(...(run.includes('call') ? ['work'] : run.length ? ['thought'] : []))
++    order.push(...(run.some(({ step }) => step === 'call') ? ['work'] : run.map(({ shown }) => shown)))
+     run = []
+   }
+ 
+   steps.forEach((step, n) => {
+-    if (step === 'call' || step === 'thought') {
+-      run.push(step)
+-    } else {
++    const shown = step === 'note' || step === 'file' ? `Note ${n}.` : step
++
++    if (step === 'card' || step === 'file' || (step === 'note' && (n === lastText || n > lastCall))) {
+       close()
+-      order.push(step === 'note' ? `Note ${n}.` : 'card')
++      order.push(shown)
++    } else {
++      run.push({ shown, step })
+     }
+   })
+   close()
+@@ -120,7 +129,9 @@ const ALL_TURNS: Step[][] = [
+   ...KINDS.flatMap(a => KINDS.flatMap(b => KINDS.map(c => [a, b, c]))),
+   ['note', 'call', 'note', 'call', 'note'],
+   ['thought', 'note', 'thought', 'call', 'call', 'thought', 'note', 'call'],
+-  ['call', 'call', 'card', 'call', 'note']
++  ['call', 'call', 'card', 'call', 'note'],
++  ['note', 'call', 'file', 'note', 'call', 'note'],
++  ['card', 'note', 'call', 'note', 'call']
+ ]
+ 
+ // Back-to-back thoughts read as one row in one bubble and two in two: not what is asked here.
+@@ -154,24 +165,29 @@ describe('a finished turn keeps the order it happened in', () => {
+     }
+   })
+ 
+-  it('gives each line its own rows and length, and keeps an opened one open when the turn is re-read', async () => {
++  it('folds notes and calls into one line of the turn’s length, and keeps it open when the turn is re-read', async () => {
+     const steps: Step[] = ['note', 'call', 'call', 'note', 'call', 'call', 'call', 'note']
+     const parts = (timed: boolean) => steps.map((step, n) => part(step, n, timed))
+-    // The turn took 90s; its two runs took 14s and 24s.
+     const live = bubblePerNote(parts(true)).map((message, index, all) =>
+       index === all.length - 1 ? bubble(message.id, message.content as unknown as Part[], { durationS: 90, rowId: 7 }) : message
+     )
+     const { container, rerender } = render(tree(live))
+-    const rows = () => [...container.querySelectorAll('[data-tool-row]')].map(row => row.textContent?.match(/build \d/)?.[0])
+ 
+-    await waitFor(() => expect(lines(container).map(line => line.textContent)).toEqual(['Worked for 14s', 'Worked for 24s']))
+-    fireEvent.click(lines(container)[1]!.querySelector('button')!)
+-    expect(rows()).toEqual(['build 4', 'build 5', 'build 6'])
++    const opened = () =>
++      [...container.querySelectorAll('[data-reply-content], [data-tool-row]')].map(
++        el => el.textContent?.match(/build \d|Note \d/)?.[0]
++      )
++
++    const inOrder = ['Note 0', 'build 1', 'build 2', 'Note 3', 'build 4', 'build 5', 'build 6', 'Note 7']
++
++    await waitFor(() => expect(lines(container).map(line => line.textContent)).toEqual(['Worked for 1m 30s']))
++    expect(seen(container)).toEqual(['work', 'Note 7.'])
++    fireEvent.click(lines(container)[0]!.querySelector('button')!)
++    expect(opened()).toEqual(inOrder)
+ 
+-    // Read back as one bubble whose rows carry no times: no length is better than a wrong one.
+     rerender(tree([bubble('stored', parts(false), { durationS: 90, rowId: 7 })]))
+-    await waitFor(() => expect(lines(container).map(line => line.textContent)).toEqual(['Worked', 'Worked']))
+-    expect(rows()).toEqual(['build 4', 'build 5', 'build 6'])
+-    expect(seen(container)).toEqual(happened(steps))
++    await waitFor(() => expect(container.querySelectorAll('[data-message-id="stored"]')).toHaveLength(1))
++    expect(lines(container).map(line => line.textContent)).toEqual(['Worked for 1m 30s'])
++    expect(opened()).toEqual(inOrder)
+   })
+ })
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts b/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts
+index a6ad734738394439f4d760b3edae42c7105fcb07..a3b2df6e3f19f4c4369a8ab8167a1a3aca80c196 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts
+@@ -1,6 +1,10 @@
+-import { useCallback, useMemo, useRef, useState } from 'react'
++import { type RefObject, useCallback, useMemo, useRef, useState } from 'react'
+ import { type GetTargetScrollTop, useStickToBottom } from 'use-stick-to-bottom'
+ 
++import { threadScrollEndTolerance } from '@/store/thread-scroll'
++
++import { threadScrollDistanceFromElement } from './use-thread-bottom-follow'
++
+ // Device-pixel rounding can leave the actual scrollTop just shy of the target.
+ // Treat that remainder as settled instead of requesting the same scroll every frame.
+ export const SCROLL_TARGET_EPSILON_PX = 0.5
+@@ -55,6 +59,7 @@ export function useReaderHold(historical: boolean) {
+       // Restored offsets, selections and timeline jumps stay put.
+       set(value, readerScroll = false) {
+         this.readerScroll = readerScroll
++        this.fold = false
+         if (this.active !== value) {
+           this.active = value
+           setReading(value)
+@@ -96,11 +101,40 @@ export function useReaderHold(historical: boolean) {
+     [hold, scrollRef, scrollToBottom]
+   )
+ 
+-  return { hold, reading, stick, isAtBottom, scrollToBottomUnlessSelecting }
++  const onFoldToggle = useFoldHold(hold, scrollRef)
++
++  return { hold, onFoldToggle, reading, stick, isAtBottom, scrollToBottomUnlessSelecting }
++}
++
++/**
++ * A reader who opens a "Worked for" line at the end of the chat reads down from it. Following the grown
++ * bottom would scroll the line they pressed out of view, so the view holds, and lets go again when the
++ * line leaves it at the end (it was closed, or its rows fit).
++ */
++function useFoldHold(hold: ReaderHold, scrollRef: RefObject<HTMLElement | null>): (opening: boolean) => void {
++  return useCallback(
++    opening => {
++      if (opening && !hold.active) {
++        hold.set(true, true)
++        hold.fold = true
++      }
++
++      requestAnimationFrame(() => {
++        const el = scrollRef.current
++
++        if (hold.fold && el && threadScrollDistanceFromElement(el) <= threadScrollEndTolerance()) {
++          hold.set(false)
++        }
++      })
++    },
++    [hold, scrollRef]
++  )
+ }
+ 
+ export interface ReaderHold {
+   active: boolean
++  /** Held by opening a "Worked for" line, not scrolled since: the reader's next send follows again. */
++  fold?: boolean
+   readerScroll?: boolean
+   set(value: boolean, readerScroll?: boolean): void
+ }
+diff --git a/apps/desktop/src/components/assistant-ui/thread/work-fold-anchor.tsx b/apps/desktop/src/components/assistant-ui/thread/work-fold-anchor.tsx
+index 9c0ccb678d609edc43999099f6d85bf20310e68f..cc0db4363d3f7578bdb5eb034b2b48e94dc909f4 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/work-fold-anchor.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/work-fold-anchor.tsx
+@@ -1,4 +1,7 @@
+-import { Component, type RefObject } from 'react'
++import { Component, createContext, type RefObject } from 'react'
++
++/** Told when the reader opens or closes a "Worked for" line in this pane (`useFoldHold`). */
++export const FoldToggleContext = createContext<(opening: boolean) => void>(() => undefined)
+ 
+ interface Props {
+   reader: RefObject<() => HTMLElement | null>
+diff --git a/apps/desktop/src/components/assistant-ui/thread/work-fold-scroll.test.tsx b/apps/desktop/src/components/assistant-ui/thread/work-fold-scroll.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..f3495762fbd95bc4744c9ae4974bd9e5d61ffa43
+--- /dev/null
++++ b/apps/desktop/src/components/assistant-ui/thread/work-fold-scroll.test.tsx
+@@ -0,0 +1,40 @@
++import type { ThreadMessage } from '@assistant-ui/react'
++import { act, render } from '@testing-library/react'
++import { expect, it } from 'vitest'
++
++import { requestScrollToBottom } from '@/store/thread-scroll'
++
++import { stubThreadEnvironment, stubThreadViewportSize } from '../test-utils'
++
++import { ScrollHarness, sessionMessages, settleScroll, viewportEl } from './list-session-scroll.fixture'
++
++stubThreadEnvironment()
++stubThreadViewportSize()
++
++const CLIENT_H = 600
++let scrollHeightValue = 5000
++
++Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => scrollHeightValue })
++Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => CLIENT_H })
++
++it('holds the view when the reader opens a "Worked for" line at the end, and follows again on their next send', async () => {
++  const [prompt, reply] = sessionMessages('fold')
++  const call = (id: string) => ({
++    type: 'tool-call', toolCallId: id, toolName: 'terminal', args: { command: id }, argsText: '{}', result: { exit_code: 0 }
++  })
++  const worked = { ...reply!, content: [call('a'), call('b'), { type: 'text', text: 'Build is green.' }] } as unknown as ThreadMessage
++  const { container } = render(<ScrollHarness messages={[prompt!, worked]} sessionId="live" sessionKey="fold" />)
++  await settleScroll(10)
++  const vp = viewportEl(container)
++  const pressed = vp.scrollTop
++
++  act(() => container.querySelector<HTMLElement>('[data-slot="aui_turn-work-summary"] button')!.click())
++  scrollHeightValue += 900
++  await settleScroll(10)
++  expect(vp.dataset.following).toBe('false')
++  expect(vp.scrollTop).toBe(pressed)
++
++  act(() => requestScrollToBottom('live', 'submit'))
++  await settleScroll()
++  expect(vp.scrollTop).toBe(scrollHeightValue - CLIENT_H)
++})
+diff --git a/apps/desktop/src/components/assistant-ui/tool/conversation-activity.test.tsx b/apps/desktop/src/components/assistant-ui/tool/conversation-activity.test.tsx
+index 41a6ecfe25952067bad832d8e6e27cd90417019f..afb8fe3acd44e986b4e579559629c74796048f3d 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/conversation-activity.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/conversation-activity.test.tsx
+@@ -31,6 +31,12 @@ afterEach(() => {
+   $toolDisclosureStates.set({})
+ })
+ 
++/** A finished turn folds whole (`turn-fold.ts`); its replies and lines are inside. */
++async function openTurn(container: HTMLElement) {
++  await waitFor(() => expect(container.querySelector('[data-turn-fold] button')).not.toBeNull())
++  fireEvent.click(container.querySelector('[data-turn-fold] button')!)
++}
++
+ function command(id: number, result: unknown = { exit_code: 0, output: `output ${id}` }) {
+   const args = { command: `build target-${id}` }
+ 
+@@ -58,12 +64,14 @@ function transcript(content: unknown[], running = false) {
+   )
+ }
+ 
+-it('keeps instructions, questions and the answer outside a paged activity disclosure', async () => {
++it('keeps instructions, questions and the answer of an opened turn outside a paged activity disclosure', async () => {
+   const { container } = render(
+     transcript([text('Which target?'), text('```sh\nnpm start\n```'), ...run(40), text('Build complete.')])
+   )
+ 
+   await screen.findByText('Build complete.')
++  expect(container.textContent).not.toContain('npm start')
++  await openTurn(container)
+   const header = screen.getByText('Ran 40 commands')
+   expect(container.textContent).toContain('Which target?')
+   expect(container.textContent).toContain('npm start')
+@@ -129,6 +137,7 @@ it('leaves changes and the current operation inline as a run grows, and counts a
+   expect(container.textContent).toContain('target-9')
+   rerender(transcript([...content, command(9), text('Done.')]))
+   await waitFor(() => expect(container.textContent).toContain('Done.'))
++  await openTurn(container)
+   expect(container.querySelector('[data-file-edit]')?.textContent).toContain('added line')
+   expect(container.textContent).toContain('1 tool call failed')
+   expect(container.textContent).not.toContain('target-9')
+diff --git a/apps/desktop/src/lib/find-in-page-scope.ts b/apps/desktop/src/lib/find-in-page-scope.ts
+index 9192e81c80ddaa3c02727b6d2945d8eb8d386fb6..b0b40fe6c382dc0eadc6377c68f316c5d4ff4ccb 100644
+--- a/apps/desktop/src/lib/find-in-page-scope.ts
++++ b/apps/desktop/src/lib/find-in-page-scope.ts
+@@ -110,6 +110,8 @@ const PREVIEW_SCOPE_SELECTOR = '[data-find-scope="preview"]'
+ const TREE_GROUP_ATTR = 'data-tree-group'
+ const ACTIVE_ATTR = 'data-find-active'
+ const ROOT_ATTR = 'data-find-root'
++/** The view the open find bar searches. */
++export const FIND_ROOT_SELECTOR = `[${ROOT_ATTR}]`
+ const ROW_CONTAINER_SELECTOR = `[${FIND_ROW_ATTR}], [${FIND_ROW_START_ATTR}]`
+ 
+ // ── Re-render watch ─────────────────────────────────────────────────────────
+diff --git a/apps/desktop/src/lib/markdown-preprocess.ts b/apps/desktop/src/lib/markdown-preprocess.ts
+index b781558542f287830af8c7355b81783ec1d5d857..0d0b58ed98e4af87e4348c7dc8ec48fa01dd4cac 100644
+--- a/apps/desktop/src/lib/markdown-preprocess.ts
++++ b/apps/desktop/src/lib/markdown-preprocess.ts
+@@ -217,7 +217,7 @@ const FENCE_TOGGLE_RE = /^[ \t]*(?:```|~~~)/
+ // CommonMark angle-bracket destinations (`[notes](<~/My Notes/todo.md>`) are
+ // matched separately so paths with spaces route to the preview pipeline too
+ // (#102782) — `routeFileLinksToPreview` strips the surrounding `<>`.
+-const FILE_LINK_RE =
++export const FILE_LINK_RE =
+   /(?<!!)\[(?<label>[^\]\n]+)\]\((?<target>(?:<(?:file:\/\/|\/|~\/|[a-z]:[\\/])[^>]*>)|(?:file:\/\/|\/|~\/|[a-z]:[\\/])[^)\s]*)\)/gi
+ 
+ // Local filesystem prefixes recognized on Markdown image destinations
+@@ -570,7 +570,7 @@ function scrubBacktickNoise(text: string): string {
+ // `Hermes` does not fuse into `noHermes`. The seam check reads the two chars at
+ // the match edges rather than slicing the accumulated text, which would copy
+ // O(n) per closed block on every flush.
+-function stripReasoningBlocks(text: string): string {
++export function stripReasoningBlocks(text: string): string {
+   const closed = text.replace(REASONING_BLOCK_RE, (match: string, _tag: string, offset: number, whole: string) => {
+     const prev = whole[offset - 1]
+     const next = whole[offset + match.length]
+diff --git a/apps/desktop/src/lib/preview-targets.ts b/apps/desktop/src/lib/preview-targets.ts
+index 3dc01e8498c5f20f5027698d9ef8de064758798e..baa5a71de2e644c619dc7c2a3872e11304ff65cb 100644
+--- a/apps/desktop/src/lib/preview-targets.ts
++++ b/apps/desktop/src/lib/preview-targets.ts
+@@ -24,6 +24,10 @@ export function extractPreviewTargets(text: string): string[] {
+   return targets
+ }
+ 
++/** The previews a reply draws under its text. */
++export const drawnPreviewTargets = (text: string) =>
++  /(https?:\/\/|file:\/\/)/i.test(text) ? extractPreviewTargets(text) : []
++
+ export function previewMarkdownHref(target: string): string {
+   return `#preview/${encodeURIComponent(target)}`
+ }
+diff --git a/apps/desktop/src/lib/reply-jump.ts b/apps/desktop/src/lib/reply-jump.ts
+index dbf3dd8bdc7dad15eae5d0dab244cf51fc510427..9d2cc801396a8f39d981126c69a8aa80f8579dae 100644
+--- a/apps/desktop/src/lib/reply-jump.ts
++++ b/apps/desktop/src/lib/reply-jump.ts
+@@ -1,6 +1,11 @@
++import { flushSync } from 'react-dom'
++
+ import { prefersReducedMotion } from '@/hooks/use-media-query'
+ import type { ReplyTarget } from '@/store/reply-target'
+ 
++/** Sent up from a message the reader is taken to, with the words quoted from it, so a turn fold hiding them opens. */
++export const UNFOLD_EVENT = 'hermes:unfold-turn'
++
+ const HIGHLIGHT_ATTR = 'data-reply-highlight'
+ const THREAD_CONTENT_SELECTOR = '[data-slot="aui_thread-content"]'
+ const HIGHLIGHT_MS = 1600
+@@ -38,7 +43,7 @@ function targetElement(
+  *  clicked quote header (or its transcript): split panes pass it so the query
+  *  never jumps to the same id in a sibling pane. */
+ export function jumpToReplyTarget(
+-  target: Pick<ReplyTarget, 'messageId' | 'rowId'>,
++  target: Partial<Pick<ReplyTarget, 'excerpt'>> & Pick<ReplyTarget, 'messageId' | 'rowId'>,
+   container?: Element | null
+ ): boolean {
+   const element = targetElement(target, container)
+@@ -55,6 +60,11 @@ export function jumpToReplyTarget(
+ 
+   window.clearTimeout(highlightTimer)
+ 
++  // The quoted words may be folded away with their turn; the fold opens before the scroll measures them.
++  flushSync(() =>
++    element.dispatchEvent(new CustomEvent<string>(UNFOLD_EVENT, { bubbles: true, detail: target.excerpt ?? '' }))
++  )
++
+   element.scrollIntoView?.({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' })
+   element.removeAttribute(HIGHLIGHT_ATTR)
+   // Restart the CSS animation when the same node is jumped to twice.
+diff --git a/apps/desktop/src/store/find-in-page.ts b/apps/desktop/src/store/find-in-page.ts
+index 4a2702df638a3dd02c1638d7d56360df065cdde2..ebdd3da50bf9ac9c01ecd06b413b581c3384ebb1 100644
+--- a/apps/desktop/src/store/find-in-page.ts
++++ b/apps/desktop/src/store/find-in-page.ts
+@@ -1,4 +1,5 @@
+ import { atom } from 'nanostores'
++import { flushSync } from 'react-dom'
+ 
+ import { $activeTreeGroup } from '@/components/pane-shell/tree/store'
+ import {
+@@ -152,6 +153,9 @@ export async function setFindQuery(query: string): Promise<void> {
+     return
+   }
+ 
++  // A closed turn fold opens for the text it hides, and has to be drawn before the walk that finds it.
++  flushSync(() => $findInPage.set({ ...prev, query }))
++
+   // An empty query runs the same path: it strips highlights and zeroes the
+   // counter. With nothing to search — no chat surface (settings, command
+   // center), or the captured preview mid-reload — the result is 0/0 and the
+diff --git a/apps/desktop/src/styles.css b/apps/desktop/src/styles.css
+index b84fc309dad39dff666726a1f38ad2beacdd15b6..e1b04094293e33baf30194d3f540f8c97b19ac8b 100644
+--- a/apps/desktop/src/styles.css
++++ b/apps/desktop/src/styles.css
+@@ -2707,20 +2707,28 @@ body.guest-pointer-lock :is(webview, iframe) {
+   margin-top: var(--turn-block-gap);
+ }
+ 
+-/* A "Worked for" line heads what follows it (its opened rows, the answer) and stands clear of what
+-   came before it, the same between two parts of a bubble and between two bubbles of a live turn. */
++/* A "Worked for" line stands one block clear of what follows it (its opened rows, the answer) and of
++   what came before it, the same between two parts of a bubble and between two bubbles of a live turn. */
+ [data-slot='aui_assistant-message-content'] > * + [data-slot='aui_turn-work-summary'] {
+   margin-top: var(--turn-block-gap);
+ }
+ 
+ [data-slot='aui_assistant-message-content'] > [data-slot='aui_turn-work-summary'] + * {
+-  margin-top: var(--scaffold-block-gap);
++  margin-top: var(--turn-block-gap);
+ }
+ 
+-[data-slot='aui_response-group'] > * + [data-slot='aui_turn-work-summary'] {
++/* Bubbles of a settled turn sit one block apart, so an opened line reads evenly whether the turn is
++   still in its live bubbles or history has folded it into one. */
++[data-slot='aui_response-group'] > * + [data-slot='aui_turn-work-summary'],
++[data-slot='aui_response-group'] > [data-slot='aui_turn-work-summary'] ~ [data-slot='aui_assistant-message-root'] {
+   margin-top: calc(var(--turn-block-gap) - var(--scaffold-block-gap));
+ }
+ 
++/* The line is the only way back to a turn's work, so its chevron shows at rest. */
++[data-slot='aui_turn-work-summary'] > [data-slot='disclosure-row'] {
++  --disclosure-caret-rest: 0.8;
++}
++
+ /* Except prose ↔ prose: one reading column that happens to arrive as several
+    parts, so it keeps the in-block paragraph rhythm. Same specificity as the
+    rule above and deliberately after it. */
+diff --git a/apps/docs/content/en/user-guide/desktop.md b/apps/docs/content/en/user-guide/desktop.md
+index de9807b08e0e9850af0145002c880678ce9da0dd..9f93207df415f10dec87df3a2ae61d73b7f658a2 100644
+--- a/apps/docs/content/en/user-guide/desktop.md
++++ b/apps/docs/content/en/user-guide/desktop.md
+@@ -298,7 +298,7 @@ The center of the app. You get:
+ - **A conversation timeline rail** — long chats get a slim rail of markers along the edge of the transcript, one per prompt. Hover it to pop open the list of prompts, click one to jump straight to that point in the conversation. After a jump, **Show earlier** at the top of the transcript keeps paging backwards from that prompt all the way to the start of the session. (It appears once the chat has a handful of turns.)
+ - **Reading-position memory** — when you scroll up, Desktop remembers a visible saved reply and its position on screen. If new output arrives while you’re away, returning to the chat keeps that reply in place. If the reply isn’t available, Desktop uses the saved distance from the bottom instead. Sessions left at the bottom continue following new output. Use **Scroll to bottom** to return to the live edge. Positions are kept in this Desktop installation's local storage; they are not synchronized through the backend.
+ - **Find in page** — press **Cmd/Ctrl+F** to open a find bar that searches the rendered chat transcript. Enter / Shift+Enter (or Cmd/Ctrl+G / Cmd/Ctrl+Shift+G while the bar is open) step through matches; Esc closes it.
+-- **Work log** — while the agent works, each thought and tool call is its own one-line row (`Thinking …`, `Read config.yaml`, `Ran du -sh ~/.hermes`), with whatever the agent says between steps. When the turn finishes, the thoughts and tool calls fold into a **Worked for 1m 3s** line right where they happened, and nothing changes place. What the agent wrote to you never folds: if it wrote a note, worked, wrote another note and worked again, each stretch of work gets its own line under the note it followed, with its own length. Click a line to bring its steps back, and click a step to see the command it ran and its output. Generated images and setup cards stay outside the fold, and with tool activity turned off (`display.tool_progress: off`) nothing folds. A thought row shows its newest line while it streams; turn off **Settings → Appearance → Collapse thinking by default** to watch the full reasoning stream instead.
++- **Work log** — while the agent works, each thought and tool call is its own one-line row (`Thinking …`, `Read config.yaml`, `Ran du -sh ~/.hermes`), with whatever the agent says between steps. When the turn finishes, the thoughts, the tool calls and the notes the agent wrote between them fold into one **Worked for 1m 3s** line, followed by its final message. Click the line to bring the notes and steps back in the order they happened, and click a step to see the command it ran and its output. In the redesigned layout the notes come back first, with each stretch of steps still closed as its own line (`Ran 3 commands`); click one of those to see its steps. Files the turn changed are counted on the **Worked for** line. The final message never folds, and if you stop a turn before it, the last thing the agent wrote stays in view. A long answer (over about 600 characters) that the agent followed with more steps and a shorter closing line such as "Done." stays in view as well. Generated images, setup cards and notes that hand you a file stay outside the fold too: work on either side of one gets its own line, with its own length. If you send a message while the agent works, the work before and after it folds separately, and with tool activity turned off (`display.tool_progress: off`) nothing folds. A turn that was stopped or failed stays unfolded in the redesigned layout. If you are scrolled up when a turn finishes, it waits to fold until you return to the end. **Find in page** opens a folded turn that holds a match, **Copy** takes the text in view, and **Copy full response** takes the notes too. A thought row shows its newest line while it streams; turn off **Settings → Appearance → Collapse thinking by default** to watch the full reasoning stream instead.
+ 
+ Async cron and delegation completions appear as collapsed timeline disclosures. Open the completion label to read the result body (including job output) as Markdown; long reports scroll within the disclosure. Task instructions and delivery envelopes are not shown as report content.
+ 
+diff --git a/scripts/desktop_rig/fake_provider.py b/scripts/desktop_rig/fake_provider.py
+index 7a0ed09e21ce4fe39ff9d4424df176af4982263e..f31e9989eb299de109f3b5c4edf44fd577d6dccd 100644
+--- a/scripts/desktop_rig/fake_provider.py
++++ b/scripts/desktop_rig/fake_provider.py
+@@ -143,15 +143,27 @@ def _fanout_call(req: dict, msgs: list) -> dict | None:
+             "function": {"name": "delegate_task", "arguments": json.dumps({"tasks": tasks})}}
+ 
+ 
++def _step_script(text: str) -> str | None:
++    """A turn's steps: written in its message, or kept by its exact text in the run's ``steps.json``."""
++    found = STEPS.search(text)
++    if found:
++        return found.group(1)
++    named = os.path.join(os.path.dirname(LOG), "steps.json")
++    if not os.path.exists(named):
++        return None
++    with open(named, encoding="utf-8-sig") as file:
++        return json.load(file).get(text.strip())
++
++
+ def scripted_step(msgs: list) -> tuple[list[dict], str, str] | None:
+     """The calls, text and thought of the ``[[steps: ...]]`` step this request is for, if the turn has one."""
+     last_user = max((i for i, m in enumerate(msgs) if m.get("role") == "user"), default=None)
+     if last_user is None:
+         return None
+-    script = STEPS.search(_text(msgs[last_user]))
++    script = _step_script(_text(msgs[last_user]))
+     if not script:
+         return None
+-    steps = script.group(1).split(" | ")
++    steps = script.split(" | ")
+     done = sum(1 for m in msgs[last_user + 1:] if m.get("role") == "assistant")
+     step = STEP.match(steps[min(done, len(steps) - 1)])
+     if not step:
+diff --git a/scripts/desktop_rig/scenarios/work_fold_in_place.py b/scripts/desktop_rig/scenarios/work_fold_in_place.py
+index dca30bce45839a58e3bfe1c9b8834fb4ee02706e..1651724ff5259876601fc6963573633f1e323aee 100644
+--- a/scripts/desktop_rig/scenarios/work_fold_in_place.py
++++ b/scripts/desktop_rig/scenarios/work_fold_in_place.py
+@@ -1,21 +1,60 @@
+-"""Does finished work fold where it happened, live and after a reload?
++"""Does a finished turn read as one "Worked for" line and its final message, live and after a reload?
+ 
+ Sends one scripted turn per shape (``[[steps: ...]]`` in the fake model), then reads the reply top to
+-bottom while it runs, once it settles, after a reload, with its last work line opened, and after one
+-more reload with that line still open. ``W`` is a
+-"Worked for" line, ``t`` a thought row, ``c`` a tool row, and prose is its first word:
++bottom while it runs, once it settles, with its work lines opened, after a reload with them still
++open, and closed again. ``W`` is a "Worked for" line, ``t`` a thought row, ``c`` a tool row, and prose is its first word:
+ 
+     just desktop-rig shoot --run "$RUN" scripts/desktop_rig/scenarios/work_fold_in_place.py \\
+-        --expect "head.note_settled=Checking W Build" --expect "head.note_reloaded=Checking W Build"
++        --expect "head.long_settled=W Build" --expect "head.long_reloaded=W Build"
+ 
+ ``RIG_SHAPES=note,late`` runs only those shapes. After several reloads the rig's renderer can stop
+ answering, on any commit: bring up a fresh rig for every couple of shapes.
+ """
+ 
++import json
+ import os
+ import time
+ 
+ SHAPES = {
++    # A long turn: a note before every pair of calls, then the answer.
++    "long": "Checking the build first. > sleep 2 ; sleep 1 | The compile step is clean. Running the linter next."
++            " > sleep 1 ; echo lint | Lint passes. Starting the unit tests. > sleep 2 ; echo unit"
++            " | All 214 unit tests pass. Now the docs links. > sleep 1 ; echo links"
++            " | One stale link, fixed. Checking the package size. > sleep 1 ; echo size"
++            " | Size is unchanged. One last full build to be sure. > sleep 3 ; echo done"
++            " | Build is green: it compiles, lint and all 214 tests pass, and I fixed one stale docs link.",
++    # A thought and a note before each of seven commands, then an answer with a heading and a table.
++    "table": "{The build has seven parts to check.} I will check the build one part at a time and sum up at the end. > echo versions"
++             " | Versions match. Compiling next. > sleep 2 | It compiles in two seconds. Running the linter. > echo lint"
++             " | {Lint is clean, so tests come next.} Lint has no warnings. Starting the unit tests, the longest step. > sleep 3"
++             " | All 214 tests pass. Checking the docs links for anything stale. > echo links"
++             " | One stale link, now fixed. Comparing the package size with the last release. > echo size"
++             " | The size is unchanged. One last full build to be sure. > sleep 1"
++             " | All **7 checks** passed, with one small fix on the way.\n\n## Build results\n\n|Check|Result|\n|---|---|\n"
++             "|Versions|match|\n|Compile|2 seconds|\n|Lint|0 warnings|\n|Unit tests|214 passed|\n|Docs links|1 fixed|\n"
++             "|Package size|unchanged|\n\n**Conclusion:** the build is ready to release.",
++    # Stopped in its last call, with no final message.
++    "stopped": "Checking the build first. > sleep 1 ; echo built | Lint passes. Starting the slow tests. > sleep 1 ; sleep 60 | Never said.",
++    # A long answer, one more check, a short closer: the answer stays in view, with a line on each side.
++    "answer": "Checking the build first. > sleep 1 ; echo built | ## Build report\n\nThe build is ready to publish. Nothing in it"
++              " blocks the release, and one small problem is already fixed.\n\n|Check|Result|\n|---|---|\n|Compile|42 seconds, no errors|\n"
++              "|Lint|0 warnings in 318 files|\n|Unit tests|214 passed, none skipped|\n|Docs links|1 stale link, fixed|\n"
++              "|Package size|8.1 MB, unchanged|\n\n**What changed:** the install guide pointed at a page that moved last month. It now"
++              " points at the new page, and every other link in the docs still resolves.\n\n**Worth doing later:** the archive round trip"
++              " is still the slowest test at 6 seconds, a third of the whole run. Splitting it in two would bring the suite under 15"
++              " seconds.\n\n**Next step:** publish when you are ready. The release notes are written and the version number is already set."
++              " > sleep 1 ; echo ok | Done.",
++    # The same with a report of a few sentences: it reads as one more note, so it folds.
++    "report": "Checking the build first. > sleep 1 ; echo built | Here is the full build report. The compile step finished clean in 42 seconds."
++              " Lint reported 0 warnings across 318 files. All 214 unit tests passed and none were skipped. The docs build found one stale"
++              " link, which I fixed. The package size is unchanged at 8.1 MB. The slowest test is still the archive round trip at 6 seconds,"
++              " so it is worth splitting later. Nothing here blocks the release. I will run one last check before you publish."
++              " > sleep 1 ; echo ok | Done.",
++    # A note that hands over a file stays in view, with a line on each side of it.
++    "file": "Checking the build first. > sleep 1 ; echo built | The system details are in MEDIA:/etc/os-release > sleep 1 ; echo ok"
++            " | Tests are next. > sleep 1 ; echo unit | Build is green.",
++    # One call and a thought.
++    "single": "{The build log will tell.} > sleep 2 | Build is green.",
+     # A first note, two calls, the answer.
+     "note": "Checking the build first. > sleep 2 ; sleep 1 | Build is green, nothing left to do.",
+     "calls": " > sleep 1 ; sleep 2 | Build is green.",
+@@ -35,6 +74,17 @@ ORDER = """(() => {
+ LINES = """[...document.querySelectorAll('[data-slot="aui_turn-work-summary"]')].map(e => e.innerText.trim())"""
+ BUSY = "(async () => (await import('/src/store/session.ts')).$busy.get())()"
+ STOP = '[data-slot="composer-root"] button[aria-label="Stop"]'
++GAPS = """(() => {
++  const group = [...document.querySelectorAll('[data-slot="aui_response-group"]')].at(-1);
++  const rows = [...group.querySelectorAll('[data-reply-content], [data-slot="aui_turn-work-summary"], [data-slot="aui_thinking-disclosure"], [data-tool-row]')]
++    .filter(e => e.getClientRects().length > 0).map(e => e.getBoundingClientRect());
++  return rows.slice(1).map((r, i) => Math.round(r.top - rows[i].bottom)).join(' ') })()"""
++LINE = '[data-slot="aui_turn-work-summary"]'
++LINE_TOP = f"document.querySelector('{LINE}').getBoundingClientRect().top"
++CARET = """(() => { const c = document.querySelector('[data-slot="aui_turn-work-summary"] button > span:last-child');
++  return c ? getComputedStyle(c).opacity : null })()"""
++UNCOVERED = """(() => { const e = document.querySelector('[data-rig-toggle]'), r = e.getBoundingClientRect();
++  return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })()"""
+ LAST_TOGGLE = "[...document.querySelectorAll('[data-slot=\"aui_turn-work-summary\"] [aria-expanded]')].at(-1)"
+ 
+ 
+@@ -54,24 +104,53 @@ def _reload(leg) -> None:
+     time.sleep(5)  # the boot splash fades out over the already-rendered shell
+ 
+ 
++def _toggle_all(leg, open_: bool) -> None:
++    """Open (or close) every line with real clicks, last first, and record how far the first one moved on screen."""
++    before = leg.eval(LINE_TOP)
++    for _ in range(12):
++        closed = leg.eval(f"""(() => {{ const e = [...document.querySelectorAll('{LINE} [aria-expanded="{str(not open_).lower()}"]')].at(-1);
++          if (!e) return false; document.querySelectorAll('[data-rig-toggle]').forEach(x => x.removeAttribute('data-rig-toggle'));
++          e.dataset.rigToggle = ''; return true }})()""")
++        if not closed:
++            break
++        top = leg.eval(LINE_TOP)
++        for _ in range(8):  # under the pinned prompt or off screen: scroll up to it, as a reader would
++            if leg.eval(UNCOVERED):
++                break
++            leg.cdp("Input.dispatchMouseEvent", type="mouseWheel", x=980, y=450, deltaX=0, deltaY=-120)
++            time.sleep(0.4)
++        before += leg.eval(LINE_TOP) - top
++        leg.click(selector="[data-rig-toggle]")
++        time.sleep(0.5)
++    time.sleep(1)
++    leg.record("line_moved_open" if open_ else "line_moved_close", round(leg.eval(LINE_TOP) - before))
++
++
+ def _run_shape(leg, name: str, steps: str) -> None:
+     leg.goto("/")
+     leg.dismiss_first_run()
+     leg.click(selector='[data-slot="composer-rich-input"]', timeout=60)
+-    leg.cdp("Input.insertText", text=f"Is the build ok? [[steps: {steps}]]")
++    prompt = f"Is the build ok? ({name})"
++    script = leg.out_dir.parent / "steps.json"
++    known = json.loads(script.read_text(encoding="utf-8-sig")) if script.exists() else {}
++    script.write_text(json.dumps({**known, prompt: steps}), encoding="utf-8")
++    # A prompt an earlier attempt left unsent is replaced, not added to.
++    leg.cdp("Input.dispatchKeyEvent", type="keyDown", key="a", code="KeyA", modifiers=2, commands=["selectAll"])
++    leg.cdp("Input.insertText", text=prompt)
++    time.sleep(1)
+     for kind in ("keyDown", "keyUp"):
+         leg.cdp("Input.dispatchKeyEvent", type=kind, key="Enter", code="Enter", windowsVirtualKeyCode=13)
+ 
+-    leg.wait_for(f"/c/.test({ORDER})", 60, "the first tool row")
++    leg.wait_for(f"/c/.test({ORDER})", 120, "the first tool row")
+     running, shot = [], False
+     while leg.eval(BUSY):
+         order = leg.eval(ORDER)
+         if not running or running[-1] != order:
+             running.append(order)
+-        if not shot and running[-1].count("c") >= (3 if name == "twice" else 2):
++        if not shot and running[-1].count("c") >= {"long": 9, "table": 5, "single": 1, "stopped": 4, "report": 3, "twice": 3}.get(name, 2):
+             leg.shot(f"{name}-1-running")
+             shot = True
+-            if name == "late":
++            if name in ("late", "stopped"):
+                 leg.click(selector=STOP)
+         time.sleep(0.2)
+     leg.record(f"{name}_running", running)
+@@ -80,18 +159,24 @@ def _run_shape(leg, name: str, steps: str) -> None:
+     leg.record(f"{name}_settled_lines", leg.eval(LINES))
+     leg.shot(f"{name}-2-settled")
+ 
++    leg.record(f"{name}_caret", leg.eval(CARET))
++    _toggle_all(leg, open_=True)
++    leg.record(f"{name}_opened", leg.eval(ORDER))
++    leg.record(f"{name}_opened_gaps", leg.eval(GAPS))
++    leg.shot(f"{name}-3-opened")
++    _toggle_all(leg, open_=False)
++    leg.record(f"{name}_closed", leg.eval(ORDER))
++    leg.shot(f"{name}-3b-closed")
++
+     _reload(leg)
+     leg.record(f"{name}_reloaded", leg.eval(ORDER))
+     leg.record(f"{name}_reloaded_lines", leg.eval(LINES))
+-    leg.shot(f"{name}-3-reloaded")
+-
+-    leg.eval(f"{LAST_TOGGLE}.click()")
+-    time.sleep(1)
+-    leg.record(f"{name}_opened", leg.eval(ORDER))
+-    leg.shot(f"{name}-4-opened")
++    leg.shot(f"{name}-4-reloaded")
+ 
+-    _reload(leg)
++    _toggle_all(leg, open_=True)
+     leg.record(f"{name}_opened_reloaded", leg.eval(ORDER))
++    leg.record(f"{name}_opened_reloaded_gaps", leg.eval(GAPS))
++    leg.shot(f"{name}-5-opened-reloaded")
+ 
+ 
+ def run(leg) -> None:
+diff --git a/scripts/desktop_rig/scenarios/work_fold_prose.py b/scripts/desktop_rig/scenarios/work_fold_prose.py
+deleted file mode 100644
+index a52761e48d5b941ca3596571cb2a40795d9d9cba..0000000000000000000000000000000000000000
+--- a/scripts/desktop_rig/scenarios/work_fold_prose.py
++++ /dev/null
+@@ -1,40 +0,0 @@
+-"""A settled turn whose report came before its last tool call, read with "Worked for" collapsed.
+-
+-Seed the chat first (``fold_report_demo``: a user prompt, an assistant report that also calls a tool,
+-the tool result, then a one-line closer); use a single turn matching REPORT and CLOSER below.
+-Check both states so an absent tool row cannot pass as a folded one:
+-
+-    just desktop-rig shoot scripts/desktop_rig/scenarios/work_fold_prose.py \\
+-        --expect "head.report_visible=True" --expect "head.closer_visible=True" \\
+-        --expect "head.tool_row_visible=False" --expect "head.tool_row_visible_open=True"
+-"""
+-
+-import os
+-import time
+-
+-CHAT = os.environ.get("RIG_CHAT", "fold_report_demo")
+-REPORT = "Here is what the dataset holds so far"
+-CLOSER = "Downloaded and verified"
+-TOOL_ROW = """!!document.querySelector('[data-slot="aui_response-group"] [data-tool-row]')?.getClientRects().length"""
+-
+-VISIBLE = """((needle) => [...document.querySelectorAll('[data-slot="aui_response-group"] *')]
+-  .some(e => e.childElementCount === 0 && (e.textContent || '').includes(needle)
+-    && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'))"""
+-SUMMARY = "document.querySelector('[data-slot=\"aui_turn-work-summary\"]')"
+-
+-
+-def run(leg):
+-    leg.goto(f"/{CHAT}?profile=default")
+-    leg.assert_redesign_shell(timeout=120)
+-    leg.dismiss_first_run()
+-    leg.wait_for(f"!!{SUMMARY}", 90, "the Worked for line")
+-    time.sleep(4)  # the boot splash fades out over the already-rendered shell
+-    leg.record("summary", leg.eval(f"{SUMMARY}.innerText.trim()"))
+-    leg.record("report_visible", leg.eval(f"{VISIBLE}({REPORT!r})"))
+-    leg.record("closer_visible", leg.eval(f"{VISIBLE}({CLOSER!r})"))
+-    leg.record("tool_row_visible", leg.eval(TOOL_ROW))
+-    leg.shot("work-fold-collapsed")
+-    leg.click(selector='[data-slot="aui_turn-work-summary"] [aria-expanded="false"]')
+-    leg.wait_for(TOOL_ROW, 10, "the tool row in the expanded work log")
+-    leg.record("tool_row_visible_open", leg.eval(TOOL_ROW))
+-    leg.shot("work-fold-expanded")

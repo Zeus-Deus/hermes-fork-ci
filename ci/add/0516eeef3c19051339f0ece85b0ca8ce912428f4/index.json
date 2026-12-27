@@ -1,0 +1,20 @@
+{
+  "build": "v0.0.24",
+  "base": "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec",
+  "seed": "9bd105945c81240fc4f2490d0047d14fd5be9655",
+  "tip": "81bffca0b2f75b3aca8a1601459b1a3f39b1c6e8",
+  "commits": [
+    {
+      "name": "01-desktop-fold-finished-replies",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-27T01:46:25+01:00"
+    },
+    {
+      "name": "02-chat-only-session-search",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-27T01:46:55+01:00"
+    }
+  ]
+}

@@ -1,0 +1,677 @@
+diff --git a/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.test.tsx b/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.test.tsx
+index 157a4b3314affa3a2ecccae1e35d8f38c556eb5c..85e5f64dcc2d12ebd36f048d6d05c203bcaadb4f 100644
+--- a/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.test.tsx
+@@ -281,3 +281,34 @@ it('skips cached $profiles when the active owner connection is deferred or unrea
+   expect(result.current.failed).toBe(false)
+   expect(search).not.toHaveBeenCalled()
+ })
++
++it('shows a fast scope while a slow one is still searching, and keeps the scope order when it answers', async () => {
++  $apiRequestScope.set({ connectionId: 'local', profile: 'default' })
++  $profiles.set([
++    { name: 'slow', is_default: false },
++    { name: 'fast', is_default: false }
++  ] as typeof $profiles.value)
++  let answerSlow = (_: unknown) => {}
++  vi.spyOn(api, 'hermesApi').mockImplementation(request =>
++    String(request.path).includes('profile=slow')
++      ? new Promise<never>(resolve => (answerSlow = resolve as typeof answerSlow))
++      : (Promise.resolve({ results: [{ ...hit, session_id: 'fast-hit' }] }) as Promise<never>)
++  )
++  const { result, rerender } = renderHook(({ query }) => useSimplifiedSessionSearch(query), {
++    initialProps: { query: 'found' }
++  })
++  await waitFor(() => expect(result.current.rows.map(row => row.id)).toEqual(['fast-hit']))
++  expect(result.current.pending).toBe(true)
++
++  await act(async () => answerSlow({ results: [{ ...hit, session_id: 'slow-hit' }] }))
++  expect(result.current.rows.map(row => row.id)).toEqual(['slow-hit', 'fast-hit'])
++  expect(result.current.pending).toBe(false)
++
++  // An answer to a query the user has replaced must not come back.
++  rerender({ query: 'other' })
++  await waitFor(() => expect(result.current.rows.map(row => row.id)).toEqual(['fast-hit']))
++  const answerStale = answerSlow
++  rerender({ query: '' })
++  await act(async () => answerStale({ results: [{ ...hit, session_id: 'stale' }] }))
++  expect(result.current.rows).toEqual([])
++})
+diff --git a/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.ts b/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.ts
+index 48f63641d72746b70350fc294dd2e9e8cfe81d6e..d36d1039a145db522e79d3020d88ee58b0701471 100644
+--- a/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.ts
++++ b/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.ts
+@@ -16,6 +16,33 @@ interface SearchScope {
+   profile: string
+ }
+ 
++interface ScopeHit {
++  connectionId?: string
++  profile: string
++  reported?: null | number
++  row: SessionInfo
++}
++
++function mergeHits(hits: readonly ScopeHit[]) {
++  const rows = new Map<string, SessionInfo>()
++  const reportedActivity = new Map<string, number>()
++
++  for (const { connectionId, profile, row, reported } of hits) {
++    const owned: SessionInfo = { ...row, connection_id: connectionId, profile }
++    const key = sessionRowKey(owned)
++
++    if (!rows.has(key)) {
++      rows.set(key, owned)
++
++      if (typeof reported === 'number' && Number.isFinite(reported)) {
++        reportedActivity.set(key, reported)
++      }
++    }
++  }
++
++  return { rows: [...rows.values()], reportedActivity }
++}
++
+ /** Only v2 searches the union of agents; classic keeps its existing search contract. */
+ export function useSimplifiedSessionSearch(query: string) {
+   const profiles = useStore($profiles)
+@@ -99,9 +126,31 @@ export function useSimplifiedSessionSearch(query: string) {
+     // Stamped once: a connection switch mid-flight must not relabel rows that answer the old one.
+     const ambientStamp = getApiRequestConnection() ?? undefined
+ 
+-    const timer = window.setTimeout(async () => {
+-      const results = await Promise.allSettled(
+-        targets.map(async scope => {
++    const timer = window.setTimeout(() => {
++      // One slot per scope, in target order: a late answer adds rows without reordering earlier scopes.
++      const answers = targets.map((): ScopeHit[] => [])
++      let waiting = targets.length
++      let rejected = 0
++
++      const publish = () => {
++        if (cancelled) {
++          return
++        }
++
++        setState({
++          ...mergeHits(answers.flat()),
++          pending: waiting > 0,
++          failed: targets.length > 0 && rejected === targets.length
++        })
++      }
++
++      if (!waiting) {
++        publish()
++      }
++
++      // Each machine's hits show when it answers; a slow one holds back only its own.
++      targets.forEach(async (scope, index) => {
++        try {
+           const response = await hermesApi<SessionSearchResponse>({
+             ...capabilityScoped(scope),
+             path: `/api/sessions/search?q=${encodeURIComponent(query)}&profile=${encodeURIComponent(scope.profile)}`
+@@ -116,7 +165,7 @@ export function useSimplifiedSessionSearch(query: string) {
+           const connectionId = sameMachine ? ambientStamp : scope.connectionId
+ 
+           // Canonical chats have their own row and opening flow; never expose ordinary session actions.
+-          return response.results
++          answers[index] = response.results
+             .filter(hit => hit.title !== CANONICAL_CHAT_TITLE)
+             .map(hit => ({
+               connectionId,
+@@ -124,38 +173,13 @@ export function useSimplifiedSessionSearch(query: string) {
+               row: searchResultToSession(hit),
+               reported: hit.last_active
+             }))
+-        })
+-      )
+-
+-      if (!cancelled) {
+-        const hits = results.flatMap(result => (result.status === 'fulfilled' ? result.value : []))
+-        const rows = new Map<string, SessionInfo>()
+-        const reportedActivity = new Map<string, number>()
+-
+-        for (const { connectionId, profile, row, reported } of hits) {
+-          const owned: SessionInfo = {
+-            ...row,
+-            connection_id: connectionId,
+-            profile
+-          }
+-          const key = sessionRowKey(owned)
+-
+-          if (!rows.has(key)) {
+-            rows.set(key, owned)
+-
+-            if (typeof reported === 'number' && Number.isFinite(reported)) {
+-              reportedActivity.set(key, reported)
+-            }
+-          }
++        } catch {
++          rejected += 1
+         }
+ 
+-        setState({
+-          rows: [...rows.values()],
+-          reportedActivity,
+-          pending: false,
+-          failed: results.length > 0 && results.every(result => result.status === 'rejected')
+-        })
+-      }
++        waiting -= 1
++        publish()
++      })
+     }, 200)
+ 
+     return () => {
+diff --git a/hermes_cli/web_routers/sessions.py b/hermes_cli/web_routers/sessions.py
+index 5e3785724bb32f0064b8bbac3f20c24d04c50ef9..44a009b9c6656080ecdb75a8e2ff8de7ad3990ea 100644
+--- a/hermes_cli/web_routers/sessions.py
++++ b/hermes_cli/web_routers/sessions.py
+@@ -27,7 +27,7 @@ from fastapi.responses import StreamingResponse
+ 
+ from tui_gateway import git_probe
+ 
+-from hermes_cli.session_listing import subagent_listing_scope
++from hermes_cli.session_listing import SUBAGENT_SOURCE, subagent_listing_scope
+ from hermes_cli.web_deps import late
+ from hermes_cli.web_server_gateway import _strip_session_list_rows
+ from hermes_cli.web_server_sessions import _session_count, _session_latest_descendant, _session_rows
+@@ -605,20 +605,31 @@ async def search_sessions(
+             prefix_query = " ".join(
+                 tok if tok.startswith('"') or tok.endswith("*") else tok + "*"
+                 for tok in re.findall(r'"[^"]*"|\S+', q.strip()))
+-            # Over-fetch so lineage dedup can still surface `limit` distinct
+-            # conversations when several hits collapse onto one root.
+-            matches = store.search.search_messages(
+-                prefix_query, source_filter=include_sources,
+-                exclude_sources=exclude_list or None, limit=max(safe_limit * 5, 50),
+-                fields=("session_id", "role", "snippet", "source", "model", "session_started"))
+-            for m in matches:
+-                if len(seen) >= safe_limit:
+-                    break
+-                add_lineage_result(
+-                    m.session_id,
+-                    hit_payload(m.snippet, m.role, m.source, m.model, m.session_started))
++            # Subagent runs stay out like in the session list; a caller that names sources decides itself.
++            message_excludes = exclude_list
++            if not (include_sources or exclude_list):
++                message_excludes = subagent_listing_scope(
++                    _session_db_path_for_profile(profile).parent, exclude_sources=[SUBAGENT_SOURCE])[1]
++
++            def add_message_matches(**scope) -> None:
++                # Over-fetch so lineage dedup can still surface `limit` distinct
++                # conversations when several hits collapse onto one root.
++                matches = store.search.search_messages(
++                    prefix_query, source_filter=include_sources,
++                    exclude_sources=message_excludes or None, limit=max(safe_limit * 5, 50),
++                    fields=("session_id", "role", "snippet", "source", "model", "session_started"), **scope)
++                for m in matches:
++                    if len(seen) >= safe_limit:
++                        break
++                    add_lineage_result(
++                        m.session_id,
++                        hit_payload(m.snippet, m.role, m.source, m.model, m.session_started))
++
++            # What was said comes first: tool output is most of a store, and ranked together it
++            # buries the chat being looked for.
++            add_message_matches(conversation_text=True)
+ 
+-            # Title matches fill any remaining slots (#66242): the FTS index
++            # Title matches come next (#66242): the FTS index
+             # only covers message content, so a term that lives solely in a
+             # manually-set sessions.title would otherwise return nothing. The
+             # DB layer already knows how to LIKE-match titles across the whole
+@@ -647,6 +658,9 @@ async def search_sessions(
+                     add_lineage_result(
+                         sid, hit_payload(preview or f"Session title matched: {q.strip()}",
+                                          None, row.source, row.model, row.started_at, entry.last_active))
++            # Tool output and tool calls fill what is left: some things are only found there.
++            if len(seen) < safe_limit:
++                add_message_matches()
+             return {"results": list(seen.values())}
+ 
+         # FTS over a large state.db is the slowest read here; keep it (and the uninitialized-store
+diff --git a/persistence/conversation/search.py b/persistence/conversation/search.py
+index 8a578d10849633f20f975cb87ec7b3f0985f6c52..aaed3df867dd782de47aa2b407b262ea5063b3d9 100644
+--- a/persistence/conversation/search.py
++++ b/persistence/conversation/search.py
+@@ -13,6 +13,8 @@ A backend may use substring search on the stored messages while a derived index
+ 
+ Filters apply on every route: rewound rows (neither active nor compaction-archived) are hidden unless ``include_inactive``; ``display_kind == "hidden"`` rows never match; ``source_filter`` keeps sessions of those sources (an empty sequence keeps none), ``exclude_sources`` drops them, a non-empty ``role_filter`` keeps those roles; ``after_ts`` (inclusive) and ``before_ts`` (exclusive) bound the owning session's ``started_at``; ``session_ids`` keeps rows of those sessions (an empty sequence keeps none); ``sender_scope`` keeps rows of sessions it admits (:class:`SenderScope`). ``compacted_in_session`` keeps only the rows of that session that left its live transcript, in place of the rewound-row filter: compaction-archived rows, and a superseded original (``MessageStorageState.superseded``: a rewound row with an active or archived copy of the same ``message_uid`` holding different content), where a tool result demoted at compaction keeps its only full text.
+ 
++``conversation_text`` searches only what was said: the content of ``user`` and ``assistant`` rows (a ``role_filter`` can narrow it to one of them), never a tool name, tool-call JSON or tool row, and without the zero-result retries. A caller that also wants those runs a second search without it.
++
+ Order: ``NEWEST`` / ``OLDEST`` order by message timestamp; equal timestamps are ordered by relevance on the word and substring routes, by message id in the same direction on the ``tool`` role route, and not at all on the CJK any-word route. ``RELEVANCE`` order is the backend's. The ``tool`` role route orders newest first for ``RELEVANCE``; the CJK any-word route always orders newest first. ``limit`` and ``offset`` are applied after ordering (a negative limit is no limit, a negative offset is zero).
+ 
+ A hit carries the row id, session id, role, snippet, timestamp, tool name, the session's source, model and start time, and ``context``: the previous row, the row itself and the next row of its session by (timestamp, id), whatever their visibility, each as role and text (structured parts flattened, cut to 200 characters). A word or substring route snippet is an excerpt of the matched field with each match between ``>>>`` and ``<<<`` and ``...`` where text was cut; the composition of the excerpt is the backend's. An any-word or ``tool`` role snippet is 120 characters of content starting 40 characters before the first case-sensitive occurrence of the first matching word (from the start when it does not occur), without markers. ``fields`` projects the hit to the named fields (``id``, ``session_id``, ``role``, ``snippet``, ``timestamp``, ``tool_name``, ``source``, ``model``, ``session_started``, ``context``); the others are ``None`` (``()`` for context) and context is not read unless named.
+@@ -130,7 +132,7 @@ class SessionSearch(Protocol):
+         """One non-blocking attempt to finish the index recovery this handle deferred at open; True only when the index was rebuilt and serves again. False when nothing was deferred, inside the backoff window (restarted when the set of other processes holding the store changes), when admission is denied, on a read-only or quarantined store, or when the attempt fails. Never raises."""
+         ...
+ 
+-    def search_messages(self, query: str, *, source_filter: Optional[Sequence[str]] = None, exclude_sources: Optional[Sequence[str]] = None, role_filter: Optional[Sequence[str]] = None, limit: int = 20, offset: int = 0, sort: SearchSort = SearchSort.RELEVANCE, include_inactive: bool = False, fields: Optional[Collection[str]] = None, after_ts: Optional[int] = None, before_ts: Optional[int] = None, session_ids: Optional[Sequence[str]] = None, compacted_in_session: Optional[str] = None, sender_scope: Optional[SenderScope] = None) -> tuple[SearchHit, ...]:
++    def search_messages(self, query: str, *, source_filter: Optional[Sequence[str]] = None, exclude_sources: Optional[Sequence[str]] = None, role_filter: Optional[Sequence[str]] = None, limit: int = 20, offset: int = 0, sort: SearchSort = SearchSort.RELEVANCE, include_inactive: bool = False, fields: Optional[Collection[str]] = None, after_ts: Optional[int] = None, before_ts: Optional[int] = None, session_ids: Optional[Sequence[str]] = None, compacted_in_session: Optional[str] = None, sender_scope: Optional[SenderScope] = None, conversation_text: bool = False) -> tuple[SearchHit, ...]:
+         """The hits of ``query`` under the filters, ordered by ``sort`` and paged by ``limit`` / ``offset`` (module docstring). ``fields`` given as a string raises ``TypeError`` and naming an unknown field ``ValueError``, both before the query is read; a query matching nothing returns ``()``."""
+         ...
+ 
+diff --git a/persistence/sqlite/conversation/_store/search.py b/persistence/sqlite/conversation/_store/search.py
+index 16b2694d00e0815bc4dc3b5b75bee48cf0117738..4d771bc9c8241cc6cf48d1c24e0398e599fff336 100644
+--- a/persistence/sqlite/conversation/_store/search.py
++++ b/persistence/sqlite/conversation/_store/search.py
+@@ -91,6 +91,8 @@ _LIKE_COALESCED_COLUMN_SQL = (
+ 
+ _FTS_RANK_ORDER_BY = "ORDER BY rank"
+ _FTS_ORDER_BY = {"newest": "ORDER BY m.timestamp DESC, rank", "oldest": "ORDER BY m.timestamp ASC, rank"}
++# The rows that hold what was said (``conversation_text``).
++_CHAT_ROLES = ("user", "assistant")
+ 
+ 
+ _CONTEXT_WINDOW_SQL = """WITH target AS (
+@@ -724,6 +726,7 @@ def search_messages(
+     include_inactive: bool = False, fields: Optional[Collection[str]] = None,
+     after_ts: Optional[int] = None, before_ts: Optional[int] = None, session_ids: Optional[list[str]] = None,
+     compacted_in_session: Optional[str] = None, sender_scope: Optional[SenderScope] = None,
++    conversation_text: bool = False,
+ ) -> list[dict[str, Any]]:
+     """:meth:`_search_messages_impl` plus one log line per slow search with the routing
+     path taken. Threshold HERMES_SEARCH_SLOW_MS (default 1000; 0 logs every call)."""
+@@ -737,7 +740,8 @@ def search_messages(
+                 query, source_filter=source_filter, exclude_sources=exclude_sources, role_filter=role_filter,
+                 limit=limit, offset=offset, sort=sort, include_inactive=include_inactive, fields=fields,
+                 after_ts=after_ts, before_ts=before_ts, session_ids=session_ids,
+-                compacted_in_session=compacted_in_session, sender_scope=sender_scope)
++                compacted_in_session=compacted_in_session, sender_scope=sender_scope,
++                conversation_text=conversation_text)
+         return rows
+     finally:
+         # The slow-search line times the search itself; the wait for admission is reported beside it, so a fast
+@@ -752,12 +756,13 @@ def search_messages(
+ 
+ 
+ def _search_messages_stale(holder: StoreHolder, query: str, limit: int, offset: int, sort: Optional[str],
+-                           filters: Mapping[str, Any], result_fields: Optional[tuple[str, ...]]) -> list[dict[str, Any]]:
++                           filters: Mapping[str, Any], result_fields: Optional[tuple[str, ...]],
++                           conversation_text: bool = False) -> list[dict[str, Any]]:
+     """Search canonical rows while FTS is detached or incomplete. Latin retries use this path on the
+-    triggering and later requests: exact terms, then any term on a miss. A triggering
++    triggering and later requests: exact terms, then any term on a miss (never for *conversation_text*). A triggering
+     CJK trigram failure uses the separate any-term fallback in _search_cjk."""
+     matches = _search_messages_like_fallback(holder, query, limit=limit, offset=offset, sort=sort, **filters)
+-    relaxed = None if matches or _contains_cjk(query) else _or_relaxed_query(query)
++    relaxed = None if matches or conversation_text or _contains_cjk(query) else _or_relaxed_query(query)
+     if relaxed is not None:
+         matches = _search_messages_like_fallback(holder, relaxed, limit=limit, offset=offset, sort=sort, **filters)
+     return _finalize_search_matches(holder, matches, result_fields=result_fields)
+@@ -787,6 +792,7 @@ def _search_messages_impl(
+     include_inactive: bool = False, fields: Optional[Collection[str]] = None,
+     after_ts: Optional[int] = None, before_ts: Optional[int] = None, session_ids: Optional[list[str]] = None,
+     compacted_in_session: Optional[str] = None, sender_scope: Optional[SenderScope] = None,
++    conversation_text: bool = False,
+ ) -> list[dict[str, Any]]:
+     """FTS5 search across session messages (keywords, ``"phrases"``, AND/OR/NOT, ``prefix*``).
+     Returns snippet + session metadata + 1-message context per hit; ``fields`` selects a
+@@ -795,10 +801,15 @@ def _search_messages_impl(
+     by default; compaction-archived rows ARE included; ``include_inactive`` = every row.
+     ``after_ts``/``before_ts`` bound ``sessions.started_at`` on every route (FTS5, CJK,
+     trigram, LIKE fallback); so does ``session_ids`` (search
+-    inside those sessions only)."""
++    inside those sessions only). ``conversation_text``: user and assistant text only, without the
++    zero-result retries."""
+     result_fields = _search_message_fields(fields)
+     if not query or not query.strip():
+         return []
++    if conversation_text:
++        role_filter = [role for role in role_filter or _CHAT_ROLES if role in _CHAT_ROLES]
++        if not role_filter:
++            return []
+     query = _sanitize_fts5_query(query)
+     if not query:
+         return []
+@@ -820,7 +831,7 @@ def _search_messages_impl(
+         return _finalize_search_matches(holder, matches, result_fields=result_fields)
+     _refresh_fts_stale_state(holder)
+     if holder._fts_stale:
+-        return _search_messages_stale(holder, query, limit, offset, sort, filters, result_fields)
++        return _search_messages_stale(holder, query, limit, offset, sort, filters, result_fields, conversation_text)
+     if not holder._fts_enabled:
+         return []
+ 
+@@ -840,15 +851,31 @@ def _search_messages_impl(
+         "sender_scope": sender_scope,
+     }
+     try:
+-        matches = _search_indexed(holder, query, route)
++        matches = (_search_conversation if conversation_text else _search_indexed)(holder, query, route)
+     except _FtsBackfillPending:
+         # Apply filters, ordering and pagination once across indexed and unindexed rows.
+-        return _search_messages_stale(holder, query, limit, offset, sort, filters, result_fields)
++        return _search_messages_stale(holder, query, limit, offset, sort, filters, result_fields, conversation_text)
+     if not matches and holder._fts_stale:
+-        return _search_messages_stale(holder, query, limit, offset, sort, filters, result_fields)
++        return _search_messages_stale(holder, query, limit, offset, sort, filters, result_fields, conversation_text)
+     return _finalize_search_matches(holder, matches, result_fields=result_fields)
+ 
+ 
++def _search_conversation(holder: StoreHolder, query: str, route: _SearchRoute) -> list[dict[str, Any]]:
++    """What was said, exact terms only: a caller that wants more goes on to the full search, whose retries
++    would otherwise put loose matches ahead of exact ones in tool output."""
++    if _contains_cjk(query):
++        return _search_cjk(holder, query, False, route)
++    try:
++        # Held to the content column: a tool name or tool-call JSON is not something said.
++        return _fts_match_read(holder, "messages_fts", f"{{content}} : ({query})", **route)
++    except sqlite3.OperationalError:
++        return []  # FTS5 syntax error despite sanitization
++    except sqlite3.DatabaseError as exc:
++        if not _detach_fts_for_search(holder, exc):
++            raise
++        return []
++
++
+ def _search_indexed(holder: StoreHolder, query: str, route: _SearchRoute) -> list[dict[str, Any]]:
+     role_filter, source_filter = route["role_filter"], route["source_filter"]
+     # Tool rows and FTS_TRIGRAM_EXCLUDED_SOURCES sessions are excluded from the trigram
+diff --git a/persistence/sqlite/conversation/_store/sessions.py b/persistence/sqlite/conversation/_store/sessions.py
+index ba8f3b330b3501a49ac44e8e45d08827610ba84b..4df230d98f6c70a88b4f1c642840904dbac84328 100644
+--- a/persistence/sqlite/conversation/_store/sessions.py
++++ b/persistence/sqlite/conversation/_store/sessions.py
+@@ -1085,6 +1085,33 @@ _SESSION_COMPACT_EXCLUDED = frozenset(
+ )
+ 
+ 
++def _title_match_sql(row: str, needle: str) -> tuple[str, list[Any]]:
++    """Title or id contains *needle*, also with the title's punctuation stripped so ``an94`` finds ``AN-94``."""
++    params = [f"%{_escape_like(needle)}%"] * 2
++    sql = f"LOWER(COALESCE({row}.title, '')) LIKE ? ESCAPE '\\' OR LOWER({row}.id) LIKE ? ESCAPE '\\'"
++    if compact_needle := re.sub(r"[\W_]+", "", needle):
++        sql += (f" OR REPLACE(REPLACE(REPLACE(REPLACE(LOWER(COALESCE({row}.title, '')),"
++                " '-', ''), '_', ''), '.', ''), ' ', '') LIKE ? ESCAPE '\\'")
++        params.append(f"%{_escape_like(compact_needle)}%")
++    return f"({sql})", params
++
++
++def _search_seed_filter(id_needle: str, search_needle: str) -> Optional[tuple[str, list[Any]]]:
++    """Seeds for a searching chain walk: the sessions that match and their ancestors. Any other row's chain has no
++    match, and walking every chain of a store to find that out was most of the time a sidebar search took."""
++    matches: list[tuple[str, list[Any]]] = []
++    if id_needle:
++        matches.append(("LOWER(hit.id) LIKE ? ESCAPE '\\'", [f"%{_escape_like(id_needle)}%"]))
++    if search_needle:
++        matches.append(_title_match_sql("hit", search_needle))
++    if not matches:
++        return None
++    return ("s.id IN (WITH RECURSIVE up(id) AS ("
++            f"SELECT hit.id FROM sessions hit WHERE {' OR '.join(sql for sql, _ in matches)} "
++            "UNION SELECT p.parent_session_id FROM up JOIN sessions p ON p.id = up.id WHERE p.parent_session_id IS NOT NULL"
++            ") SELECT id FROM up)"), [value for _, values in matches for value in values]
++
++
+ def _chain_search_where(where_sql: str, id_needle: str, search_needle: str) -> tuple[str, list[Any]]:
+     """Extend ``where_sql`` with the id_query / search_query filters: a row is admitted when its own
+     id or any id in its forward compression chain matches (search also matches titles and a
+@@ -1100,20 +1127,10 @@ def _chain_search_where(where_sql: str, id_needle: str, search_needle: str) -> t
+         )
+         params.append(like(id_needle))
+     if search_needle:
+-        compact_needle = re.sub(r"[\W_]+", "", search_needle)
+-        search_clause = (
+-            "EXISTS (SELECT 1 FROM chain cq JOIN sessions cs ON cs.id = cq.cur_id"
+-            " WHERE cq.root_id = s.id AND (LOWER(COALESCE(cs.title, '')) LIKE ? ESCAPE '\\'"
+-            " OR LOWER(cq.cur_id) LIKE ? ESCAPE '\\'"
+-        )
+-        params.extend([like(search_needle)] * 2)
+-        if compact_needle:
+-            search_clause += (
+-                " OR REPLACE(REPLACE(REPLACE(REPLACE(LOWER(COALESCE(cs.title, '')),"
+-                " '-', ''), '_', ''), '.', ''), ' ', '') LIKE ? ESCAPE '\\'"
+-            )
+-            params.append(like(compact_needle))
+-        clauses.append(search_clause + "))")
++        title_sql, title_params = _title_match_sql("cs", search_needle)
++        clauses.append("EXISTS (SELECT 1 FROM chain cq JOIN sessions cs ON cs.id = cq.cur_id"
++                       f" WHERE cq.root_id = s.id AND {title_sql})")
++        params.extend(title_params)
+     if not clauses:
+         return where_sql, params
+     combined = " AND ".join(clauses)
+@@ -1371,8 +1388,9 @@ def list_sessions_rich(
+         # a child, at LIMIT 1 or 200.
+         id_needle = (id_query or "").strip().lower()
+         search_needle = (search_query or "").strip().lower()
+-        seed_where = where_sql if (id_needle or search_needle) else _where_sql(where_clauses + [
+-            "EXISTS (SELECT 1 FROM sessions _seed_c WHERE _seed_c.parent_session_id = s.id)"])
++        seed_filter, seed_params = _search_seed_filter(id_needle, search_needle) or (
++            "EXISTS (SELECT 1 FROM sessions _seed_c WHERE _seed_c.parent_session_id = s.id)", [])
++        seed_where = _where_sql([*where_clauses, seed_filter])
+         outer_where, id_params = _chain_search_where(where_sql, id_needle, search_needle)
+         query = f"""
+                 WITH RECURSIVE chain(root_id, cur_id) AS (
+@@ -1413,7 +1431,7 @@ def list_sessions_rich(
+                 {prompt_join}
+                 ORDER BY _effective_last_active DESC, s.started_at DESC, s.id DESC
+             """
+-        params = params + params + id_params + [limit, offset]  # WHERE binds twice (seed + outer)
++        params = params + seed_params + params + id_params + [limit, offset]  # WHERE binds twice (seed + outer)
+     else:
+         query = f"""
+                 {select_head}{_sql_session_last_active("s")} AS last_active
+diff --git a/persistence/sqlite/conversation/search.py b/persistence/sqlite/conversation/search.py
+index f768eb379c7e37221f6bce58fd15a1ff21826aa5..b68c0a71ae460dbccc8e9958fc1d3e9c45c54d50 100644
+--- a/persistence/sqlite/conversation/search.py
++++ b/persistence/sqlite/conversation/search.py
+@@ -73,7 +73,7 @@ class SQLiteSessionSearch:
+         limit: int = 20, offset: int = 0, sort: SearchSort = SearchSort.RELEVANCE, include_inactive: bool = False,
+         fields: Optional[Collection[str]] = None, after_ts: Optional[int] = None, before_ts: Optional[int] = None,
+         session_ids: Optional[Sequence[str]] = None, compacted_in_session: Optional[str] = None,
+-        sender_scope: Optional[SenderScope] = None,
++        sender_scope: Optional[SenderScope] = None, conversation_text: bool = False,
+     ) -> tuple[SearchHit, ...]:
+         holder = self._store.holder()
+         with refusals(holder):
+@@ -82,7 +82,7 @@ class SQLiteSessionSearch:
+                 role_filter=_optional_list(role_filter), limit=limit, offset=offset, sort=_SORT[sort],
+                 include_inactive=include_inactive, fields=fields, after_ts=after_ts, before_ts=before_ts,
+                 session_ids=_optional_list(session_ids), compacted_in_session=compacted_in_session,
+-                sender_scope=sender_scope)
++                sender_scope=sender_scope, conversation_text=conversation_text)
+         return tuple(_hit(match) for match in matches)
+ 
+     def any_term_query(self, query: str) -> Optional[str]:
+diff --git a/tests/contracts/_reference/conversation/search.py b/tests/contracts/_reference/conversation/search.py
+index 9e655c911dc9d25defc2a7e4fdae6ca72fa9bbe3..d8b9a27292b642a6acb85119874b546396481910 100644
+--- a/tests/contracts/_reference/conversation/search.py
++++ b/tests/contracts/_reference/conversation/search.py
+@@ -11,7 +11,7 @@ import json
+ import re
+ import threading
+ import unicodedata
+-from dataclasses import dataclass
++from dataclasses import dataclass, replace
+ from typing import Any, Callable, Collection, Mapping, Optional, Sequence
+ 
+ from persistence import MessageId, ProfileScope, RowVisibility, SessionId
+@@ -552,7 +552,8 @@ class InMemorySessionSearch:
+                         limit: int = 20, offset: int = 0, sort: SearchSort = SearchSort.RELEVANCE, include_inactive: bool = False,
+                         fields: Optional[Collection[str]] = None, after_ts: Optional[int] = None,
+                         before_ts: Optional[int] = None, session_ids: Optional[Sequence[str]] = None,
+-                        compacted_in_session: Optional[str] = None, sender_scope: Optional[SenderScope] = None) -> tuple[SearchHit, ...]:
++                        compacted_in_session: Optional[str] = None, sender_scope: Optional[SenderScope] = None,
++                        conversation_text: bool = False) -> tuple[SearchHit, ...]:
+         scope = self._backend.scope
+         projection = _search_fields(fields)
+         if not query or not query.strip():
+@@ -566,7 +567,9 @@ class InMemorySessionSearch:
+             row, include_inactive=include_inactive or left_live is not None, source_filter=source_filter,
+             exclude_sources=exclude_sources, role_filter=role_filter, after_ts=after_ts, before_ts=before_ts,
+             session_ids=session_ids, sender_scope=sender_scope) and (left_live is None or row.id in left_live)]
+-        tool_route = bool(role_filter) and "tool" in (role_filter or ())
++        if conversation_text:
++            pool = [replace(row, tool_name=None, tool_calls=None) for row in pool if row.role in ("user", "assistant")]
++        tool_route = not conversation_text and bool(role_filter) and "tool" in (role_filter or ())
+         if tool_route:
+             found = _tool_route(pool, text, sort, limit, offset)
+         elif any(_is_cjk(char) for char in text):
+@@ -577,9 +580,9 @@ class InMemorySessionSearch:
+                 found = _word_route(pool, parse_query(text), sort, limit, offset)
+             except QuerySyntaxError:
+                 return ()
+-            if not found:
++            if not found and not conversation_text:
+                 found = _substring_retry(pool, text, sort, limit, offset)
+-            relaxed = _or_relaxed(text) if not found else None
++            relaxed = _or_relaxed(text) if not found and not conversation_text else None
+             if relaxed is not None:
+                 try:
+                     found = _word_route(pool, parse_query(relaxed), sort, limit, offset)
+diff --git a/tests/contracts/conversation/test_search_contract.py b/tests/contracts/conversation/test_search_contract.py
+index ce4f5070cf65de3da4126b9fe44cffffe54c449c..b9b5ca61536593abaf4ea1f984efb4e2ff2dc7ad 100644
+--- a/tests/contracts/conversation/test_search_contract.py
++++ b/tests/contracts/conversation/test_search_contract.py
+@@ -442,3 +442,25 @@ def test_retry_deferred_search_recovery_is_false_with_nothing_deferred(backend,
+     assert store_a.search.retry_deferred_search_recovery() is False
+     assert store_a.search.retry_deferred_search_recovery() is False
+     assert ids(backend, scope_a, "web_search") == [rows[3]]
++
++
++def test_conversation_text_searches_only_what_was_said(backend, scope_a):
++    lex = seed_rows(backend, scope_a, "lex", LEXICON)
++    calls = backend.open(scope_a).search.seed_message("lex", "assistant", "hello", timestamp=T0 + 50, tool_calls=(
++        {"id": "c1", "type": "function", "function": {"name": "quick", "arguments": "{}"}},))
++
++    def said(query, **kwargs):
++        return set(ids(backend, scope_a, query, conversation_text=True, **kwargs))
++    # CONTRACT: only user and assistant content matches, not tool rows, tool names or tool-call JSON.
++    assert said("quick") == named(lex, [0, 4, 6, 7, 14])
++    assert calls in ids(backend, scope_a, "quick")
++    assert said("dep*") == named(lex, [1])
++    assert said('"quick brown"') == named(lex, [0, 7]) and said("needle OR deploy") == named(lex, [1, 2])
++    # CONTRACT: a role filter narrows it; a tool role leaves nothing.
++    assert said("quick", role_filter=["assistant", "tool"]) == named(lex, [6])
++    assert said("quick", role_filter=["tool"]) == set()
++    # CONTRACT: no substring or any-term retry on a miss.
++    assert said("oncaten") == set() and ids(backend, scope_a, "oncaten") == [lex[5]]
++    assert said("quick haystack") == set() and ids(backend, scope_a, "quick haystack")
++    # CONTRACT: CJK text keeps its substring match.
++    assert said("服务端") == named(lex, [11])
+diff --git a/tests/hermes_cli/test_web_server_session_search.py b/tests/hermes_cli/test_web_server_session_search.py
+index b19647ef45f5fe0d2f3f1fc43d198be6d92ea58d..b02b315883dc914f71cc719891f560f8a7f937dc 100644
+--- a/tests/hermes_cli/test_web_server_session_search.py
++++ b/tests/hermes_cli/test_web_server_session_search.py
+@@ -102,6 +102,7 @@ class _FakeStore:
+         exclude_sources=None,
+         limit=20,
+         fields=None,
++        conversation_text=False,
+     ):
+         assert query == "20260603*"
+         type(self).requested_fields = fields
+@@ -194,7 +195,7 @@ def test_desktop_session_search_merges_id_matches_before_content_matches(monkeyp
+     assert _FakeStore.opened_read_only is True
+ 
+ 
+-def test_desktop_session_search_stamps_the_requested_profile(monkeypatch):
++def test_desktop_session_search_stamps_the_requested_profile(monkeypatch, tmp_path):
+     monkeypatch.setattr(
+         _rt_sessions, "_cron_profile_home", lambda profile: (profile, None)
+     )
+@@ -203,7 +204,7 @@ def test_desktop_session_search_stamps_the_requested_profile(monkeypatch):
+         "_open_session_db_for_profile",
+         lambda profile, *, read_only: _store_of(_FakeStore(read_only=read_only)),
+     )
+-    monkeypatch.setattr(_rt_sessions, "_session_db_path_for_profile", lambda profile: None)
++    monkeypatch.setattr(_rt_sessions, "_session_db_path_for_profile", lambda profile: tmp_path / "state.db")
+ 
+     response = asyncio.run(
+         _rt_sessions.search_sessions(q="20260603", limit=2, profile="worker")
+@@ -215,7 +216,7 @@ def test_desktop_session_search_stamps_the_requested_profile(monkeypatch):
+     } == {("worker", False)}
+ 
+ 
+-def test_desktop_session_search_attaches_profile_to_rich_results(monkeypatch):
++def test_desktop_session_search_attaches_profile_to_rich_results(monkeypatch, tmp_path):
+     class _RichFakeStore(_FakeStore):
+         def get_session_rich_row(self, session_id):
+             return {
+@@ -243,7 +244,7 @@ def test_desktop_session_search_attaches_profile_to_rich_results(monkeypatch):
+         "_open_session_db_for_profile",
+         lambda profile, *, read_only: _store_of(_RichFakeStore(read_only=read_only)),
+     )
+-    monkeypatch.setattr(_rt_sessions, "_session_db_path_for_profile", lambda profile: None)
++    monkeypatch.setattr(_rt_sessions, "_session_db_path_for_profile", lambda profile: tmp_path / "state.db")
+     response = asyncio.run(_rt_sessions.search_sessions(q="20260603", limit=1, profile="personal"))
+     assert response["results"][0]["profile"] == "personal"
+     assert response["results"][0]["title"] == "Custom Title"
+@@ -268,7 +269,7 @@ class _DeepLineageStore(_FakeStore):
+         return []  # pragma: no cover - content-hit path only in this test
+ 
+     def search_messages(self, query, source_filter=None, exclude_sources=None,
+-                        limit=20, fields=None):
++                        limit=20, fields=None, conversation_text=False):
+         return [{
+             "session_id": self.MID,
+             "snippet": "content hit inside a deep lineage",
+diff --git a/tests/hermes_cli/test_web_server_session_search_order.py b/tests/hermes_cli/test_web_server_session_search_order.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..0220c2e64ee60bede606b4117a0410b52853f7c2
+--- /dev/null
++++ b/tests/hermes_cli/test_web_server_session_search_order.py
+@@ -0,0 +1,60 @@
++"""GET /api/sessions/search lists the chats where something was said before those where a tool printed it."""
++
++import asyncio
++import sqlite3
++
++import pytest
++
++import hermes_cli.web_routers.sessions as _rt_sessions
++import hermes_cli.web_server_sessions as _web_server_sessions
++from persistence.sqlite._schema_ddl import FTS_STALE_KEY
++from persistence_assembly import open_persistence, profile_scope
++from tests.fixtures.storage_seed import seed_messages, seed_session
++
++
++@pytest.fixture
++def home(tmp_path, monkeypatch):
++    with open_persistence(profile_scope(home=tmp_path)) as db:
++        for n in range(8):
++            seed_session(db, f"printed_{n}", "cli", model="m")
++            seed_messages(db, f"printed_{n}", {"role": "user", "content": "run it"},
++                          {"role": "tool", "content": "heron heron heron", "tool_name": "terminal"})
++        seed_session(db, "said", "cli", model="m")
++        seed_messages(db, "said", {"role": "user", "content": "a long question about many things and also one heron " * 3})
++        seed_session(db, "titled", "cli", model="m", title="Heron notes")
++        seed_messages(db, "titled", {"role": "user", "content": "hello"})
++        seed_session(db, "worker", "subagent", model="m")
++        seed_messages(db, "worker", {"role": "assistant", "content": "heron"})
++    monkeypatch.setattr(_web_server_sessions, "_session_db_path_for_profile", lambda profile: tmp_path / "state.db")
++    return tmp_path
++
++
++def search(**kw):
++    return [row["session_id"] for row in asyncio.run(_rt_sessions.search_sessions(q="heron", **kw))["results"]]
++
++
++def test_said_then_titled_then_printed(home):
++    ids = search(limit=20)
++    assert ids[:2] == ["said", "titled"]
++    assert set(ids[2:]) == {f"printed_{n}" for n in range(8)}  # tool output is still findable
++    assert search(limit=2) == ["said", "titled"]
++
++
++def test_subagent_runs_follow_the_session_list(home):
++    assert "worker" not in search(limit=20)
++    assert search(limit=20, source="subagent") == ["worker"]
++    (home / "config.yaml").write_text("sessions:\n  show_subagents: true\n")
++    assert "worker" in search(limit=20)
++
++
++def test_a_detached_index_does_not_put_loose_matches_first(home):
++    with open_persistence(profile_scope(home=home)) as db:
++        seed_session(db, "exact", "cli", model="m")
++        seed_messages(db, "exact", {"role": "user", "content": "run it"},
++                      {"role": "tool", "content": "heron and osprey", "tool_name": "terminal"})
++    with sqlite3.connect(home / "state.db") as conn:
++        conn.execute("INSERT OR REPLACE INTO state_meta(key, value) VALUES (?, '1')", (FTS_STALE_KEY,))
++    conn.close()
++    # Chats that hold only one of the words must not take the place of the one that holds both.
++    found = asyncio.run(_rt_sessions.search_sessions(q="heron osprey", limit=1))["results"]
++    assert [row["session_id"] for row in found] == ["exact"]
