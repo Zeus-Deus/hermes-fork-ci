@@ -1,0 +1,32 @@
+feat(desktop): a timeline jump opens at once and reads on without a stop
+
+Clicking a mark on the chat timeline read the whole chat three times to show
+120 rows, so a very long chat took seconds to answer, and scrolling on from
+there could load page after page with nothing new to see.
+
+- The clicked prompt opens first; the steps above and below it are read right
+  after. A jump that takes longer than 150 ms says it is loading, and the tail
+  of a scroll no longer cancels it.
+- Scrolling on asks for the next step before the edge is reached. Pages that
+  only add steps to a folded line are followed by more, up to a limit, and the
+  Show newer button says it is loading meanwhile.
+- A window never opens in the middle of a turn, and a prompt that compaction
+  stored again is still found.
+- History pages leave out encrypted reasoning, which no screen shows. A
+  finished command that is only counted is no longer parsed.
+- A backend without the new reads still pages by position.
+
+`/messages/around` takes `counts=false` and `side=older|newer` (up to 500
+rows). Its answer without them keeps its rows and position, less the
+encrypted reasoning.
+
+Changed from the branch: scrolling up in a history window starts loading four
+screens before the edge, as in the live chat, instead of one. Newer rows wait
+while earlier ones are still being put in place, so the text being read does
+not jump. Earlier rows that show nothing no longer hold up later pages. This
+build already walks back by row id for every older page, so the branch's switch
+between two ways of doing that is left out.
+
+Fork-Patch: desktop-timeline-jump-speed
+Fork-Source: Zeus-Deus:fix/timeline-jump-speed 95a31295c0dadc3050ed0e59fd7d64685a351cf1
+Fork-Test: red
