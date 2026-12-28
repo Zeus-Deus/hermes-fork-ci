@@ -156,6 +156,17 @@ ensure_image() {
 }
 
 SCENARIO_IMAGE="" SCENARIO_SCRIPT=inside.sh EXTRA_RUN_ARGS=()
+# Some hosted runners answer api.github.com with 127.0.0.2 from a resolver of their own (127.0.0.100). A container
+# gets that answer through podman's DNS forwarder, and there the address is the container itself. The upstream
+# resolvers in the same files give the real address. The simulated GitHub sets its names with --add-host instead.
+upstream_resolvers() {  # upstream_resolvers <resolv.conf>...: at most three nameservers that are not this machine
+  cat "$@" 2>/dev/null | awk '$1 == "nameserver" && $2 !~ /^(127\.|::1$|fe80:)/ && !seen[$2]++ && n++ < 3 { print $2 }'
+}
+if [ "$STAGE" != lifecycle ]; then
+  for server in $(upstream_resolvers /run/systemd/resolve/resolv.conf /etc/resolv.conf); do
+    EXTRA_RUN_ARGS+=(--dns "$server")
+  done
+fi
 run_scenario() {  # run_scenario <name> [extra podman args]: one container, fresh HOME, full output to a part log
   local name="$1" container="hfr-$RUN_ID-$1" mounts=()
   shift
