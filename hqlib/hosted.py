@@ -351,20 +351,53 @@ def fleet_marker_evidence(rows, candidate):
     print(('Candidate PASS' if candidate else 'Bare official RED') + ': deferred-local unreachable marker; controls passed')
 
 
-def js(root, files, *, fleet_candidate=None):
+# Test files share a vitest worker, whose heap grows with every file it ran. In one run the Desktop suite of
+# v1.1.2 reaches Node's 4 GB limit on this runner, patched or not. Official's CI runs it in two halves too.
+JS_SHARDS = {'apps/desktop': 2}
+
+
+def js_suite(root):
+    """The failures of one root's whole suite, every shard of it."""
+    count, red, seen = JS_SHARDS.get(root, 1), {}, set()
+    for index in range(1, count + 1):
+        ran = set()
+        red.update(js(root, [], shard=f'{index}/{count}' if count > 1 else None, ran=ran))
+        if not ran or ran & seen:
+            raise ValueError('vitest shards are empty or overlap')
+        seen |= ran
+    # A worker lost before its file reported itself leaves that file out of the report altogether.
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d)/'files.json'
+        sp.run(['pnpm', 'exec', 'vitest', 'list', '--filesOnly', '--json='+str(out)], cwd=root, check=True)
+        wanted = {Path(r['file']).relative_to(Path(root).resolve()).as_posix() for r in json.loads(out.read_text())}
+    if not wanted or seen != wanted:
+        raise ValueError('vitest files never ran or are unknown: ' + ', '.join(sorted(seen ^ wanted)[:12]))
+    return red
+
+
+def js(root, files, *, fleet_candidate=None, shard=None, ran=None):
     if root == 'ui-tui':
         sp.run(['pnpm', 'run', 'build:ink'], cwd=root, check=True)
     with tempfile.TemporaryDirectory() as d:
         report = Path(d)/'vitest.json'
-        p = sp.run(['pnpm', 'exec', 'vitest', 'run', *files, '--no-cache', '--reporter=json', '--outputFile='+str(report)], cwd=root)
+        part = ['--shard=' + shard] if shard else []
+        p = sp.run(['pnpm', 'exec', 'vitest', 'run', *files, *part, '--no-cache', '--reporter=json', '--outputFile='+str(report)], cwd=root)
         reduced = sp.check_output([sys.executable, '-I', '-c', lab.JS_REPORT, report], text=True)
         failures = evidence.js_failures(p.returncode, reduced)
         rows = json.loads(report.read_text())['testResults']
+        # A file whose worker died is reported as passed, without results or with pending ones. When another
+        # test is red the exit code hides it.
+        lost = [r['name'] for r in rows if any(a['status'] == 'pending' for a in r['assertionResults'])
+                or r['status'] == 'passed' and not r['assertionResults']]
+        if lost:
+            raise ValueError('vitest never finished: ' + ', '.join(Path(n).name for n in lost[:12]))
         if fleet_candidate is not None:
             fleet_marker_evidence(rows, fleet_candidate)
-        ran = {Path(r['name']).relative_to(Path(root).resolve()).as_posix() for r in rows}
-        if not set(files) <= ran:
+        done = {Path(r['name']).relative_to(Path(root).resolve()).as_posix() for r in rows}
+        if not set(files) <= done:
             raise ValueError('missing patch vitest file')
+        if ran is not None:
+            ran |= done
         # A red root is waived only for the same failing assertions, never another red file.
         return {Path(r['name']).relative_to(Path.cwd()).as_posix(): tuple(sorted(a['fullName'] for a in r['assertionResults'] if a['status']=='failed')) or ('collection: '+str(r.get('message')),)
                 for r in rows if r['name'] in failures}
@@ -490,9 +523,9 @@ def lane(kind):
                     raise ValueError('unexplained Python failure: '+path+' '+', '.join(ids)[:800])
                 print('Flaky under load:', path)
     elif kind in queue.JS_ROOTS[:3]:
-        failed = js(kind, [])
+        failed = js_suite(kind)
         if failed:
-            switch(git, base); bare = js(kind, [])
+            switch(git, base); bare = js_suite(kind)
             switch(git, tip)
             # The rule of the Python shards: a file that fails only inside the full run, and not on
             # bare official, must pass alone twice on the candidate or it is the candidate's failure.

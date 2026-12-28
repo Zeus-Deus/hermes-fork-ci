@@ -1754,6 +1754,19 @@ index 62f99a1912a28a538f6d297ffc0c420c21ee3ba6..8ef15d6f65f9bcf08ccc4fd161e5ecca
 -            settle_before_send=connected_count > 0,
 -            other_send_owed=restart_notice_owed or bool(getattr(self, "_session_db_init_error", None)),
 ->>>>>>> theirs
+diff --git a/gateway/run_startup_warmup.py b/gateway/run_startup_warmup.py
+index ae43720a660011b08ba69d1f0623ef11887107e3..34bec3bd44ae5bdeb6151c7201b70245c80a1290 100644
+--- a/gateway/run_startup_warmup.py
++++ b/gateway/run_startup_warmup.py
+@@ -33,0 +34,2 @@ class GatewayStartupWarmupMixin:
++        _primary_platform_signature: Any
++        _reconcile_primary_platforms_if_changed: Any
+@@ -56,0 +59,5 @@ class GatewayStartupWarmupMixin:
++        # The platform watch did its start-up check at READY, before this wait. An edit that landed since is
++        # applied now, as when READY waited for the warm-up, not at the watcher's next tick.
++        if self._primary_platform_signature is not None:
++            with _log_suppressed(logging.WARNING, "startup platform reconcile failed", exc_info=True):
++                await self._reconcile_primary_platforms_if_changed(reason="startup")
 diff --git a/gateway/session_ingress.py b/gateway/session_ingress.py
 index 59e97aa2bc99a0320dc0ec0f283ec8e7adbd6081..149a102dcbf8d781d13cabe16f4a646680b07db5 100644
 --- a/gateway/session_ingress.py
@@ -1877,7 +1890,7 @@ index 25b9b98225e4c925980bdc772d492af238e944f9..09ca165dbe0a7ab3f3325780408ae7bb
 -            platform_registry.unregister(name, scope=scope)
 ->>>>>>> theirs
 diff --git a/tests/gateway/test_startup_ready_waits.py b/tests/gateway/test_startup_ready_waits.py
-index 6542798e9fd5d754bf4c6d0601d90a2f2ce06de9..6f7dec2318dbab59e95a23595eab528e7c2b1462 100644
+index 6542798e9fd5d754bf4c6d0601d90a2f2ce06de9..22f3d43ef6093c86715ad6d2369a67ee8d1c92d5 100644
 --- a/tests/gateway/test_startup_ready_waits.py
 +++ b/tests/gateway/test_startup_ready_waits.py
 @@ -3,3 +3,2 @@
@@ -1928,7 +1941,7 @@ index 6542798e9fd5d754bf4c6d0601d90a2f2ce06de9..6f7dec2318dbab59e95a23595eab528e
 -    assert order == ["pause"] * pauses + ["send"]
 -
 -
-@@ -212,0 +185,32 @@ async def test_a_held_back_warmup_starts_when_it_is_needed(monkeypatch, trigger)
+@@ -212,0 +185,53 @@ async def test_a_held_back_warmup_starts_when_it_is_needed(monkeypatch, trigger)
 +
 +
 +@pytest.mark.asyncio
@@ -1961,6 +1974,27 @@ index 6542798e9fd5d754bf4c6d0601d90a2f2ce06de9..6f7dec2318dbab59e95a23595eab528e
 +    wanted.set()
 +    await asyncio.wait_for(runner._gateway_dashboard_warmup, timeout=10)
 +    assert frozen == [["dashboard"], ["dashboard", "turn machinery", "sdk"]]
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("watched", [True, False])
++async def test_an_edit_made_while_the_warmup_runs_is_applied_when_it_ends(monkeypatch, watched):
++    """READY starts the platform watch before the warm-up ends, so its start-up check can miss that edit."""
++    runner, _adapter = _boot_runner(monkeypatch)
++    warm = asyncio.Event()
++    runner._startup_warmup_task = asyncio.create_task(warm.wait())
++    runner._primary_platform_signature = ("boot",) if watched else None
++    runner._reconcile_primary_platforms_if_changed = AsyncMock()
++    await asyncio.wait_for(runner._start_finish_wiring(0), timeout=10)
++    held = next(task for task in asyncio.all_tasks()
++                if getattr(task.get_coro(), "__name__", "") == "_finish_startup_restore_after_hold")
++    await asyncio.sleep(0)
++    runner._reconcile_primary_platforms_if_changed.assert_not_awaited()
++
++    warm.set()
++    await asyncio.wait_for(held, timeout=10)
++    assert runner._startup_restore_in_progress is False
++    assert runner._reconcile_primary_platforms_if_changed.await_count == int(watched)
 diff --git a/tests/hermes_cli/test_plugin_catalog_one_read.py b/tests/hermes_cli/test_plugin_catalog_one_read.py
 deleted file mode 100644
 index 45e341be94655c26ff3fab65a8dc4a08e217eb8e..0000000000000000000000000000000000000000

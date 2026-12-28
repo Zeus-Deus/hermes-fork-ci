@@ -206,6 +206,72 @@ class TestIsolatedRetry(unittest.TestCase):
                 self.assertEqual(run.call_count, runs)
 
 
+class TestDesktopShards(unittest.TestCase):
+    def suite(self, root, reports, listed=None):
+        """Run hosted.js_suite on canned vitest reports, one (exit code, {file: status}) per run."""
+        import os
+        from hqlib import hosted
+        calls, queue_, real = [], list(reports), subprocess.run
+        with tempfile.TemporaryDirectory() as d:
+            top = Path(d).resolve()
+            (top / root).mkdir(parents=True)
+
+            def run(argv, **kwargs):
+                if argv[0] != 'pnpm':
+                    return real(argv, **kwargs)
+                if 'list' in argv:
+                    names = listed if listed is not None else sorted({f for _, files in reports for f in files})
+                    out = next(a for a in argv if a.startswith('--json=')).partition('=')[2]
+                    Path(out).write_text(json.dumps([{'file': str(top / root / f)} for f in names]))
+                    return Mock(returncode=0)
+                calls.append(argv)
+                rc, files = queue_.pop(0)
+                rows = [{'name': str(top / root / f), 'status': status if status == 'failed' else 'passed', 'message': '',
+                         'assertionResults': [{'status': status, 'fullName': f + ' case', 'title': 'case'}] if status else []}
+                        for f, status in files.items()]
+                out = next(a for a in argv if a.startswith('--outputFile=')).partition('=')[2]
+                Path(out).write_text(json.dumps({'success': rc == 0, 'numPassedTests': 1, 'testResults': rows}))
+                return Mock(returncode=rc)
+            before = os.getcwd()
+            os.chdir(top)
+            try:
+                with patch.object(hosted.sp, 'run', side_effect=run):
+                    return hosted.js_suite(root), calls
+            finally:
+                os.chdir(before)
+
+    def test_the_desktop_suite_runs_every_shard_and_keeps_each_failure(self):
+        red, calls = self.suite('apps/desktop', [(1, {'src/a.test.ts': 'failed'}), (1, {'src/b.test.ts': 'failed'})])
+        self.assertEqual([[a for a in c if a.startswith('--shard')] for c in calls], [['--shard=1/2'], ['--shard=2/2']])
+        self.assertEqual(red, {'apps/desktop/src/a.test.ts': ('src/a.test.ts case',),
+                               'apps/desktop/src/b.test.ts': ('src/b.test.ts case',)})
+
+    def test_a_shard_that_crashed_repeated_or_ran_nothing_is_no_evidence(self):
+        good = (0, {'src/a.test.ts': 'passed'})
+        for second in ((1, {'src/b.test.ts': 'passed'}), good, (0, {})):
+            with self.subTest(second=second), self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                self.suite('apps/desktop', [good, second])
+
+    def test_a_file_lost_in_a_crash_is_not_hidden_by_another_red_test(self):
+        for files in ({'src/a.test.ts': 'failed', 'src/lost.test.ts': 'pending'},
+                      {'src/a.test.ts': 'failed', 'src/lost.test.ts': None}):
+            with self.subTest(files=files), self.assertRaisesRegex(ValueError, r'never finished: lost\.test\.ts'):
+                self.suite('apps/desktop', [(1, files), (0, {'src/b.test.ts': 'passed'})])
+
+    def test_a_file_in_no_report_is_not_hidden_by_another_red_test(self):
+        reports = [(1, {'src/a.test.ts': 'failed'}), (0, {'src/b.test.ts': 'passed'})]
+        for listed in (['src/a.test.ts', 'src/b.test.ts', 'src/gone.test.ts'], []):
+            with self.subTest(listed=listed), self.assertRaisesRegex(ValueError, 'never ran or are unknown'):
+                self.suite('apps/desktop', reports, listed)
+        with self.assertRaisesRegex(ValueError, 'never ran or are unknown: src/gone'):
+            self.suite('web', [(0, {'src/a.test.ts': 'passed'})], ['src/a.test.ts', 'src/gone.test.ts'])
+
+    def test_the_other_roots_run_whole(self):
+        red, calls = self.suite('web', [(0, {'src/a.test.ts': 'passed'})])
+        self.assertEqual((red, len(calls)), ({}, 1))
+        self.assertFalse([a for a in calls[0] if a.startswith('--shard')])
+
+
 class TestReplay(Lab):
     def test_only_the_reviewed_goal_patch_retires_on_the_exact_release_pair(self):
         from hqlib import hosted
