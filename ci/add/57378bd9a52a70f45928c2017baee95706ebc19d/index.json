@@ -1,0 +1,14 @@
+{
+  "build": "v0.0.28",
+  "base": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+  "seed": "69e68e2e8b64e208dd28ae75f7d6109d01c21e42",
+  "tip": "7c9cee81aa86ecc823d7f1d9a55830ac9f09da27",
+  "commits": [
+    {
+      "name": "01-desktop-timeline-jump-followups",
+      "author": "Zeus-Deus",
+      "email": "github.commits@widow.cc",
+      "date": "2026-12-28T18:33:43+01:00"
+    }
+  ]
+}

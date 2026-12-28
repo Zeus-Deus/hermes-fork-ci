@@ -1,0 +1,19 @@
+fix(desktop): keep the reader's place in history when a chat compacts
+
+Someone reading older messages could be thrown to the end of the chat when it
+compacted again in the meantime, although the message they were at was still
+there. And clicking a second timeline mark while the first one was still
+loading could leave a few lines on screen until they scrolled.
+
+- Reading on from a message that compaction stored again goes on from the row
+  that shows it now, in chats continued across sessions too. A message that was
+  taken back or deleted, or is shown more than once, still has no place to read
+  on from.
+- When there is no such place, the messages on screen stay. That side stops
+  loading, and the next scroll down at the end returns to the live chat.
+- A second jump fills its window by itself once the read it interrupted ends,
+  however that read ends. The limit on automatic reads is unchanged.
+
+Fork-Patch: desktop-timeline-jump-followups
+Fork-Source: local c55c665984c988c0f4540f3671ba98158da7130a
+Fork-Test: red

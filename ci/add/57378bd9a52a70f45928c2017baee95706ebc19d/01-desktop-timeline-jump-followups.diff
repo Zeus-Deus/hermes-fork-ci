@@ -1,0 +1,417 @@
+diff --git a/apps/desktop/src/app/chat/history-window.test.tsx b/apps/desktop/src/app/chat/history-window.test.tsx
+index f261aa94db46f6d34cbe4882428d005dd0f9e90c..9363d6c3a858851bc6539f6dab4e0539e8c5c807 100644
+--- a/apps/desktop/src/app/chat/history-window.test.tsx
++++ b/apps/desktop/src/app/chat/history-window.test.tsx
+@@ -857,15 +857,24 @@ describe('a history window that continues from its own rows', () => {
+     expect(beforePrepend).not.toHaveBeenCalled()
+   })
+ 
+-  it('returns to the live chat when the row it continues from was taken back', async () => {
+-    let gone = false
+-    serve(() => gone)
++  it('keeps the rows on screen and stops asking when the row it continues from was taken back', async () => {
++    const api = serve(() => true)
+     const mounted = mount('stored-gone')
+-    gone = true
+     await act(async () => void (await mounted.window.revealRow(1000, new AbortController().signal)))
+-    expect(mounted.window.isHistorical).toBe(true)
++    const shown = mounted.window.currentMessages
++
++    for (const grow of [mounted.window.expandNewerWindow, mounted.window.expandWindow]) {
++      await act(async () => expect(await grow()).toBe(false))
++      expect(mounted.window.isHistorical).toBe(true)
++      expect(mounted.window.currentMessages).toBe(shown)
++    }
++
++    // With nothing newer on offer, the next scroll down at the end goes back to the live chat.
++    expect(mounted.window.newerAvailable).toBe(false)
++    expect(mounted.window.olderAvailable).toBe(false)
++    const asked = api.mock.calls.length
+     await act(async () => expect(await mounted.window.expandNewerWindow()).toBe(false))
+-    expect(mounted.window.isHistorical).toBe(false)
++    expect(api).toHaveBeenCalledTimes(asked)
+   })
+ })
+ 
+diff --git a/apps/desktop/src/app/chat/history-window.ts b/apps/desktop/src/app/chat/history-window.ts
+index 7cae76b6b6e15eaca815a1597d8ba6324986d1f4..3a35ced1cabb936b760124e1ff4e32b84a29645f 100644
+--- a/apps/desktop/src/app/chat/history-window.ts
++++ b/apps/desktop/src/app/chat/history-window.ts
+@@ -383,16 +383,19 @@ export function useHistoryWindow({ scopeKey, storedId, scope, isCurrent }: Histo
+ 
+         return next.rows.length > 0
+       } catch (error) {
+-        // The row was taken back while on screen: nothing continues from it, the live chat does. Any other failure
+-        // leaves the window as it is, and the next request tries again.
+-        if (rowGone(error) && target()) {
+-          returnToLatest()
++        // The row was taken back while on screen, so nothing can be read on from it. The rows shown stay where they
++        // are and that side stops asking: from the end, the next scroll down returns to the live chat. Any other
++        // failure leaves the window as it is, and the next request tries again.
++        const page = rowGone(error) ? target() : null
++
++        if (page) {
++          show(owner, { ...page, [side === 'older' ? 'olderAvailable' : 'newerAvailable']: false })
+         }
+ 
+         return false
+       }
+     },
+-    [readAhead, reader, returnToLatest, show]
++    [readAhead, reader, show]
+   )
+ 
+   const revealRow = useCallback(
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-transcript-edge-paging.test.ts b/apps/desktop/src/components/assistant-ui/thread/use-transcript-edge-paging.test.ts
+index 1ddaa9554c6fed6a52099df8d35e05cc35454b0f..9874a1068c858451c55ec48a9e7525350a2db986 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-transcript-edge-paging.test.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-transcript-edge-paging.test.ts
+@@ -157,6 +157,68 @@ describe('useTranscriptEdgePaging', () => {
+     unmount()
+   })
+ 
++  it.each([
++    ['succeeds', () => Promise.resolve(true)],
++    ['fails', () => Promise.reject(new Error('offline'))],
++    ['is replaced', () => Promise.resolve(false)]
++  ])('fills the window of a second jump by itself once the read it interrupted %s', async (_case, ending) => {
++    const el = document.createElement('div')
++    let height = 5000
++    Object.defineProperties(el, { clientHeight: { value: 500 }, scrollHeight: { get: () => height } })
++    let endOldRead!: () => void
++
++    const expandNewerWindow = vi.fn(async () => {
++      height = 1200
++
++      return true
++    })
++
++    expandNewerWindow.mockImplementationOnce(() => new Promise(resolve => (endOldRead = () => resolve(ending()))))
++
++    const shared = {
++      cancelRestoreRef: { current: null },
++      expandNewerWindow,
++      hiddenCount: 0,
++      isAtBottom: false,
++      isHistorical: true,
++      loadSettledRef: { current: true },
++      newerAvailable: true,
++      olderAvailable: true,
++      onNewerRequested: vi.fn(),
++      paneVisible: true,
++      requestToLatest: vi.fn(),
++      restoreFromBottomRef: { current: null },
++      scrollRef: { current: el },
++      sessionKey: 'jumps',
++      showEarlier: vi.fn(),
++      stopScroll: vi.fn()
++    }
++
++    const { result, unmount } = renderHook(() => useTranscriptEdgePaging(shared))
++
++    const frames = async () => {
++      for (let frame = 0; frame < 10; frame += 1) {
++        await act(async () => {
++          await new Promise(resolve => window.setTimeout(resolve, 20))
++        })
++      }
++    }
++
++    await act(async () => result.current.onClick())
++    el.dataset.timelineJumping = 'true'
++    height = 500
++    await frames()
++    delete el.dataset.timelineJumping
++    await frames()
++    expect(expandNewerWindow).toHaveBeenCalledTimes(1)
++
++    await act(async () => endOldRead())
++    await frames()
++    expect(expandNewerWindow).toHaveBeenCalledTimes(2)
++    expect(result.current.loading).toBe(false)
++    unmount()
++  })
++
+   it('lets newer rows land only while no earlier rows are being held in place', async () => {
+     const el = document.createElement('div')
+     Object.defineProperties(el, { clientHeight: { value: 500 }, scrollHeight: { value: 5000 } })
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-transcript-edge-paging.ts b/apps/desktop/src/components/assistant-ui/thread/use-transcript-edge-paging.ts
+index 499d51e6773b90085de255b5f024f3ec494d7aec..7c05a7fff49d9a4ff3918298b62026383523f6b0 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-transcript-edge-paging.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-transcript-edge-paging.ts
+@@ -157,6 +157,8 @@ export function useTranscriptEdgePaging({
+   onNewerRequested
+ }: TranscriptEdgePagingOptions) {
+   const newerRequestRef = useRef<object | null>(null)
++  // The read a jump found under way. It can belong to the window the jump replaces, and holds up the new one's fill.
++  const overtakenRef = useRef<object | null>(null)
+   const pendingEdgeRef = useRef<{ pending: boolean }>({ pending: false })
+   const unseenPagesRef = useRef(0)
+   // Content height when the reader last asked for newer rows; null when no request is waiting to show something.
+@@ -199,7 +201,6 @@ export function useTranscriptEdgePaging({
+       if (newerRequestRef.current === request && applied !== false) {
+         stopScroll()
+         landed = true
+-        setNewerLanded(count => count + 1)
+       }
+     } catch {
+       // The explicit Show newer button remains the retry path.
+@@ -207,8 +208,10 @@ export function useTranscriptEdgePaging({
+       if (newerRequestRef.current === request) {
+         newerRequestRef.current = null
+ 
+-        // A landed page leaves it to fillShortWindow, which knows whether another one follows.
+-        if (!landed) {
++        // A landed page, or a read a jump overtook, leaves it to fillShortWindow, which knows whether another follows.
++        if (landed || overtakenRef.current === request) {
++          setNewerLanded(count => count + 1)
++        } else {
+           setReadingNewer(false)
+         }
+       }
+@@ -270,6 +273,7 @@ export function useTranscriptEdgePaging({
+   const forgetNewerRequest = useCallback(() => {
+     unseenPagesRef.current = 0
+     askedAtHeightRef.current = null
++    overtakenRef.current = newerRequestRef.current
+   }, [])
+ 
+   useEffect(() => {
+diff --git a/persistence/conversation/messages.py b/persistence/conversation/messages.py
+index cdd9c98f10a90fb8ae000144ba1f3aafb610d2bc..448310cfcf3d9d16cc381d8a75778f9971adbf34 100644
+--- a/persistence/conversation/messages.py
++++ b/persistence/conversation/messages.py
+@@ -1395,7 +1395,7 @@ class MessageRepository(Protocol):
+         tool_preview_chars: Optional[int] = None,
+         extra_whole_tool_names: frozenset[str] = frozenset(),
+     ) -> Optional[PromptPage]:
+-        """At most ``limit`` display rows directly before (``older``) or after (``newer``) the displayed row ``row_id``, oldest first and without a position; ``None`` when that row is no longer displayed. ``row_id`` answers the row asked about."""
++        """At most ``limit`` display rows directly before (``older``) or after (``newer``) the displayed row ``row_id``, oldest first and without a position. A row whose message is now displayed by one other copy (a compaction stored it again) stands for that copy; ``None`` when the message is no longer displayed, or by several copies. ``row_id`` answers the row asked about."""
+         ...
+ 
+     def read_display_message(
+diff --git a/persistence/sqlite/conversation/_store/timeline.py b/persistence/sqlite/conversation/_store/timeline.py
+index 278e23f8ce9312f24ec30ea2af4637c7bcb3f436..c4d06be6a1e591dc3ccf0a164ea4ed2f2c8eccaf 100644
+--- a/persistence/sqlite/conversation/_store/timeline.py
++++ b/persistence/sqlite/conversation/_store/timeline.py
+@@ -260,6 +260,18 @@ def _lineage_read(db, session_id, read):
+         return (read(lineage),) if len(lineage) > 1 else None
+ 
+ 
++def _lineage_place(db, lineage, shown, row_id):
++    """The index in *shown* of the row that stands for *row_id*'s message (:func:`_standing_for`), or None. A message
++    two sessions of the chain both show is looked for in *row_id*'s own."""
++    with db._read_ctx() as conn:
++        held = conn.execute("SELECT session_id, message_uid FROM messages WHERE id = ? AND message_uid != '' "
++                            f"AND session_id IN ({_placeholders(lineage)})", (row_id, *lineage)).fetchone()
++    copies = [row for row in shown if row["message_uid"] == held["message_uid"]] if held else []
++    copy = (_standing_for([row for row in copies if row["session_id"] == held["session_id"]], row_id)
++            or _standing_for(copies, row_id))
++    return None if copy is None else next(i for i, row in enumerate(shown) if row["id"] == copy["id"])
++
++
+ def _lineage_page(db, lineage, row_id, limit, tool_preview_chars=None, extra_whole_tool_names=frozenset(), side=None):
+     """``(rows, offset, total)`` of the lineage display set from prompt *row_id*, or of the rows on one *side* of
+     any row, else None. Offsets index the same list /messages pages with ``include_compacted``; full payloads are
+@@ -275,6 +287,8 @@ def _lineage_page(db, lineage, row_id, limit, tool_preview_chars=None, extra_who
+     for _ in range(_STABLE_READS):
+         shown = [row for row, _ in _lineage_display_rows(db, lineage)]
+         at = next((i for i, row in enumerate(shown) if row["id"] == row_id), None)
++        if at is None and side is not None:
++            at = _lineage_place(db, lineage, shown, row_id)
+         if at is None or (side is None and (shown[at]["role"] != "user" or not _row_preview(db, shown[at]))):
+             return None
+         start, stop = {None: (at, at + limit), NEWER: (at + 1, at + 1 + limit), OLDER: (max(0, at - limit), at)}[side]
+@@ -341,7 +355,7 @@ def get_session_messages_beside(
+     db, session_id, row_id, *, side, limit=500, tool_preview_chars=None, extra_whole_tool_names=frozenset(),
+ ):
+     """At most *limit* display rows directly before (``older``) or after (``newer``) the displayed row *row_id*, oldest
+-    first; None when that row is no longer shown. The page continues whatever ends at *row_id*, so a reader needs no
++    first; None when that row's message is no longer shown. The page continues whatever ends at *row_id*, so a reader needs no
+     offsets, and off a rotated lineage it costs what its rows cost."""
+     found = _lineage_read(db, session_id, lambda lineage: _lineage_page(
+         db, lineage, row_id, limit, tool_preview_chars, extra_whole_tool_names, side))
+@@ -472,34 +486,54 @@ def _projected_rows(conn, sql, chosen, params, tool_preview_chars, extra_whole_t
+     return with_earliest_timestamps(conn, params["sid"], rows) if legacy_copy_filter(conn) else rows
+ 
+ 
++def _copies_sql(conn):
++    """The ids that can show row ``:row_id``'s message: its own, and every row stored under its uid."""
++    if not legacy_copy_filter(conn):
++        return ":row_id"
++    return ("SELECT :row_id UNION SELECT copy.id FROM messages AS o JOIN messages AS copy ON copy.session_id = o.session_id "
++            "AND copy.message_uid IS NOT NULL AND copy.message_uid = o.message_uid "
++            "WHERE o.id = :row_id AND o.session_id = :sid AND o.message_uid != ''")
++
++
++def _standing_for(shown, row_id):
++    """Which of the *shown* rows under *row_id*'s uid stands for its message: the row itself, else the only one that
++    shows it, a copy or the summary that took it in. None when it is not shown, or when several rows show it: their
++    places can lie apart, and reading on from the wrong one passes over messages or repeats them."""
++    found = [row for row in shown if row["id"] == row_id] or shown
++    return found[0] if len(found) == 1 else None
++
++
+ def _seek_rows_beside(conn, session_id, row_id, side, limit, tool_preview_chars, extra_whole_tool_names):
+     """The rows beside *row_id* by keyset, or None where only the full projection can answer."""
+     if not _seekable(conn, session_id):
+         return None
+-    slot = conn.execute(f"SELECT {slot_sql('m')} FROM messages AS m WHERE m.id = ? AND m.session_id = ? "
+-                        "AND (m.active = 1 OR m.compacted = 1)", (row_id, session_id)).fetchone()
++    anchor = _standing_for(conn.execute(
++        f"SELECT m.*, {slot_sql('m')} AS place FROM messages AS m WHERE m.session_id = :sid AND m.id IN ({_copies_sql(conn)}) "
++        f"AND (m.active = 1 OR m.compacted = 1){DISPLAY_VISIBLE_SQL}{not_a_later_copy_sql('m')}"
++        f"{uid_admit_sql(conn, 'm', sid=':sid', bounded=True)}", {"sid": session_id, "row_id": row_id}).fetchall(), row_id)
+     # A copy that is not shown can name a place no displayed message has: paging on from it would skip or repeat rows.
+-    if slot is None or conn.execute(f"SELECT 1 {_slots_sql(conn, bounded=True)} AND id = ?2",
+-                                    (session_id, slot[0])).fetchone() is None:
++    if anchor is None or conn.execute(f"SELECT 1 {_slots_sql(conn, bounded=True)} AND id = ?2",
++                                      (session_id, anchor["place"])).fetchone() is None:
+         return None
+-    return _display_rows_from_conn(conn, session_id, limit=limit, after=slot[0], latest=side == OLDER, bounded=True,
++    return _display_rows_from_conn(conn, session_id, limit=limit, after=anchor["place"], latest=side == OLDER, bounded=True,
+                                    tool_preview_chars=tool_preview_chars, extra_whole_tool_names=extra_whole_tool_names)
+ 
+ 
+ def _segment_page_beside(db, session_id, row_id, side, limit, tool_preview_chars, extra_whole_tool_names):
+-    """``(rows, whether more follow on that side)``, or None when *row_id* is not shown."""
++    """``(rows, whether more follow on that side)``, or None when *row_id*'s message is not shown."""
+     with _snapshot(db) as conn:
+         _register_functions(db, conn)
+-        row_id = _carried_row_id(conn, session_id, row_id)
+         rows = _seek_rows_beside(conn, session_id, row_id, side, limit + 1, tool_preview_chars, extra_whole_tool_names)
+         if rows is None:
+             sql = _display_rows_sql(conn, session_id)
+             params = {"sid": session_id, "row_id": row_id, "limit": limit + 1}
+-            anchor = conn.execute(sql + " SELECT sort_id FROM display_rows WHERE row_id = :row_id", params).fetchone()
++            anchor = _standing_for(conn.execute(
++                sql + " SELECT m.*, sort_id AS place FROM display_rows JOIN messages AS m ON m.id = row_id "
++                f"WHERE row_id IN ({_copies_sql(conn)})", params).fetchall(), row_id)
+             if anchor is None:
+                 return None
+             chosen = {OLDER: "sort_id < :start ORDER BY sort_id DESC", NEWER: "sort_id > :start ORDER BY sort_id"}[side]
+-            rows = _projected_rows(conn, sql, chosen, {**params, "start": anchor["sort_id"]},
++            rows = _projected_rows(conn, sql, chosen, {**params, "start": anchor["place"]},
+                                    tool_preview_chars, extra_whole_tool_names)
+     return (rows[-limit:] if side == OLDER else rows[:limit]), len(rows) > limit
+ 
+diff --git a/tests/contracts/_reference/conversation/messages_reads.py b/tests/contracts/_reference/conversation/messages_reads.py
+index 11c6ce33467a4e6cad20a02a73cb89d83af34e5a..b3f64c907eabde3c22267f6190a1937c92a4fff2 100644
+--- a/tests/contracts/_reference/conversation/messages_reads.py
++++ b/tests/contracts/_reference/conversation/messages_reads.py
+@@ -406,6 +406,16 @@ class MessageReadsMixin(MessageBase):
+             extra_whole_tool_names=extra_whole_tool_names,
+         )
+ 
++    @staticmethod
++    def _standing_for(pairs: Sequence[tuple[str, _StoredRow]], shown: Sequence[_StoredRow], row_id: int) -> Optional[int]:
++        """The index in ``shown`` of the row that stands for ``row_id``'s message: the row itself, else the only one stored under its uid, a copy or the summary that took it in. None when it is not shown, its newest copy was undone, or several rows show it."""
++        uid = next((row.message.message_uid for _sid, row in pairs if row.id == row_id), None)
++        copies = {row.id: row.visibility for _sid, row in pairs if row.id == row_id or (uid and row.message.message_uid == uid)}
++        undone = bool(copies) and copies[max(copies)] is RowVisibility.REWOUND
++        same = [(at, row) for at, row in enumerate(shown) if row.id in copies and (row.visibility is RowVisibility.ACTIVE or not undone)]
++        found = [at for at, row in same if row.id == row_id] or [at for at, _row in same]
++        return found[0] if len(found) == 1 else None
++
+     def read_page_beside(
+         self,
+         session_id: SessionId,
+@@ -416,8 +426,9 @@ class MessageReadsMixin(MessageBase):
+         tool_preview_chars: Optional[int] = None,
+         extra_whole_tool_names: frozenset[str] = frozenset(),
+     ) -> Optional[PromptPage]:
+-        slots = display_slots(self._pairs(self._backend.scope, [str(session_id)]))
+-        at = next((i for i, (_slot, (_sid, row)) in enumerate(slots) if row.id == int(row_id)), None)
++        pairs = self._pairs(self._backend.scope, [str(session_id)])
++        slots = display_slots(pairs)
++        at = self._standing_for(pairs, [row for _slot, (_sid, row) in slots], int(row_id))
+         if at is None:
+             return None
+         start, stop = (max(0, at - limit), at) if side == "older" else (at + 1, at + 1 + limit)
+diff --git a/tests/contracts/conversation/test_message_verbs_contract.py b/tests/contracts/conversation/test_message_verbs_contract.py
+index 95d6598c1e6964ddf75feebba2596b60e50a6caf..3a72c0df3e3dda47e5d5589594f4a21702ece201 100644
+--- a/tests/contracts/conversation/test_message_verbs_contract.py
++++ b/tests/contracts/conversation/test_message_verbs_contract.py
+@@ -273,6 +273,28 @@ def test_read_page_beside_continues_from_any_displayed_row(backend, scope_a):
+     assert repo.read_page_beside(OTHER, ids[0], side="newer") is None
+ 
+ 
++def test_read_page_beside_follows_a_message_compaction_stored_again(backend, scope_a):
++    ids = dialogue(backend, scope_a)
++    repo = backend.open(scope_a).messages
++
++    def carry(count: int, at: int) -> tuple[MessageId, ...]:
++        live = [m.as_openai_message() for m in repo.read_conversation(S, ConversationRequest(include_row_ids=True))]
++        repo.compact(S, [msg("[CONTEXT COMPACTION] summary", at, compressed_summary=True), *map(NewMessage.from_live, live[-count:])],
++                     carried_tail_count=count)
++        return repo.active_message_ids(S)[-count:]
++
++    held = carry(3, 11)
++    last, = carry(1, 12)
++    # CONTRACT: the row a reader holds stands for the one copy that shows its message now.
++    for row_id, copy in ((held[2], last), (ids[5], last)):
++        for side in ("older", "newer"):
++            page = repo.read_page_beside(S, row_id, side=side)
++            assert page.row_id == row_id and page.messages == repo.read_page_beside(S, copy, side=side).messages
++    assert repo.read_page_beside(S, held[1], side="newer").messages[-1].id == last
++    repo.deactivate_message(S, last)
++    assert [repo.read_page_beside(S, row_id, side="older") for row_id in (last, held[2], ids[5])] == [None] * 3
++
++
+ def test_resolve_active_row_id_follows_a_compaction_clone(backend, scope_a):
+     ids = dialogue(backend, scope_a)
+     repo = backend.open(scope_a).messages
+diff --git a/tests/hermes_cli/test_session_timeline.py b/tests/hermes_cli/test_session_timeline.py
+index c0550003ddd04a14cc96c4c83f03993bc4281847..92dbb98ceb49937b4d4d0dd44a4484aa25aca2d1 100644
+--- a/tests/hermes_cli/test_session_timeline.py
++++ b/tests/hermes_cli/test_session_timeline.py
+@@ -6,7 +6,7 @@ import pytest
+ from fastapi import FastAPI
+ from fastapi.testclient import TestClient
+ 
+-from persistence.conversation.messages import NewMessage
++from persistence.conversation.messages import NewMessage, TranscriptRead, TranscriptView
+ from persistence_assembly import open_persistence, open_persistence_reader, profile_scope
+ from tests.fixtures.storage_holder import raw_holder
+ from tests.fixtures.storage_read import transcript_rows
+@@ -582,6 +582,40 @@ def test_pages_beside_a_row_cross_a_rotated_lineage(timeline_store):
+         assert _walk(client, "timeline-tip", row_id, "newer", 2) == ids[at + 1:]
+ 
+ 
++@pytest.mark.parametrize("read", ["keyset", "projection", "continued"])
++def test_pages_beside_a_carried_row_go_on_when_the_next_compaction_replaces_it(timeline_store, read):
++    """A window can end on a copy one compaction stored and the next one put away: another row shows the message now, and
++    the pages go on from there. Taken back, the message has no place to go on from."""
++    db, client, _ = timeline_store
++    sid = "timeline-root"
++    _append_batch(db, sid, [*_turn("A", 1), *_turn("B", 3), *_turn("C", 5)])
++    if read == "continued":
++        _rotate(db, sid, "timeline-tip", [*_turn("B", 3), *_turn("C", 5)])
++        sid = "timeline-tip"
++    held = []
++    for count, at in ((3, 20), (1, 30)):
++        tail = transcript_rows(db, sid)[-count:]
++        _compact(db, sid, [{"role": "user", "content": "[CONTEXT COMPACTION] summary", "_compressed_summary": True, "timestamp": at},
++                           *({**row, "timestamp": at + n} for n, row in enumerate(tail, 1))])
++        held = held or transcript_rows(db, sid)[-count:]
++    if read == "projection":  # the walk that finds merged rows has not finished: the keyset reads stand back
++        _write_sql(db, "UPDATE message_rare_rows SET id = 9 WHERE session_id = ''")
++    listed = db.messages.read_transcript(sid, TranscriptRead(view=TranscriptView.DISPLAY, include_lineage=True))
++    shown, uids = [row.id for row in listed], [row.message_uid for row in listed]
++    assert len(held) == 3 and not {row["id"] for row in held} & set(shown)
++    for row in held:
++        at = max(n for n, uid in enumerate(uids) if uid == row["message_uid"])
++        for side, beside in (("older", shown[:at]), ("newer", shown[at + 1:])):
++            page = db.messages.read_page_beside(sid, row["id"], side=side)
++            assert page is not None and [entry.id for entry in page.messages] == beside
++            _beside(client, sid, row["id"], side, 5)
++    last = transcript_rows(db, sid)[-1]["id"]
++    db.messages.deactivate_message(sid, last)
++    for row_id in (last, held[-1]["id"]):
++        response = client.get(f"/api/sessions/{sid}/messages/around", params={"row_id": row_id, "side": "older"})
++        assert response.status_code == 404
++
++
+ def test_history_pages_leave_out_encrypted_reasoning(timeline_store):
+     db, client, _ = timeline_store
+     _append_batch(db, "timeline-root", [{"role": "user", "content": "go"}, {
