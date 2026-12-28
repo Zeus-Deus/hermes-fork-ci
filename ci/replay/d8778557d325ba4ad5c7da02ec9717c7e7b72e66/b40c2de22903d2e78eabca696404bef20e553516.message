@@ -1,0 +1,22 @@
+feat(desktop): a finished turn folds to its final reply
+
+While a turn runs, every reply stays in view. When it ends, the replies and
+activity lines before the final one fold into a single "Worked for" line.
+Opening it brings the replies back in order, with the tool lines still closed.
+
+Files, images, cards, questions, messages to other agents, failed or background
+subagents, failures nothing got past and longer earlier answers stay in view.
+A turn that was stopped, failed or cut off does not fold. One that ends while
+the reader is scrolled up waits until they are back at the end.
+
+Find in page and quote jumps open the fold that hides their target. Copy, Read
+aloud and Reply take the text in view; Copy full response has the rest.
+
+Builds on official's own "Worked for" line (6ae991d9f07, 4d7bb246464 and
+25da00bbd7e), which the classic layout keeps unchanged.
+
+Co-authored-by: Teknium <127238744+teknium1@users.noreply.github.com>
+
+Fork-Patch: desktop-fold-finished-replies
+Fork-Source: Zeus-Deus:desktop-fold-finished-replies 7be4a2fae36c87937c3e138a43f06198406b530f
+Fork-Test: red

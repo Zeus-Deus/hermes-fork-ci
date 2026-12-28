@@ -1,0 +1,125 @@
+diff --git a/apps/desktop/src/app/session/hooks/use-session-state-cache.test.tsx b/apps/desktop/src/app/session/hooks/use-session-state-cache.test.tsx
+index 2f864ce2d88693c7b5b68677f58639efbadf269b..5711237d919a83349950c3d0ace30dad1dc074ba 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-state-cache.test.tsx
++++ b/apps/desktop/src/app/session/hooks/use-session-state-cache.test.tsx
+@@ -9 +8,0 @@ import { purgeInFlightTurnJournals, resetInFlightTurnJournalStateForTests } from
+-import { type GatewayRequester, setSessionYolo } from '@/lib/yolo-session'
+@@ -23 +21,0 @@ import {
+-  $yoloActive,
+@@ -35,2 +33 @@ import {
+-  setTurnStartedAt,
+-  setYoloActive
++  setTurnStartedAt
+@@ -497,56 +493,0 @@ function Harness({ activeSessionId, onReady, selectedStoredSessionId }: HarnessP
+-describe('useSessionStateCache — per-session YOLO survives the view re-sync', () => {
+-  afterEach(() => {
+-    cleanup()
+-    setActiveSessionId(null)
+-    setYoloActive(false)
+-    $sessionStates.set({})
+-  })
+-
+-  it('keeps the confirmed flag on the focused session across a later transcript append', async () => {
+-    let cache!: Cache
+-
+-    setActiveSessionId('runtime-A')
+-    render(
+-      <Harness activeSessionId="runtime-A" onReady={value => (cache = value)} selectedStoredSessionId="stored-A" />
+-    )
+-
+-    const requestGateway = vi.fn(async () => ({ value: '1' })) as unknown as GatewayRequester
+-
+-    await act(async () => {
+-      await setSessionYolo(requestGateway, 'runtime-A', true)
+-    })
+-
+-    expect(requestGateway).toHaveBeenCalledWith('config.set', { key: 'yolo', session_id: 'runtime-A', value: '1' })
+-    expect($yoloActive.get()).toBe(true)
+-    expect($sessionStates.get()['runtime-A']?.yolo).toBe(true)
+-
+-    // What /yolo does next: appends its own "YOLO on" system line. Before the
+-    // slice carried the flag, this re-sync flipped the indicator straight off.
+-    act(() => {
+-      cache.updateSessionState('runtime-A', state => ({
+-        ...state,
+-        messages: [...state.messages, { id: 'sys-1', parts: [], role: 'system' } as ChatMessage]
+-      }))
+-    })
+-
+-    expect($yoloActive.get()).toBe(true)
+-  })
+-
+-  it("never paints a background session's toggle on the focused indicator", async () => {
+-    let cache!: Cache
+-
+-    setActiveSessionId('runtime-A')
+-    render(
+-      <Harness activeSessionId="runtime-A" onReady={value => (cache = value)} selectedStoredSessionId="stored-A" />
+-    )
+-
+-    await act(async () => {
+-      await setSessionYolo((async () => ({ value: '1' })) as unknown as GatewayRequester, 'runtime-B', true)
+-    })
+-
+-    expect($sessionStates.get()['runtime-B']?.yolo).toBe(true)
+-    expect($yoloActive.get()).toBe(false)
+-    expect(cache.sessionStateByRuntimeIdRef.current.get('runtime-B')?.yolo).toBe(true)
+-  })
+-})
+-
+diff --git a/apps/desktop/src/app/session/hooks/use-session-state-cache.ts b/apps/desktop/src/app/session/hooks/use-session-state-cache.ts
+index 6cff845e8b0f4605db4e4a1ebd5f0052d9324324..4871f41ece0aa1d96cb09d5b59cbac1d08a556b9 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-state-cache.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-state-cache.ts
+@@ -10 +9,0 @@ import { setMutableRef } from '@/lib/mutable-ref'
+-import { registerSessionYoloSliceWriter } from '@/lib/yolo-session'
+@@ -608,10 +606,0 @@ export function useSessionStateCache({
+-  // YOLO toggles (slash, ⌘K, status bar) write the session's slice through
+-  // here so the confirmed flag survives the next view re-sync.
+-  useEffect(
+-    () =>
+-      registerSessionYoloSliceWriter((sessionId, yolo) => {
+-        updateSessionState(sessionId, state => (state.yolo === yolo ? state : { ...state, yolo }))
+-      }),
+-    [updateSessionState]
+-  )
+-
+diff --git a/apps/desktop/src/lib/yolo-session.ts b/apps/desktop/src/lib/yolo-session.ts
+index 381afd96e4d86a04410d6ef492143eaec7d94930..903ad2fc8b0d303f92d385e794950a90ee19bc14 100644
+--- a/apps/desktop/src/lib/yolo-session.ts
++++ b/apps/desktop/src/lib/yolo-session.ts
+@@ -13,25 +12,0 @@ export type GatewayRequester = <T = unknown>(method: string, params?: Record<str
+-/** Writer into a session's runtime slice — `updateSessionState` from the
+- *  session-state cache owner, registered once by the wiring. */
+-export type SessionYoloSliceWriter = (sessionId: string, yolo: boolean) => void
+-
+-let sliceWriter: SessionYoloSliceWriter | null = null
+-
+-/**
+- * The cache that owns per-session runtime state registers its writer here so
+- * every YOLO toggle (slash, ⌘K, status bar, session-create) lands in the
+- * session's own slice. That slice is the authority every later
+- * `updateSessionState` re-syncs the composer atoms from
+- * (`syncRuntimeMetadataToView`) — an atom-only write let the very next
+- * transcript append (`/yolo`'s own "YOLO on" system line) flip the indicator
+- * straight back off.
+- */
+-export function registerSessionYoloSliceWriter(writer: SessionYoloSliceWriter | null): () => void {
+-  sliceWriter = writer
+-
+-  return () => {
+-    if (sliceWriter === writer) {
+-      sliceWriter = null
+-    }
+-  }
+-}
+-
+@@ -63 +37,0 @@ export async function setSessionYolo(
+-<<<<<<< ours
+@@ -70,6 +43,0 @@ export async function setSessionYolo(
+-=======
+-  sliceWriter?.(sessionId, active)
+-
+-  // A background tile's toggle must never repaint the primary's indicator.
+-  if (!sliceWriter || sessionId === $activeSessionId.get()) {
+->>>>>>> theirs

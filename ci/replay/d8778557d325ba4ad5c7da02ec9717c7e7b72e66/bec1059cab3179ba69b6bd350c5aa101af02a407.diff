@@ -1,0 +1,38 @@
+diff --git a/tests/tools/test_computer_use_double_click_button.py b/tests/tools/test_computer_use_double_click_button.py
+index 45a7507e6f2466317ad16a05229ac1a6e2f24cb4..32ff960097ed7d6d8a11889d9ce4e0a769084897 100644
+--- a/tests/tools/test_computer_use_double_click_button.py
++++ b/tests/tools/test_computer_use_double_click_button.py
+@@ -1 +1 @@
+-"""double_click sends ``button`` only when the live driver schema advertises it."""
++"""A double-click whose button the live driver schema does not take is refused as ``button_unsupported``."""
+@@ -52,4 +52,2 @@ def test_double_click_button_intent_follows_live_schema(button, button_supported
+-        if button_supported:
+-            assert args["button"] == button
+-        else:
+-            assert "button" not in args
++        assert args.get("button", "left") == button  # an implied left button may be left out
++        assert button_supported or "button" not in args
+diff --git a/tools/computer_use/cua_backend_input.py b/tools/computer_use/cua_backend_input.py
+index a293401466469293078e606b7554f02585dea7d5..8d71d9dc406acfbc99cab4de20d243e3526923a8 100644
+--- a/tools/computer_use/cua_backend_input.py
++++ b/tools/computer_use/cua_backend_input.py
+@@ -170 +170,2 @@ class _InputMixin:
+-                return _refuse(tool, f"This driver's {tool} cannot use {name} {value!r}. No input was sent.")
++                code = {"code": "button_unsupported"} if (tool, name) == ("double_click", "button") else {}
++                return _refuse(tool, f"This driver's {tool} cannot use {name} {value!r}. No input was sent.", **code)
+@@ -317 +317,0 @@ class _InputMixin:
+-<<<<<<< ours
+@@ -327,13 +326,0 @@ class _InputMixin:
+-=======
+-        # Keep single-click button routing (Surface 5 of NousResearch/hermes-agent#47072).
+-        # Double-click is left-only unless its own live schema advertises button support.
+-        button_norm = (button or "left").lower()
+-        if button_norm not in {"left", "right", "middle"}:
+-            return _refuse("click", f"unknown button {button!r} — expected left, right, middle.")
+-        tool = "double_click" if click_count == 2 else "click"
+-        if tool == "click" or self._session.supports_input_property(tool, "button"):
+-            args["button"] = button_norm
+-        elif button_norm != "left":
+-            return _refuse(tool, "The connected cua-driver double_click schema does not accept a non-left button.",
+-                           code="button_unsupported")
+->>>>>>> theirs

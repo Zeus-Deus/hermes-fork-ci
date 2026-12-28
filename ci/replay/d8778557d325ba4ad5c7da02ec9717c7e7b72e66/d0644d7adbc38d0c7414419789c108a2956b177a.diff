@@ -1,0 +1,18 @@
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
+index b1a27dbf8717c372fee40b5458fd53ca394faded..0269d1fcb804e6eab2cb7c5cdfb8b640f0ce064b 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
+@@ -143,2 +143,4 @@ export function PortalSidebarHead({ search }: { search: PortalSidebarSearch }) {
+-<<<<<<< ours
+-      <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]" data-slot="portal-sidebar-head-actions">
++      <div
++        className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
++        data-slot="portal-sidebar-head-actions"
++      >
+@@ -155,6 +156,0 @@ export function PortalSidebarHead({ search }: { search: PortalSidebarSearch }) {
+-=======
+-      <div
+-        className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
+-        data-slot="portal-sidebar-head-actions"
+-      >
+->>>>>>> theirs

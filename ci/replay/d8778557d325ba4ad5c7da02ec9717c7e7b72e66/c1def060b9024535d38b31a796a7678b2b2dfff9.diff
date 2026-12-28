@@ -1,0 +1,398 @@
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-agent-groups.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-agent-groups.tsx
+index 54fc523aa799c53dbfc898ff62fafe4304aef7d6..fad950654434f3e4f8e24a303833c3f7f22dd368 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-agent-groups.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-agent-groups.tsx
+@@ -656 +655,0 @@ function buildMachineGroups(
+-<<<<<<< ours
+@@ -663 +662,2 @@ function pinnedAgentKeys(agents: SimplifiedAgent[], roster: RosterRow[], botMeta
+-=======
++}
++
+@@ -704,25 +703,0 @@ function groupAgentSections(
+-/** Sort each machine's agents pinned-first and return the pinned agent keys. */
+-function sortPinnedGroups(
+-  groups: Map<string, MachineGroup>,
+-  roster: RosterRow[],
+-  botMeta: BotMetaSnapshot
+-): Set<string> {
+-  const pinned = new Set<string>()
+-
+-  for (const { agents: group } of groups.values()) {
+-    if (group.length > 1) {
+-      // Resolve the same owner (including aliases) as the menu that writes the pin.
+-      for (const agent of group) {
+-        if (isBotPinned(screenBotOwnFirst(agentOwner(agent), roster), botMeta)) {
+-          pinned.add(agentKey(agent))
+-        }
+-      }
+-
+-      group.sort((a, b) => Number(pinned.has(agentKey(b))) - Number(pinned.has(agentKey(a))))
+-    }
+-  }
+-
+-  return pinned
+->>>>>>> theirs
+-}
+-
+@@ -844 +818,0 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+-<<<<<<< ours
+@@ -853,2 +827 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+-=======
+-  const pinnedAgents = botMode ? sortPinnedGroups(groups, roster, botMeta) : new Set<string>()
++
+@@ -857 +829,0 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+->>>>>>> theirs
+@@ -963,12 +934,0 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+-<<<<<<< ours
+-=======
+-        children={() => (
+-          <>
+-            {/* Each row reads its agent's screen once: only for the machine the list was read from. */}
+-            {botMode && machineOrderKey(agent.connectionId) === machineOrderKey(owner) && (
+-              <AgentScreenRow agent={agent} />
+-            )}
+-            {props.renderSessions(chatsOf(agent), agent, sessionLinks)}
+-          </>
+-        )}
+->>>>>>> theirs
+@@ -992 +952 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+-        {props.renderSessions(chatsOf(agent), agent)}
++        {props.renderSessions(chatsOf(agent), agent, sessionLinks?.get(key))}
+@@ -1000,2 +960 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+-<<<<<<< ours
+-    if (!blocks?.some(block => block.id)) {
++    if (!blocks) {
+@@ -1007,3 +966 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+-    return blocks.map(block => {
+-      const id = JSON.stringify(['section', connectionId, block.id])
+-      const open = Boolean(query) || (props.expanded[id] ?? true)
++    return blocks.map(({ block, id, open }) => {
+@@ -1012,7 +968,0 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+-=======
+-    if (!blocks) {
+-      return group.map(agent => renderCard(agent, machineKey, group, machineKey, deviceOpen))
+-    }
+-
+-    return blocks.map(({ block, id, open }) => {
+->>>>>>> theirs
+@@ -1187,4 +1136,0 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+-<<<<<<< ours
+-                      renderMachineAgents(connectionId, machineKey, group, open)
+-                    ) : machine.selected && machine.state !== 'open' ? null : (
+-=======
+@@ -1192,2 +1138 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
+-                    ) : (
+->>>>>>> theirs
++                    ) : machine.selected && machine.state !== 'open' ? null : (
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-agent-sessions.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-agent-sessions.tsx
+index 67f1c1ceb06cde9e26abcc221cb854da505f07c4..a633786dd0bd67f5a0192928ccf2b833be6529f3 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-agent-sessions.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-agent-sessions.tsx
+@@ -25,0 +26 @@ import type { useAgentSidebar } from '../use-agent-sidebar'
++import type { SessionLinks } from '../use-session-links'
+@@ -136,0 +138,2 @@ interface AgentSessionsProps
++  /** Links that touch this agent's chats; absent without any. */
++  sessionLinks?: SessionLinks
+@@ -166,0 +170 @@ export const AgentSessions = memo(function AgentSessions({
++  sessionLinks,
+@@ -308,0 +313 @@ export const AgentSessions = memo(function AgentSessions({
++        sessionLinks={sessionLinks}
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx
+index fc28d2fdcc1c287806deebe1ab0a0575756f6d1a..c3a2eda76724913af1bf7dd8866333050ad0d0bb 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx
+@@ -24,0 +25,18 @@ import { makeSessionInfo } from '@/test/session-info'
++import type * as BranchCopy from './portal-branch-copy'
++
++// Every chat list and every chat row call this once per render: counting that counts renders.
++const draws = vi.hoisted(() => ({ count: 0 }))
++
++vi.mock('./portal-branch-copy', async importOriginal => {
++  const actual = await importOriginal<typeof BranchCopy>()
++
++  return {
++    ...actual,
++    usePortalBranchCopy: () => {
++      draws.count += 1
++
++      return actual.usePortalBranchCopy()
++    }
++  }
++})
++
+@@ -368,0 +387,15 @@ it('does not group explicitly archived rows or chats with no captured connection
++
++it('draws no linked chat again for news about another agent', () => {
++  const { container, links } = mount()
++  const other = makeSessionInfo({ connection_id: 'local', profile: 'other', id: 'other', title: 'Other' })
++  act(() => {
++    $sessions.set([main, worker, other])
++    links.set([{ parent, child }])
++  })
++  expect(container.querySelector('[data-linked-role="child"]')).toBeTruthy()
++  draws.count = 0
++  act(() => $sessions.set([main, worker, { ...other, last_active: other.last_active + 1 }]))
++  expect(draws.count).toBeGreaterThan(0)
++  // The other agent's list and its one row.
++  expect(draws.count).toBeLessThanOrEqual(2)
++})
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
+index d18c36b835ad948ea4f6f6f1cc38a80bc9e131e3..b7553bc857b47a5db594598b67fa347f51f6a83f 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
+@@ -793 +792,0 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+-<<<<<<< ours
+@@ -821,0 +821 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
++                  sessionLinks={sessionLinks}
+@@ -827,82 +826,0 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+-=======
+-                <div className="portal-agent-sessions">
+-                  {!showArchived && (
+-                    <PortalAgentProjects
+-                      agent={agent}
+-                      agentRoster={agents.agents}
+-                      allAgentSessionIds={allAgentSessionIds}
+-                      gatewayOpen={gatewayState === 'open'}
+-                      onNewSessionSplit={props.onNewSessionSplit}
+-                      owner={owner}
+-                      projectCounts={projectCounts}
+-                      projectFailed={projectFailed}
+-                      projectHasMore={projectHasMore}
+-                      projectHydrated={projectHydrated}
+-                      projectLoading={projectLoading}
+-                      projectLoadingMore={projectLoadingMore}
+-                      projects={agentProjects.projects}
+-                      renderChats={(projectChats, worktreeTags) => (
+-                        <FocusedSessionList
+-                          {...shared}
+-                          branchTags={worktreeTags}
+-                          searching={searching}
+-                          sessions={projectChats}
+-                        />
+-                      )}
+-                      searching={searching || statusOrArchivedFiltering}
+-                      sessionsByProject={sessionsByProject}
+-                    />
+-                  )}
+-                  <FocusedSessionList
+-                    {...shared}
+-                    // Only linked chats name their agent here. The labeler changes with every
+-                    // list update, so passing it always would re-render each unchanged row.
+-                    agentLabel={sessionLinks ? pinnedAgentLabel : undefined}
+-                    cap={{
+-                      extra: extraChats,
+-                      limit: baseLimit,
+-                      loadMore: agentLoadMore({
+-                        baseLimit,
+-                        hasMore: agentHasMore(agent),
+-                        key,
+-                        loaded: looseClusterCount,
+-                        loading: loading || loadingMore,
+-                        loadMore,
+-                        setExtraChats: setExtraChatsByAgent
+-                      }),
+-                      showAll: false,
+-                      onShowLess: () =>
+-                        setExtraChatsByAgent(current => {
+-                          const { [key]: _dropped, ...rest } = current
+-
+-                          return rest
+-                        }),
+-                      onShowMore: () =>
+-                        setExtraChatsByAgent(current => {
+-                          const remaining = Math.max(0, looseClusterCount - (baseLimit + (current[key] ?? 0)))
+-
+-                          return { ...current, [key]: (current[key] ?? 0) + computeShowMoreStep(remaining) }
+-                        }),
+-                      onToggle: () =>
+-                        setExtraChatsByAgent(current =>
+-                          (current[key] ?? 0) > 0
+-                            ? Object.fromEntries(Object.entries(current).filter(([k]) => k !== key))
+-                            : {
+-                                ...current,
+-                                [key]: Math.max(
+-                                  looseClusterCount - baseLimit,
+-                                  computeShowMoreStep(looseClusterCount - baseLimit)
+-                                )
+-                              }
+-                        )
+-                    }}
+-                    onReorder={
+-                      ordering === 'updated' || ordering === 'manual'
+-                        ? rows => setAgentChatOrder(owner, arrangeAgentChats(rows))
+-                        : undefined
+-                    }
+-                    sessionLinks={sessionLinks}
+-                    sessions={looseSessions}
+-                  />
+-                </div>
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx b/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
+index f7467007f9e239bc79f7871a48f5a778e9db6a8d..591e9dd2a3411a729e713d01effafcc1bf049c2f 100644
+--- a/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
++++ b/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
+@@ -14,0 +15 @@ import {
++  useMemo,
+@@ -593,12 +594 @@ interface SessionRowProps extends Omit<
+-<<<<<<< ours
+-  'sessions' | 'activeSessionId' | 'ambiguousIds' | 'cap' | 'contextSessions' | 'onReorder' | 'pinnedIds'
+-=======
+-  | 'sessions'
+-  | 'activeSessionId'
+-  | 'cap'
+-  | 'onReorder'
+-  | 'ambiguousIds'
+-  | 'pinnedIds'
+-  | 'contextSessions'
+-  | 'sessionLinks'
+->>>>>>> theirs
++  'sessions' | 'activeSessionId' | 'ambiguousIds' | 'cap' | 'contextSessions' | 'onReorder' | 'pinnedIds' | 'sessionLinks'
+@@ -1282,0 +1273,2 @@ interface LinkedSessionGroupProps extends SessionRowProps {
++  /** The agent each linked chat belongs to. */
++  names: SessionLinks['names']
+@@ -1285 +1277,4 @@ interface LinkedSessionGroupProps extends SessionRowProps {
+-function LinkedSessionGroup({ isAmbiguous, isPinned, linked, ...parent }: LinkedSessionGroupProps) {
++// One element for every linked row, or no row's `memo` would ever hold.
++const LINKED_MARK = <Codicon aria-hidden className="shrink-0 text-(--ui-text-tertiary)" name="git-merge" size={16} />
++
++function LinkedSessionGroup({ isAmbiguous, isPinned, linked, names, ...parent }: LinkedSessionGroupProps) {
+@@ -1292,14 +1287,20 @@ function LinkedSessionGroup({ isAmbiguous, isPinned, linked, ...parent }: Linked
+-  const toggle = (
+-    <Button
+-      aria-expanded={open}
+-      aria-label={`${open ? t.common.collapse : t.common.expand}: ${sessionTitle(parent.row)} (${linked.length})`}
+-      data-slot="session-links-toggle"
+-      onClick={event => {
+-        event.stopPropagation()
+-        setOpen(!open)
+-      }}
+-      size="icon-xs"
+-      variant="ghost"
+-    >
+-      {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+-    </Button>
++  const title = sessionTitle(parent.row)
++  const count = linked.length
++
++  const toggle = useMemo(
++    () => (
++      <Button
++        aria-expanded={open}
++        aria-label={`${open ? t.common.collapse : t.common.expand}: ${title} (${count})`}
++        data-slot="session-links-toggle"
++        onClick={event => {
++          event.stopPropagation()
++          setOpen(!open)
++        }}
++        size="icon-xs"
++        variant="ghost"
++      >
++        {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
++      </Button>
++    ),
++    [count, open, t, title]
+@@ -1310 +1311 @@ function LinkedSessionGroup({ isAmbiguous, isPinned, linked, ...parent }: Linked
+-      aria-label={sessionTitle(parent.row)}
++      aria-label={title}
+@@ -1323 +1324 @@ function LinkedSessionGroup({ isAmbiguous, isPinned, linked, ...parent }: Linked
+-              linkedAgent={parent.agentLabel?.(row) || defaultAgentDisplayName(row.profile || 'default')}
++              linkedAgent={names.get(row)}
+@@ -1325,3 +1326 @@ function LinkedSessionGroup({ isAmbiguous, isPinned, linked, ...parent }: Linked
+-              linkMarker={
+-                <Codicon aria-hidden className="shrink-0 text-(--ui-text-tertiary)" name="git-merge" size={16} />
+-              }
++              linkMarker={LINKED_MARK}
+@@ -1562,0 +1562 @@ export function SimplifiedSessionList({
++            names={sessionLinks!.names}
+diff --git a/apps/desktop/src/app/chat/sidebar/simplified-session-pin-drop.test.tsx b/apps/desktop/src/app/chat/sidebar/simplified-session-pin-drop.test.tsx
+index ed37c984369c67bd44418073926faf5cfb86e793..89c504ddbf823e896ba57984fd5742b3f46b2984 100644
+--- a/apps/desktop/src/app/chat/sidebar/simplified-session-pin-drop.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/simplified-session-pin-drop.test.tsx
+@@ -232 +232 @@ it.each(['parent', 'child'])('rejects a pending pin when the dragged row becomes
+-  const sessionLinks = { children: new Map([[parent, [child]]]), nested: new Set([child]) }
++  const sessionLinks = { children: new Map([[parent, [child]]]), names: new Map(), nested: new Set([child]) }
+@@ -244 +244 @@ it('still pins a linked chat by explicit menu choice', async () => {
+-  const sessionLinks = { children: new Map([[chats[1], [chats[2]]]]), nested: new Set([chats[2]]) }
++  const sessionLinks = { children: new Map([[chats[1], [chats[2]]]]), names: new Map(), nested: new Set([chats[2]]) }
+diff --git a/apps/desktop/src/app/chat/sidebar/use-session-links.ts b/apps/desktop/src/app/chat/sidebar/use-session-links.ts
+index 66fc6d49fc1f70f587ec8a0d800ea31d72054621..d6d1946c17bbf8383358fbdefa99a135e895c847 100644
+--- a/apps/desktop/src/app/chat/sidebar/use-session-links.ts
++++ b/apps/desktop/src/app/chat/sidebar/use-session-links.ts
+@@ -3 +3 @@ import { computed } from 'nanostores'
+-import { useMemo } from 'react'
++import { useMemo, useState } from 'react'
+@@ -7,0 +8,2 @@ import type { SessionInfo } from '@/hermes'
++import { createKeeper, sameMap } from '@/lib/keep-identical'
++import { sameList } from '@/lib/same-props'
+@@ -16,0 +19 @@ import { machineOrderKey } from '@/store/portal-agent-order'
++import { defaultAgentDisplayName } from '@/store/profile'
+@@ -20 +23 @@ import { groupPortalBranches } from './portal/portal-branch-groups'
+-import { agentKey, machineDisclosure, sessionAgentKey, type useSimplifiedAgents } from './use-simplified-agents'
++import { agentKey, machineDisclosure, sessionAgentKey, sessionAgentLabeler, type useSimplifiedAgents } from './use-simplified-agents'
+@@ -158,0 +162,20 @@ function resolveClaims(
++/** What links do to one agent's list. */
++export interface SessionLinks {
++  /** Linked chats under each of the agent's own chats. */
++  children: ReadonlyMap<SessionInfo, SessionInfo[]>
++  /** The agent's name for every chat in `children`. */
++  names: ReadonlyMap<SessionInfo, string>
++  /** The agent's own chats that are shown under another chat. */
++  nested: ReadonlySet<SessionInfo>
++}
++
++function sameLinks(a: SessionLinks, b: SessionLinks): boolean {
++  return (
++    sameList([...a.nested], [...b.nested]) &&
++    sameMap(a.names, b.names) &&
++    sameList([...a.children.keys()], [...b.children.keys()]) &&
++    [...a.children].every(([parent, linked]) => sameList(linked, b.children.get(parent) ?? []))
++  )
++}
++
++/** Links by `agentKey`: an agent no link touches has no entry, so its list is handed nothing. */
+@@ -161,0 +185 @@ function projectLinks(
++  nameOf: (row: SessionInfo) => string,
+@@ -163,0 +188,13 @@ function projectLinks(
++  const byAgent = new Map<
++    string,
++    { children: Map<SessionInfo, SessionInfo[]>; names: Map<SessionInfo, string>; nested: Set<SessionInfo> }
++  >()
++
++  const linksOf = (row: SessionInfo) => {
++    const key = sessionAgentKey(row, scope.agents.owner)
++    const links = byAgent.get(key) ?? { children: new Map(), names: new Map(), nested: new Set() }
++    byAgent.set(key, links)
++
++    return links
++  }
++
+@@ -166,3 +202,0 @@ function projectLinks(
+-  const children = new Map<SessionInfo, SessionInfo[]>()
+-  const nested = new Set<SessionInfo>()
+-
+@@ -171,4 +205,4 @@ function projectLinks(
+-      const siblings = children.get(parent) ?? []
+-      siblings.push(child)
+-      children.set(parent, siblings)
+-      nested.add(child)
++      const { children, names } = linksOf(parent)
++      children.set(parent, [...(children.get(parent) ?? []), child])
++      names.set(child, nameOf(child))
++      linksOf(child).nested.add(child)
+@@ -178 +212 @@ function projectLinks(
+-  return { children, nested }
++  return byAgent
+@@ -181,2 +214,0 @@ function projectLinks(
+-export type SessionLinks = ReturnType<typeof projectLinks>
+-
+@@ -186,0 +219,2 @@ export function useSessionLinks({ agents, ambiguousIds, expanded, projects, sear
++  // The sidebar renders for every answer of every agent: hand an agent the object it had while its links are the same.
++  const [keep] = useState(() => createKeeper<string, SessionLinks>(sameLinks))
+@@ -194,0 +229,2 @@ export function useSessionLinks({ agents, ambiguousIds, expanded, projects, sear
++    const labelOf = sessionAgentLabeler(agents.agents, agents.owner)
++    const nameOf = (row: SessionInfo) => labelOf(row) || defaultAgentDisplayName(row.profile || 'default')
+@@ -196,2 +232,2 @@ export function useSessionLinks({ agents, ambiguousIds, expanded, projects, sear
+-    return (foldedAgents: ReadonlySet<string>) => projectLinks(claims, scope, foldedAgents)
+-  }, [agents, ambiguousIds, expanded, hidden, links, projects, roster, searching])
++    return (foldedAgents: ReadonlySet<string>) => keep(projectLinks(claims, scope, nameOf, foldedAgents))
++  }, [agents, ambiguousIds, expanded, hidden, keep, links, projects, roster, searching])

@@ -1,0 +1,29 @@
+diff --git a/agent/title_generator.py b/agent/title_generator.py
+index 4b76ccecb8477fd4b3f9e73033102d674a63122a..5f59d9ac25dedba0578de8eeb151b92378b1145e 100644
+--- a/agent/title_generator.py
++++ b/agent/title_generator.py
+@@ -140,16 +139,0 @@ _TITLE_PROMPT_TEMPLATE = (
+-<<<<<<< ours
+-    "You name chat sessions. Given the user's opening message, write a title "
+-    "that lets them find this conversation again in a list.\n\n"
+-    "Rules:\n"
+-    "- 3 to 7 words, sentence case (capitalize only the first word and proper nouns).\n"
+-    "- Name what the user wants DONE, not that they asked a question.\n"
+-    "- Start with the subject. Skip lead-ins such as Investigate, Review, or Check status of.\n"
+-    "- Keep technical terms, filenames, numbers, and error codes exact, but never use a long ID from a link.\n"
+-    "- Drop filler words: the, this, my, a, an.\n"
+-    "- No trailing punctuation, no quotes, no tool names, no 'Title:' prefix.\n"
+-    "- Never answer the message. Name it.\n"
+-    "- Always produce something, even for a bare greeting.\n"
+-    "- Set needs_context to true when the message only points at something you cannot see (a link, an ID, an "
+-    "attachment, 'this') and does not say what it is about. A login or error page is not the topic. "
+-    "Otherwise, and for a greeting, set it to false.\n"
+-=======
+@@ -162 +146 @@ _TITLE_PROMPT_TEMPLATE = (
+-    "- Keep names, filenames, versions and error codes exact. Omit secrets.\n"
++    "- Keep names, filenames, versions and error codes exact, but never use a long ID from a link. Omit secrets.\n"
+@@ -167 +151,3 @@ _TITLE_PROMPT_TEMPLATE = (
+->>>>>>> theirs
++    "- Set needs_context to true when the message only points at something you cannot see (a link, an ID, an "
++    "attachment, 'this') and does not say what it is about. A login or error page is not the topic. "
++    "Otherwise, and for a greeting, set it to false.\n"

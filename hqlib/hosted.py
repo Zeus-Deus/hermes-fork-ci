@@ -73,6 +73,16 @@ RETIRED = {
      '8b6566003816acd8d4a893d57acae1d5c876f06a'): 'the official model picker offers Persistent on every row that supports it',
     ('bfc3c81caa2837c53baa6930c3c9a458b1c0acc0', '45bd20e8b3263f3425668ab3452dade275a163ed',
      '340a797c07292c1cba327aaeddcd46f0dce98a0e'): 'the official level is chosen before the first message',
+    # v1.1.2 merged these four Persistent fixes itself and closed two gaps on top of them. relay-persistent-mode
+    # and relay-persistent-catalog stay: official does not offer the level on a custom endpoint.
+    ('d8778557d325ba4ad5c7da02ec9717c7e7b72e66', 'c1def060b9024535d38b31a796a7678b2b2dfff9',
+     'c139af34cfe883a14ce27d176606efb4c07bfbdb'): 'official turns Persistent off when the endpoint refuses it',
+    ('d8778557d325ba4ad5c7da02ec9717c7e7b72e66', 'c1def060b9024535d38b31a796a7678b2b2dfff9',
+     '4feee8ca9d12cda02dfdd3ae191d8964d234b695'): 'official names the clock tool only when the request has it',
+    ('d8778557d325ba4ad5c7da02ec9717c7e7b72e66', 'c1def060b9024535d38b31a796a7678b2b2dfff9',
+     '81937069d841f75b512440ac3e314a023301fec8'): 'official keeps side requests out of Persistent',
+    ('d8778557d325ba4ad5c7da02ec9717c7e7b72e66', 'c1def060b9024535d38b31a796a7678b2b2dfff9',
+     '58438d751a9944c04f41737d53d08b42f18dc1b5'): 'official sends the ordinary effort where Persistent is not offered',
 }
 
 

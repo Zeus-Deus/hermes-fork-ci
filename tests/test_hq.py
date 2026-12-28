@@ -236,6 +236,24 @@ class TestReplay(Lab):
         self.assertEqual(sum(1 for key in hosted.RETIRED if key[:2] == (base, seed)), 3)
         self.assertTrue(all(isinstance(why, str) and why.strip() for why in hosted.RETIRED.values()))
 
+    def test_only_the_four_persistent_fixes_official_merged_retire_on_the_v1_1_2_pair(self):
+        from hqlib import hosted
+
+        base = 'd8778557d325ba4ad5c7da02ec9717c7e7b72e66'
+        seed = 'c1def060b9024535d38b31a796a7678b2b2dfff9'
+        gone = ['c139af34cfe883a14ce27d176606efb4c07bfbdb',
+                '4feee8ca9d12cda02dfdd3ae191d8964d234b695',
+                '81937069d841f75b512440ac3e314a023301fec8',
+                '58438d751a9944c04f41737d53d08b42f18dc1b5']
+        for patch_sha in gone:
+            with self.subTest(patch=patch_sha):
+                self.assertTrue(hosted.retired(base, seed, patch_sha))
+                for args in [('0' * 40, seed, patch_sha), (base, '0' * 40, patch_sha),
+                             ('4f19896848cf7d09d934ec99c12f1c2e6c7de6ec', seed, patch_sha)]:
+                    self.assertFalse(hosted.retired(*args))
+        self.assertFalse(hosted.retired(base, seed, '0' * 40))
+        self.assertEqual(sum(1 for key in hosted.RETIRED if key[:2] == (base, seed)), len(gone))
+
     def test_hosted_repair_requires_both_exact_trees_and_preserves_source(self):
         from hqlib import hosted
 

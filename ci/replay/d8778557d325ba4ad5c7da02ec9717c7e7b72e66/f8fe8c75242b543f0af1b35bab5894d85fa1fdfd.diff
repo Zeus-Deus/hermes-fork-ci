@@ -1,0 +1,2390 @@
+diff --git a/apps/desktop/src/app/chat/chat-identity-chip.test.tsx b/apps/desktop/src/app/chat/chat-identity-chip.test.tsx
+index a8fd95c690e1e3af923e9d4abdc14d4dd876a43b..825722e07f49a03bac0d69cd274f6807be6b9049 100644
+--- a/apps/desktop/src/app/chat/chat-identity-chip.test.tsx
++++ b/apps/desktop/src/app/chat/chat-identity-chip.test.tsx
+@@ -13,0 +14 @@ import {
++  $contextSuggestions,
+@@ -110,0 +112 @@ describe('floating chat identity chip', () => {
++    $contextSuggestions.set([])
+@@ -127,0 +130 @@ describe('floating chat identity chip', () => {
++    $contextSuggestions.set([])
+diff --git a/apps/desktop/src/app/chat/composer/hooks/use-composer-draft.test.tsx b/apps/desktop/src/app/chat/composer/hooks/use-composer-draft.test.tsx
+index 4621c4ce551cf36fa8ccf4095388665b5ecb7b5e..7f3b2bc8ce92abdd0f006bcf9f57cfca992de3ac 100644
+--- a/apps/desktop/src/app/chat/composer/hooks/use-composer-draft.test.tsx
++++ b/apps/desktop/src/app/chat/composer/hooks/use-composer-draft.test.tsx
+@@ -621,21 +620,0 @@ describe('useComposerDraft — same-draft scope rekey preserves only the focused
+-  it('leaves the document selection alone when switching between empty drafts', () => {
+-    const view = renderDraft('lineage-root')
+-    const editor = view.draft.editorRef.current!
+-    const selected = editor.ownerDocument.createTextNode('selected outside the composer')
+-    editor.ownerDocument.body.append(selected)
+-
+-    try {
+-      editor.blur()
+-      markActiveComposer('main')
+-      const selection = window.getSelection()!
+-      selection.setBaseAndExtent(selected, 0, selected, selected.length)
+-      expect(selection.toString()).toBe(selected.data)
+-      view.rerender('runtime-tip')
+-
+-      expect(selection.toString()).toBe(selected.data)
+-      expect(editor.hasAttribute('data-empty')).toBe(true)
+-    } finally {
+-      selected.remove()
+-    }
+-  })
+-
+diff --git a/apps/desktop/src/app/chat/composer/hooks/use-composer-draft.ts b/apps/desktop/src/app/chat/composer/hooks/use-composer-draft.ts
+index 1ff59ee99cdcefff64c384cf3ef7b1d2af71dafd..84f6a52d8826b8f182c36950313dcc8c3996cd04 100644
+--- a/apps/desktop/src/app/chat/composer/hooks/use-composer-draft.ts
++++ b/apps/desktop/src/app/chat/composer/hooks/use-composer-draft.ts
+@@ -236 +235,0 @@ export function useComposerDraft({
+-<<<<<<< ours
+@@ -276,34 +274,0 @@ export function useComposerDraft({
+-=======
+-      // Scope changes commonly restore an empty draft over an empty editor
+-      // (possibly with its placeholder <br>). Setting the selection here steals
+-      // it from other controls and forces layout of the departing transcript.
+-      if (editor && preserveFocusedCaret && !next && !composerPlainText(editor)) {
+-        editor.dataset.empty = ''
+-      } else if (editor) {
+-        // A durable-scope rekey can repaint the SAME unsent draft while this
+-        // editor remains the browser's active element and another composer
+-        // temporarily owns the focus-routing bus. Preserve that native caret
+-        // across the text-node replacement, but only for an unchanged draft:
+-        // programmatic inserts/restores keep their existing "caret to end"
+-        // semantics.
+-        const caretOffset =
+-          preserveFocusedCaret &&
+-          visibleRef.current &&
+-          document.activeElement === editor &&
+-          !isElementInHiddenPane(editor) &&
+-          composerPlainText(editor) === next
+-            ? caretOffsetInEditor(editor)
+-            : null
+-
+-        renderComposerContents(editor, next, { trailingCommitted: true })
+-
+-        if (caretOffset !== null) {
+-          placeCaretAtOffset(editor, Math.min(caretOffset, composerPlainText(editor).length))
+-        } else if (visibleRef.current && getActiveComposer('caret') === target && !isElementInHiddenPane(editor)) {
+-          // Selection is document-global: a keep-alive composer in a hidden tab
+-          // may repaint when its background session updates, but moving its caret
+-          // here steals the selection from the visible composer without changing
+-          // document.activeElement. The foreground then still looks focused while
+-          // printable keydowns produce no input.
+-          placeCaretEnd(editor)
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/composer/rich-editor.ts b/apps/desktop/src/app/chat/composer/rich-editor.ts
+index 7e12a90f35d1c154b817cf9b7546fcbc4d8adc54..ab7dc66a6b157cd95fa58419e6707f8f38456cac 100644
+--- a/apps/desktop/src/app/chat/composer/rich-editor.ts
++++ b/apps/desktop/src/app/chat/composer/rich-editor.ts
+@@ -691 +690,0 @@ export function placeCaretEnd(element: HTMLElement) {
+-<<<<<<< ours
+@@ -711,11 +710,3 @@ export function placeCaretEnd(element: HTMLElement) {
+-  const range = document.createRange()
+-
+-  range.selectNodeContents(element)
+-  range.collapse(false)
+-  selection?.removeAllRanges()
+-  selection?.addRange(range)
+-=======
+-  // Clearing and then re-adding a range forces two selection updates over
+-  // the dirty transcript on a chat switch. Collapse directly to the same
+-  // boundary, after the last child (including a chip or trailing break).
+-  const selection = element.ownerDocument.getSelection()
++  // Clearing and then re-adding a range forces two selection updates over the
++  // dirty transcript on a chat switch. Collapse straight to the end, and not at
++  // all when the caret is there. Read off the range: `isCollapsed` forces layout.
+@@ -722,0 +714 @@ export function placeCaretEnd(element: HTMLElement) {
++  const current = selection?.rangeCount === 1 ? selection.getRangeAt(0) : null
+@@ -724,2 +716,2 @@ export function placeCaretEnd(element: HTMLElement) {
+-  if (selection && (!selection.isCollapsed || selection.focusNode !== element || selection.focusOffset !== end)) {
+-    selection.collapse(element, end)
++  if (!current?.collapsed || current.startContainer !== element || current.startOffset !== end) {
++    selection?.collapse(element, end)
+@@ -728 +719,0 @@ export function placeCaretEnd(element: HTMLElement) {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/free-tier-surface.ts b/apps/desktop/src/app/chat/free-tier-surface.ts
+index 1e63ac8ddfff4b0173199df14f43b9d4cf657587..4d923e022dd116051804f86da7518a50d7526357 100644
+--- a/apps/desktop/src/app/chat/free-tier-surface.ts
++++ b/apps/desktop/src/app/chat/free-tier-surface.ts
+@@ -22,2 +22 @@ export function useFreeTierChatSurface(
+-  surfaceConnectionId: null | string | undefined,
+-  location: { pathname: string; search: string }
++  surfaceConnectionId: null | string | undefined
+@@ -25 +23,0 @@ export function useFreeTierChatSurface(
+-<<<<<<< ours
+@@ -27,2 +24,0 @@ export function useFreeTierChatSurface(
+-=======
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/index.test.tsx b/apps/desktop/src/app/chat/index.test.tsx
+index 670fc746b5382c3137bb082ac620448ce7f0cfd2..16c7fefd96791e70ce9288d62d2e17c67e1ae648 100644
+--- a/apps/desktop/src/app/chat/index.test.tsx
++++ b/apps/desktop/src/app/chat/index.test.tsx
+@@ -13,0 +14 @@ import {
++  $contextSuggestions,
+@@ -99,0 +101 @@ describe('ChatView render isolation', () => {
++    $contextSuggestions.set([])
+@@ -115,0 +118 @@ describe('ChatView render isolation', () => {
++    $contextSuggestions.set([])
+diff --git a/apps/desktop/src/app/chat/index.tsx b/apps/desktop/src/app/chat/index.tsx
+index 2a1bfcd80b24f61dacde0f7e70142653801e11fa..41e5bd97c2eee3a2be943611430939168116a712 100644
+--- a/apps/desktop/src/app/chat/index.tsx
++++ b/apps/desktop/src/app/chat/index.tsx
+@@ -570 +570 @@ export const ChatView = memo(function ChatView(props: ChatViewProps) {
+-      {view.kind === 'primary' ? <RoutedChat {...props} /> : <ChatViewContent {...props} />}
++      {view.kind === 'primary' ? <PrimaryChat {...props} /> : <ChatViewContent {...props} />}
+@@ -587,3 +587,11 @@ function sessionHasHistory(sessions: ReturnType<typeof $sessions.get>, id: null
+-// Subscribing inside ChatViewContent wakes every retained tile on every navigation.
+-function RoutedChat(props: ChatViewProps) {
+-  const { pathname, search } = useLocation()
++// The launch and the new chat's draft are the primary chat's alone. Reading them
++// inside ChatViewContent wakes every retained tile whenever the draft is replaced.
++function PrimaryChat(props: ChatViewProps) {
++  const view = useSessionView()
++
++  const launch = useLaunchDraft({
++    activeSessionId: useStore(view.$runtimeId),
++    isPrimary: true,
++    messagesEmpty: useStore(view.$messagesEmpty),
++    selectedSessionId: useStore(view.$storedId)
++  })
+@@ -591 +599 @@ function RoutedChat(props: ChatViewProps) {
+-  return <ChatViewContent {...props} pathname={pathname} search={search} />
++  return <ChatViewContent {...props} {...launch} />
+@@ -605,2 +613,2 @@ const ChatViewContent = memo(function ChatViewContent({
+-  pathname = '',
+-  search = '',
++  freshDraftReady = false,
++  reopening = false,
+@@ -636,5 +644 @@ const ChatViewContent = memo(function ChatViewContent({
+-<<<<<<< ours
+-}: ChatViewProps) {
+-=======
+-}: ChatViewProps & { pathname?: string; search?: string }) {
+->>>>>>> theirs
++}: ChatViewProps & Partial<ReturnType<typeof useLaunchDraft>>) {
+@@ -647 +651 @@ const ChatViewContent = memo(function ChatViewContent({
+-  const location = useSurfaceLocation(isPrimary)
++  const { pathname } = useSurfaceLocation(isPrimary)
+@@ -671,4 +674,0 @@ const ChatViewContent = memo(function ChatViewContent({
+-<<<<<<< ours
+-=======
+-
+->>>>>>> theirs
+@@ -680,4 +679,0 @@ const ChatViewContent = memo(function ChatViewContent({
+-<<<<<<< ours
+-  const freshDraftKey = useStore($freshDraftKey)
+-=======
+-  const freshDraftReady = useStoreSelector($freshDraftReady, ready => isPrimary && ready)
+@@ -687 +682,0 @@ const ChatViewContent = memo(function ChatViewContent({
+->>>>>>> theirs
+@@ -702 +696,0 @@ const ChatViewContent = memo(function ChatViewContent({
+-  const { freshDraftReady, reopening } = useLaunchDraft({ activeSessionId, isPrimary, messagesEmpty, selectedSessionId })
+@@ -770 +764 @@ const ChatViewContent = memo(function ChatViewContent({
+-  const chatOwner = useFreeTierChatSurface(isPrimary, selectedSessionId, composerScope.connectionId, { pathname, search })
++  const chatOwner = useFreeTierChatSurface(isPrimary, selectedSessionId, composerScope.connectionId)
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-click-renders.test.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-click-renders.test.tsx
+index 2174ea0b49fa290884fdc476a8e59b5c341b3d3d..12e9d8f212ee36a4b44ca60a1ad9e280a39c5df0 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-click-renders.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-click-renders.test.tsx
+@@ -152 +151,0 @@ describe('PortalSidebar session click', () => {
+-<<<<<<< ours
+@@ -154 +152,0 @@ describe('PortalSidebar session click', () => {
+-=======
+@@ -156 +153,0 @@ describe('PortalSidebar session click', () => {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/sidebar/session-actions-menu.test.tsx b/apps/desktop/src/app/chat/sidebar/session-actions-menu.test.tsx
+index 7f10fbf42187d8662a062e068d8b17baadefe0e6..393402ecd5507dc1a82070f904eda437ad1e9850 100644
+--- a/apps/desktop/src/app/chat/sidebar/session-actions-menu.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/session-actions-menu.test.tsx
+@@ -74 +74 @@ vi.mock('@/components/pane-shell/tree/store', async importOriginal => {
+-    treeTabCloseTargets: vi.fn(() => ({ all: 0, others: 0, right: 0 }))
++    treeTabCloseTargets: vi.fn(() => null)
+@@ -272 +271,0 @@ describe('SessionActionsMenu', () => {
+-<<<<<<< ours
+@@ -291,19 +289,0 @@ describe('SessionActionsMenu', () => {
+-=======
+-  it('reads close targets on opening the menu, not when each background tab renders', async () => {
+-    const targets = vi.mocked(treeTabCloseTargets)
+-    targets.mockClear()
+-    render(
+-      <SessionContextMenu sessionId="s1" surface="tab" tabPaneId="pane-1" title="My session">
+-        <button type="button">First tab</button>
+-      </SessionContextMenu>
+-    )
+-    expect(targets).not.toHaveBeenCalled()
+-
+-    // The order changed while the menu was closed: there's now a sibling on the left only.
+-    targets.mockReturnValueOnce({ all: 2, others: 1, right: 0 })
+-    fireEvent.contextMenu(screen.getByRole('button', { name: 'First tab' }))
+-    const right = await screen.findByRole('menuitem', { name: 'Close to the right' })
+-    expect(targets).toHaveBeenCalledWith('pane-1')
+-    expect(right.getAttribute('aria-disabled')).toBe('true')
+-    expect(screen.getByRole('menuitem', { name: 'Close others' }).getAttribute('aria-disabled')).not.toBe('true')
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/sidebar/session-actions-menu.tsx b/apps/desktop/src/app/chat/sidebar/session-actions-menu.tsx
+index 7dc7004e78da847ed23e32ae8146f81a41934fed..d2b35cc070f6cf5e5d5a50d3210f3555d97b2857 100644
+--- a/apps/desktop/src/app/chat/sidebar/session-actions-menu.tsx
++++ b/apps/desktop/src/app/chat/sidebar/session-actions-menu.tsx
+@@ -29 +29 @@ import { renameSession } from '@/hermes'
+-import { type Translations, useI18n } from '@/i18n'
++import { useI18n } from '@/i18n'
+@@ -536 +535,0 @@ function openInNewTabMenuItem({
+-<<<<<<< ours
+@@ -561,110 +559,0 @@ function useSessionActions({
+-=======
+-function tabActionItems(t: Translations, paneId?: string, onClose?: () => void): ActionItemSpec[] {
+-  const items: ActionItemSpec[] = []
+-  const add = (icon: string, label: string, select: () => void, disabled = false) => {
+-    items.push({
+-      disabled,
+-      icon,
+-      label,
+-      onSelect: () => {
+-        triggerHaptic('selection')
+-        select()
+-      }
+-    })
+-  }
+-
+-  if (paneId) {
+-    add('refresh', t.zones.reload, () => reloadTreePane(paneId))
+-  }
+-
+-  if (onClose) {
+-    add('close', t.common.close, onClose)
+-  }
+-
+-  if (paneId) {
+-    const { all, others, right } = treeTabCloseTargets(paneId)
+-    add('close-all', t.zones.closeOthers, () => closeOtherTreeTabs(paneId), !others)
+-    add('arrow-right', t.zones.closeToRight, () => closeTreeTabsToRight(paneId), !right)
+-    add(
+-      'clear-all',
+-      t.zones.closeAll,
+-      () => {
+-        // Persist-close tiles first, or Bot Mode rehydrates them (#94137).
+-        closeAllOpenSessionTiles(paneId)
+-        closeAllTreeTabs(paneId)
+-      },
+-      !all
+-    )
+-  }
+-
+-  return items
+-}
+-
+-function archiveAndDeleteItems(
+-  t: Translations,
+-  { archived, onArchive, onDelete, title }: Pick<SessionActions, 'archived' | 'onArchive' | 'onDelete' | 'title'>
+-): ActionItemSpec[] {
+-  const r = t.sidebar.row
+-
+-  // DANGER — put it away / destroy it (delete stays last, destructive-red).
+-  return [
+-    {
+-      disabled: !onArchive,
+-      // Already archived (the Archived view): the same verb restores the row
+-      // instead of re-archiving it (#98813). The wiring dispatches the shared
+-      // onArchive callback to the restore path based on the row's state. No
+-      // unarchive codicon exists, so the restore item carries the ArchiveOff
+-      // glyph the Settings → Archived Chats restore button already uses.
+-      icon: archived ? undefined : 'archive',
+-      iconNode: archived ? <ArchiveOff className="size-3.5" /> : undefined,
+-      label: archived ? r.unarchive : r.archive,
+-      onSelect: () => {
+-        triggerHaptic('selection')
+-        onArchive?.()
+-      }
+-    },
+-    {
+-      className: 'text-destructive focus:text-destructive',
+-      disabled: !onDelete,
+-      icon: 'trash',
+-      label: t.common.delete,
+-      onSelect: () => {
+-        triggerHaptic('warning')
+-
+-        // Deleting is irreversible (the CLI path asks y/N; the desktop used to
+-        // fire instantly on click). Gate it behind an explicit confirm — see
+-        // #61470. The dialog owns the delete call, so every surface that routes
+-        // through this menu (sidebar rows, tab menus, the chat header) gets the
+-        // guard for free.
+-        if (onDelete) {
+-          // The question lives in the shell-level confirm() host, not this
+-          // menu: the sidebar unmounts at the narrow breakpoint, and a dialog
+-          // owned here would vanish mid-resize. The host keeps it open.
+-          void confirm({
+-            busyLabel: r.deleting,
+-            confirmLabel: t.common.delete,
+-            description: r.deleteDesc(title),
+-            destructive: true,
+-            doneLabel: r.deleted,
+-            onConfirm: async () => onDelete(),
+-            title: r.deleteTitle
+-          })
+-        }
+-      },
+-      variant: 'destructive'
+-    }
+-  ]
+-}
+-
+-interface SessionActionItemsProps extends SessionActions {
+-  kit: MenuKit
+-  onRename: () => void
+-}
+-
+-// Every mounted tab and sidebar row owns a menu. Read their action state only
+-// inside the menu's presence boundary: even a closed tab used to scan its
+-// entire group for close targets on every switch.
+-function SessionActionItems({
+-  kit,
+-  onRename,
+->>>>>>> theirs
+@@ -689 +578 @@ function SessionActionItems({
+-}: SessionActionItemsProps) {
++}: SessionActions) {
+@@ -699 +587,0 @@ function SessionActionItems({
+-<<<<<<< ours
+@@ -711,4 +598,0 @@ function SessionActionItems({
+-=======
+-  const actionScope = sessionActionScope(ownerRoute, profile, ambientOnly, scope.profile)
+-  const isRemote = useStore($connection)?.mode === 'remote'
+->>>>>>> theirs
+@@ -805 +689,2 @@ function SessionActionItems({
+-              onRename()
++              suppressCloseFocusRef.current = true
++              setRenameOpen(true)
+@@ -866 +750,0 @@ function SessionActionItems({
+-<<<<<<< ours
+@@ -963,3 +846,0 @@ function SessionActionItems({
+-=======
+-  const tabItems = surface === 'tab' ? tabActionItems(t, tabPaneId, onClose) : []
+->>>>>>> theirs
+@@ -967 +848,23 @@ function SessionActionItems({
+-  const dangerItems = archiveAndDeleteItems(t, { archived, onArchive, onDelete, title })
++        // Deleting is irreversible (the CLI path asks y/N; the desktop used to
++        // fire instantly on click). Gate it behind an explicit confirm — see
++        // #61470. The dialog owns the delete call, so every surface that routes
++        // through this menu (sidebar rows, tab menus, the chat header) gets the
++        // guard for free.
++        if (onDelete) {
++          // The question lives in the shell-level confirm() host, not this
++          // menu: the sidebar unmounts at the narrow breakpoint, and a dialog
++          // owned here would vanish mid-resize. The host keeps it open.
++          void confirm({
++            busyLabel: r.deleting,
++            confirmLabel: t.common.delete,
++            description: r.deleteDesc(title),
++            destructive: true,
++            doneLabel: r.deleted,
++            onConfirm: async () => onDelete(),
++            title: r.deleteTitle
++          })
++        }
++      },
++      variant: 'destructive'
++    }
++  ]
+@@ -969 +871,0 @@ function SessionActionItems({
+-<<<<<<< ours
+@@ -1044,73 +945,0 @@ function SessionActionItems({
+-=======
+-  return (
+-    <>
+-      {openItems.map(item => renderActionItem(kit, item))}
+-      {openItems.length > 0 && <kit.Separator />}
+-      {identityItems.map(item => renderActionItem(kit, item))}
+-      <kit.Sub>
+-        <kit.SubTrigger disabled={!sessionId}>
+-          <Codicon name="symbol-color" size="0.875rem" />
+-          <span>{t.sidebar.projects.menuAppearance}</span>
+-        </kit.SubTrigger>
+-        <kit.SubContent className="p-2">
+-          <SessionColorSwatches sessionId={sessionId} />
+-        </kit.SubContent>
+-      </kit.Sub>
+-      <CopyButton
+-        appearance={kit.copyAppearance}
+-        disabled={!sessionId}
+-        errorMessage={r.copyIdFailed}
+-        iconClassName="size-3.5 text-current"
+-        key={r.copyId}
+-        label={r.copyId}
+-        onCopyError={err => notifyError(err, r.copyIdFailed)}
+-        text={sessionId}
+-      />
+-      <kit.Separator />
+-      {workItems.map(item => renderActionItem(kit, item))}
+-      <kit.Sub>
+-        <kit.SubTrigger disabled={!sessionId || (!portal && !actionScope.ambient)}>
+-          <Codicon name="folder" size="0.875rem" />
+-          <span>{t.sidebar.projects.moveToProject}</span>
+-        </kit.SubTrigger>
+-        <kit.SubContent>
+-          {portal ? (
+-            <PortalMoveToProjectItems
+-              kit={kit}
+-              ownerRoute={ownerRoute}
+-              profile={profile}
+-              sessionId={sessionId}
+-              title={title}
+-            />
+-          ) : (
+-            <MoveToProjectItems kit={kit} profile={profile} sessionId={sessionId} />
+-          )}
+-        </kit.SubContent>
+-      </kit.Sub>
+-      {tabItems.length > 0 && (
+-        <>
+-          <kit.Separator />
+-          {tabItems.map(item => renderActionItem(kit, item))}
+-        </>
+-      )}
+-      {extraItems?.(kit)}
+-      <kit.Separator />
+-      {dangerItems.map(item => renderActionItem(kit, item))}
+-      {onHideTabBar && (
+-        <>
+-          <kit.Separator />
+-          {renderActionItem(kit, {
+-            disabled: false,
+-            icon: 'eye-closed',
+-            label: r.hideTabBar,
+-            onSelect: () => {
+-              triggerHaptic('selection')
+-              onHideTabBar()
+-            }
+-          })}
+-        </>
+-      )}
+-    </>
+-  )
+-}
+->>>>>>> theirs
+@@ -1118,11 +946,0 @@ function SessionActionItems({
+-function useSessionActions(actions: SessionActions) {
+-  const { ownerRoute, profile, renameable = true, sessionId, title } = actions
+-  // Rename outlives the menu. Suppress only the close that opens the dialog,
+-  // so Radix doesn't return focus to the row and consume Space or arrow keys.
+-  const [renameOpen, setRenameOpen] = useState(false)
+-  const suppressCloseFocusRef = useRef(false)
+-  const onRename = () => {
+-    suppressCloseFocusRef.current = true
+-    setRenameOpen(true)
+-  }
+-  const renderItems = (kit: MenuKit) => <SessionActionItems {...actions} kit={kit} onRename={onRename} />
+diff --git a/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx b/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
+index 99c820cb8a21fa18066ee59fee9393d3a27d0773..8d1e30f189fea433b2cc61eca124776fabece371 100644
+--- a/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
++++ b/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
+@@ -579,5 +579 @@ interface SessionRowProps extends Omit<
+-<<<<<<< ours
+-  'sessions' | 'activeSessionId' | 'cap' | 'contextSessions' | 'onReorder'
+-=======
+-  'sessions' | 'activeSessionId' | 'cap' | 'onReorder' | 'ambiguousIds' | 'pinnedIds' | 'contextSessions'
+->>>>>>> theirs
++  'sessions' | 'activeSessionId' | 'ambiguousIds' | 'cap' | 'contextSessions' | 'onReorder' | 'pinnedIds'
+@@ -1242 +1237,0 @@ export function SimplifiedSessionList({
+-<<<<<<< ours
+@@ -1246,2 +1240,0 @@ export function SimplifiedSessionList({
+-=======
+-  contextSessions,
+@@ -1249 +1241,0 @@ export function SimplifiedSessionList({
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/sidebar/use-agent-sidebar.ts b/apps/desktop/src/app/chat/sidebar/use-agent-sidebar.ts
+index 0d5b667a9de0d1ea75a35759764f894ecc33f301..64dc6135addbea9ef35f53a3ea64740218ec2719 100644
+--- a/apps/desktop/src/app/chat/sidebar/use-agent-sidebar.ts
++++ b/apps/desktop/src/app/chat/sidebar/use-agent-sidebar.ts
+@@ -2,10 +2 @@ import { useStore } from '@nanostores/react'
+-import {
+-  type ComponentProps,
+-  type SetStateAction,
+-  useCallback,
+-  useEffect,
+-  useLayoutEffect,
+-  useMemo,
+-  useRef,
+-  useState
+-} from 'react'
++import { type ComponentProps, type SetStateAction, useCallback, useEffect, useMemo, useState } from 'react'
+@@ -397 +387,0 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
+-<<<<<<< ours
+@@ -454,34 +443,0 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
+-=======
+-  const ambiguousIds = useMemo(() => ambiguousSessionIds([...all, ...rows], ambientOwner), [all, ambientOwner, rows])
+-  // Rows invoke these at event time. Keep their props steady as the draft
+-  // list changes, but use the last committed search, writer and resume route.
+-  const rowActions = useRef({ resume: props.onResumeSession, update: updateRow })
+-  useLayoutEffect(() => {
+-    rowActions.current = { resume: props.onResumeSession, update: updateRow }
+-  })
+-  const onResumeSession = useCallback((id: string, row?: SessionInfo) => {
+-    if (row?.provisional) {
+-      openProvisionalChat(row.id)
+-
+-      return
+-    }
+-
+-    rowActions.current.resume(id, row)
+-  }, [])
+-  const onUpdate = useCallback((row: SessionInfo, field: 'pinned' | 'unread', value: boolean) => {
+-    void rowActions.current.update(row, field, value)
+-  }, [])
+-  const shared = {
+-    contextSessions: all,
+-    searching: Boolean(query.trim()),
+-    markArchived: !showArchived,
+-    pinnedIds,
+-    pinPending: pinWrites.pending,
+-    onResumeSession,
+-    onDeleteSession: props.onDeleteSession,
+-    onArchiveSession: props.onArchiveSession,
+-    onBranchSession: props.onBranchSession,
+-    ambiguousIds,
+-    onUpdate
+-  }
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/contrib/route-cover.test.tsx b/apps/desktop/src/app/contrib/route-cover.test.tsx
+index 01ea83794af743c04fd750b08ae4550982764969..ca100b868cdc01c334dd9505ea3670928bfa4991 100644
+--- a/apps/desktop/src/app/contrib/route-cover.test.tsx
++++ b/apps/desktop/src/app/contrib/route-cover.test.tsx
+@@ -4,5 +4 @@ import { MemoryRouter, Route, useNavigate } from 'react-router'
+-<<<<<<< ours
+-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+-=======
+-import { afterEach, expect, it, onTestFinished } from 'vitest'
+->>>>>>> theirs
++import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+diff --git a/apps/desktop/src/app/contrib/route-cover.tsx b/apps/desktop/src/app/contrib/route-cover.tsx
+index e364c7fc5e75433521f62c83777b7024ed53d982..b37440b2500ca946211112ff95d77b91bae16493 100644
+--- a/apps/desktop/src/app/contrib/route-cover.tsx
++++ b/apps/desktop/src/app/contrib/route-cover.tsx
+@@ -179 +179 @@ export function LayoutTreeCover({ children }: { children: ReactNode }) {
+-    <CoveredRegion className="portal-workspace-frame flex min-h-0 min-w-0 flex-1" covered={covered} slot="layout-cover">
++    <CoveredRegion className="flex min-h-0 min-w-0 flex-1" covered={covered} slot="layout-cover">
+diff --git a/apps/desktop/src/app/contrib/wiring-background-queue-drain.test.tsx b/apps/desktop/src/app/contrib/wiring-background-queue-drain.test.tsx
+index 384a6f761890966cfc8b1fc935be6f46a68edb55..faf1065ecd7dee340e970b5e72c953f177c7553b 100644
+--- a/apps/desktop/src/app/contrib/wiring-background-queue-drain.test.tsx
++++ b/apps/desktop/src/app/contrib/wiring-background-queue-drain.test.tsx
+@@ -194,24 +193,0 @@ describe('ContribWiring background queue: independent remote owner', () => {
+-  it('does not request file completions just because a chat became active', async () => {
+-    $gatewayState.set('open')
+-    render(
+-      <MemoryRouter>
+-        <QueryClientProvider client={queryClient}>
+-          <ContribWiring>{null}</ContribWiring>
+-        </QueryClientProvider>
+-      </MemoryRouter>
+-    )
+-
+-    await act(async () => {
+-      $activeSessionId.set('rt-remote')
+-      $selectedStoredSessionId.set('stored-remote')
+-    })
+-
+-    expect(fixture.ambientRequest).not.toHaveBeenCalledWith('complete.path', expect.anything())
+-    expect(fixture.remoteRequest).not.toHaveBeenCalledWith(
+-      'remote-healthy',
+-      'worker',
+-      'complete.path',
+-      expect.anything()
+-    )
+-  })
+-
+diff --git a/apps/desktop/src/app/redesign/portal-artwork.css b/apps/desktop/src/app/redesign/portal-artwork.css
+index 4daf0a34190c3242dfcf4980a89d058a100c6c89..ddcf156f5659da998215027ffdf650ee6ccd7783 100644
+--- a/apps/desktop/src/app/redesign/portal-artwork.css
++++ b/apps/desktop/src/app/redesign/portal-artwork.css
+@@ -63 +62,0 @@
+-<<<<<<< ours
+@@ -87,8 +85,0 @@
+-=======
+-  /* Only Light Ascend uses this value. Changing an inherited property on the
+-     root on every route change otherwise restyles the entire covered chat. */
+-  :root[data-shell='portal']:not(.dark):not([data-custom-skin])[data-artwork-light='ascend'][data-sessions-docked]:not(
+-      [data-route-covered]
+-    ) {
+-    --artwork-sidebar-docked: 1;
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/redesign/portal-controls.css b/apps/desktop/src/app/redesign/portal-controls.css
+index b8bda39877d35a3ed592207d26d8f4b73da8b702..7d7bcc75277919dd9e0e547c58432c4c69883267 100644
+--- a/apps/desktop/src/app/redesign/portal-controls.css
++++ b/apps/desktop/src/app/redesign/portal-controls.css
+@@ -799 +798,0 @@
+-<<<<<<< ours
+@@ -815,48 +813,0 @@
+-=======
+-   Library) a generous 14px hit lane with an 8px visual pill, always-visible resting contrast,
+-   and track end-margins that stay clear of the 15px rounded frame corners, Electron's Linux
+-   frameless resize corners, and the self-drawn window caption cluster.
+-   Keep the page ancestors separate: Blink can then reject the scrollbar rules
+-   for a whole chat without walking up from every message and syntax token. */
+-:root[data-shell='portal'] [data-page-surface] ::-webkit-scrollbar,
+-:root[data-shell='portal'] [data-zone-page] ::-webkit-scrollbar {
+-  width: var(--portal-page-scrollbar-size);
+-  height: var(--portal-page-scrollbar-size);
+-}
+-
+-:root[data-shell='portal'] [data-page-surface] ::-webkit-scrollbar-thumb,
+-:root[data-shell='portal'] [data-zone-page] ::-webkit-scrollbar-thumb {
+-  border: 0.1875rem solid transparent;
+-  background-color: var(--portal-stroke-control);
+-  background-clip: content-box;
+-}
+-
+-:root[data-shell='portal'] [data-page-surface] :hover::-webkit-scrollbar-thumb,
+-:root[data-shell='portal'] [data-zone-page] :hover::-webkit-scrollbar-thumb {
+-  background-color: var(--ui-text-quaternary);
+-}
+-
+-:root[data-shell='portal'] [data-page-surface] ::-webkit-scrollbar-thumb:is(:hover, :active),
+-:root[data-shell='portal'] [data-zone-page] ::-webkit-scrollbar-thumb:is(:hover, :active) {
+-  background-color: var(--ui-text-secondary);
+-}
+-
+-:root[data-shell='portal']
+-  [data-page-surface]
+-  [data-slot='overlay-main']
+-  > [data-slot='settings-content']
+-  > div::-webkit-scrollbar-track {
+-  margin-block-end: var(--portal-radius-frame);
+-}
+-
+-:root[data-shell='portal']
+-  [data-page-surface]
+-  :is(.agent-page-scroll, .agent-directory-scroll, .page-stage[data-scrolls], .page-scroll)::-webkit-scrollbar-track {
+-  margin-block: var(--portal-radius-frame);
+-}
+-
+-/* Under self-drawn caption controls (Windows/Linux/WSLg), full-height desktop page scrollers start
+-   their track below the fixed 48px - □ × cluster so the thumb at scroll-top never sits behind the
+-   Close button or Electron's top-right frameless resize corner. Compact (<640px) surfaces are
+-   already offset below the 34px caption bar by portal-shell.css. */
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/redesign/portal-floating.css b/apps/desktop/src/app/redesign/portal-floating.css
+index 5b627921e80b3c2052c8121c229697114c7b88b1..d98ace729cc2f70735ba803e4da8af6d55da0ac0 100644
+--- a/apps/desktop/src/app/redesign/portal-floating.css
++++ b/apps/desktop/src/app/redesign/portal-floating.css
+@@ -387 +386,0 @@
+-<<<<<<< ours
+@@ -393,8 +391,0 @@
+-=======
+-   footer out and is left alone. Anchor :has() to a dedicated shell attribute:
+-   data-slot alone occurs throughout every transcript, so Blink cannot reject
+-   the footer search early on unrelated divs. */
+-:root[data-shell='portal']
+-  [data-dialog-shell]
+-  > div:not([class~='p-0']):has(
+->>>>>>> theirs
+@@ -603 +593,0 @@
+-<<<<<<< ours
+@@ -610,8 +599,0 @@
+-=======
+-    [data-dialog-shell]
+-    > div:not([class~='p-0']):has(> [data-slot='dialog-footer'], > :last-child > [data-slot='dialog-footer']),
+-  :root[data-shell='portal']
+-    [data-dialog-shell]
+-    > div:not([class~='p-0'])
+-    > :last-child:has(> [data-slot='dialog-footer']) {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/redesign/portal-shell.css b/apps/desktop/src/app/redesign/portal-shell.css
+index d2b5b4e765946aa26eacae3f815506a98128acaa..c3b006952e2eb42d75fa8066466945a8b2be273a 100644
+--- a/apps/desktop/src/app/redesign/portal-shell.css
++++ b/apps/desktop/src/app/redesign/portal-shell.css
+@@ -80,7 +79,0 @@
+-  /* The full-window image scrim intercepts every press above this isolated stacking context.
+-     Keep the frame's inherited hit testing stable instead of restyling the transcript and tab
+-     strip twice. This must not apply to menus without a scrim, or to the compact layout. */
+-  :root[data-shell='portal'][data-media-lightbox] body[data-scroll-locked] .portal-workspace-frame {
+-    pointer-events: auto;
+-  }
+-
+@@ -2180 +2172,0 @@ html[data-hermes-desktop-host='browser'][data-shell='portal'][data-portal-safe-a
+-<<<<<<< ours
+@@ -2182,3 +2173,0 @@ html[data-hermes-desktop-host='browser'][data-shell='portal'][data-portal-safe-a
+-=======
+-:root[data-shell='portal'] [data-slot='bot_chat_empty'] .wordmark > :first-child {
+->>>>>>> theirs
+@@ -2190 +2178,0 @@ html[data-hermes-desktop-host='browser'][data-shell='portal'][data-portal-safe-a
+-<<<<<<< ours
+@@ -2192,3 +2179,0 @@ html[data-hermes-desktop-host='browser'][data-shell='portal'][data-portal-safe-a
+-=======
+-:root[data-shell='portal'] [data-slot='bot_chat_empty'] .wordmark > :first-child > * {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+index e114f09ac328a4718826768b0eacd39ad70a68b7..2e96ed16cc1a2be6e38528bc92892013be2c39d6 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+@@ -211 +210,0 @@ import { tileWorkspaceScope } from './tile-workspace-scope'
+-<<<<<<< ours
+@@ -213,6 +211,0 @@ import { createPersistedDisplayTranscriptProvenance, withoutTranscriptProvenance
+-=======
+-import {
+-  createPersistedDisplayTranscriptProvenance,
+-  withoutTranscriptProvenance
+-} from './transcript-provenance'
+->>>>>>> theirs
+@@ -245,5 +238 @@ import {
+-<<<<<<< ours
+-import { applyWarmEntryMessages, resolveWarmPaintMessages } from './warm-resume'
+-=======
+-import { paintWarmPreview, readyLiveResumeRow } from './warm-resume'
+->>>>>>> theirs
++import { applyWarmEntryMessages, readyLiveResumeRow, resolveWarmPaintMessages } from './warm-resume'
+@@ -1262 +1250,0 @@ export function useSessionActions({
+-<<<<<<< ours
+@@ -1269,18 +1257 @@ export function useSessionActions({
+-      const storedForProfile = await resolveStoredSession(storedSessionId, ownerRoute)
+-=======
+-      const listedStored = ownerLookupSessionRows().find(session => sessionMatchesStoredId(session, storedSessionId))
+-      const entryScope = transcriptRestScope(ownerRoute, listedStored, ambientConnectionId)
+-      const hoistedColdPrefetch = startHoistedTranscriptPrefetch(storedSessionId, entryScope, {
+-        authoritativeSnapshot: options?.authoritativeSnapshot,
+-        warmAtEntry: warmAtEntry !== null,
+-        watchWindow: isWatchWindow()
+-      })
+-      // The click-time read paints when it lands, not when the gateway swap below settles.
+-      const closeEarlyReadPaint = paintEarlyRead(
+-        provisional,
+-        ownerRoute || listedStored?.profile ? entryScope : undefined,
+-        hoistedColdPrefetch,
+-        listedStored?.id
+-      )
+-      const preview = paintWarmPreview(foregroundIsTarget ? undefined : warmAtEntry?.state, listedStored, entryScope)
+-      const ready = readyLiveResumeRow(preview, capturedOwner, options?.authoritativeSnapshot)
++      const ready = readyLiveResumeRow(warmPaintMessages ? warmAtEntry?.state : undefined, capturedOwner, options?.authoritativeSnapshot)
+@@ -1288 +1258,0 @@ export function useSessionActions({
+->>>>>>> theirs
+@@ -1306 +1276,3 @@ export function useSessionActions({
+-      if (!ready) {
++      if (ready) {
++        closeEarlyReadPaint()
++      } else {
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/warm-resume.ts b/apps/desktop/src/app/session/hooks/use-session-actions/warm-resume.ts
+index 178c69b485864952c2a25d6f1a67921aa9809719..92ab00bc54a41d03a2453c7a2c535cd7f3396411 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/warm-resume.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/warm-resume.ts
+@@ -1,3 +0,0 @@
+-<<<<<<< ours
+-import type { ChatMessage } from '@/lib/chat-messages'
+-=======
+@@ -4,0 +2 @@ import type { SessionInfo } from '@/hermes'
++import type { ChatMessage } from '@/lib/chat-messages'
+@@ -9 +6,0 @@ import { $showAllProfiles, normalizeProfileKey } from '@/store/profile'
+-import { setMessages } from '@/store/session'
+@@ -11 +7,0 @@ import type { SessionProfileRoute } from '@/store/session-request-router'
+-import type { TranscriptTailScope } from '@/store/transcript-tail-cache'
+@@ -13 +8,0 @@ import { isWatchWindow } from '@/store/windows'
+->>>>>>> theirs
+@@ -21 +16 @@ import {
+-<<<<<<< ours
++import { cachedSessionRow } from './utils'
+@@ -57,27 +51,0 @@ export function applyWarmEntryMessages(
+-=======
+-import { cachedSessionRow } from './utils'
+-
+-/** A warm cache without persisted-display provenance can be just the
+- * compressed runtime tail (#73646). Never flash it before history arrives. */
+-export function paintWarmPreview(
+-  state: ClientSessionState | undefined,
+-  listed: SessionInfo | undefined,
+-  scope: TranscriptTailScope | undefined
+-): ClientSessionState | undefined {
+-  if (!state?.storedSessionId || !listed) {
+-    return undefined
+-  }
+-
+-  const expected = createPersistedDisplayTranscriptProvenance({
+-    lineageRootId: listed._lineage_root_id ?? null,
+-    scope,
+-    storedSessionId: state.storedSessionId
+-  })
+-
+-  if (!hasPersistedDisplayTranscriptProvenance(state, expected)) {
+-    return undefined
+-  }
+-
+-  setMessages(state.messages)
+-
+-  return state
+@@ -126 +93,0 @@ export function readyLiveResumeRow(
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/types.ts b/apps/desktop/src/app/types.ts
+index 0be26cdffe212a2452bb32d0d6360594c2dd857a..eaa3c1ff2634df83397d03bd54ba297c92db5b71 100644
+--- a/apps/desktop/src/app/types.ts
++++ b/apps/desktop/src/app/types.ts
+@@ -7,0 +8,6 @@ import type { SessionMessage, UsageStats } from '@/types/hermes'
++export interface ContextSuggestion {
++  text: string
++  display: string
++  meta?: string
++}
++
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list.test.ts b/apps/desktop/src/components/assistant-ui/thread/list.test.ts
+index 6ae7f098fd9722305844291506bcd4b177b69dcf..7558a67dd72dbae4bd3ffef85eb1f2b7e233d31e 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list.test.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/list.test.ts
+@@ -8,0 +9 @@ import {
++  hasTranscriptTextSelection,
+@@ -14,0 +16,2 @@ import {
++  resolveThreadScrollTarget,
++  RUN_START_SNAP_THRESHOLD_PX,
+@@ -15,0 +19 @@ import {
++  shouldSnapOnRunStart,
+@@ -20,2 +23,0 @@ import { shouldAnchorBeforePrepend } from './prepend-anchor'
+-import { hasTranscriptTextSelection, resolveThreadScrollTarget } from './use-reader-hold'
+-import { RUN_START_SNAP_THRESHOLD_PX, shouldSnapOnRunStart } from './use-thread-run-start-snap'
+@@ -435,10 +437,2 @@ describe('hasTranscriptTextSelection', () => {
+-    const selection = window.getSelection()!
+-    expect(selection.isCollapsed).toBe(false)
+-    const collapsed = vi.spyOn(selection, 'isCollapsed', 'get')
+-
+-    try {
+-      expect(hasTranscriptTextSelection(transcript)).toBe(false)
+-      expect(collapsed).not.toHaveBeenCalled()
+-    } finally {
+-      collapsed.mockRestore()
+-    }
++    expect(window.getSelection()!.isCollapsed).toBe(false)
++    expect(hasTranscriptTextSelection(transcript)).toBe(false)
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list.tsx b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+index 4984f0de1c199d21ce113fe7aa69c7141126db39..96dfe3723d8dbb55426fedbe30591e6504123822 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+@@ -59,4 +58,0 @@ import { TranscriptOpening } from './transcript-opening'
+-<<<<<<< ours
+-import { resolveShowEarlierAction, useTranscriptWindow } from './transcript-window'
+-import { SettledTurnAuiGate } from './turn-aui-gate'
+-=======
+@@ -64 +60 @@ import { matchesTranscriptOwner, resolveShowEarlierAction, useTranscriptWindow }
+->>>>>>> theirs
++import { SettledTurnAuiGate } from './turn-aui-gate'
+@@ -77 +72,0 @@ import { useThreadBottomFollow } from './use-thread-bottom-follow'
+-<<<<<<< ours
+@@ -79,2 +73,0 @@ import { hasInlineEditor, isScrollbarThumbDragging, useThreadResizePin } from '.
+-=======
+-import { hasInlineEditor, useThreadResizePin } from './use-thread-resize-pin'
+@@ -82 +74,0 @@ import { shouldSnapOnRunStart, useThreadRunStartSnap } from './use-thread-run-st
+->>>>>>> theirs
+@@ -88,0 +81,3 @@ import { FoldToggleContext, WorkFoldAnchor } from './work-fold-anchor'
++export { hasTranscriptTextSelection, resolveThreadScrollTarget } from './use-reader-hold'
++export { RUN_START_SNAP_THRESHOLD_PX, shouldSnapOnRunStart } from './use-thread-run-start-snap'
++
+@@ -202,64 +196,0 @@ export const transcriptBackfillFrameCount = (
+-<<<<<<< ours
+-// Browsers may quantize a requested scrollTop to a nearby device-pixel
+-// boundary. use-stick-to-bottom otherwise compares the lower actual value to
+-// the integer target forever, re-requesting the same instant scroll every
+-// frame. Treat a subpixel remainder as achieved; larger gaps still follow new
+-// streamed content normally.
+-const SCROLL_TARGET_EPSILON_PX = 0.5
+-
+-// True while the user holds a non-collapsed text selection inside the
+-// transcript. use-stick-to-bottom only pauses for a selection while the mouse
+-// button is still down — a selection that persists after mouse-up must also
+-// pin the viewport, or streaming growth yanks it out from under the user
+-// (#115464). A collapsed caret (or a selection outside the transcript, e.g.
+-// in the composer) never pins.
+-export function hasTranscriptTextSelection(scrollElement?: Element | null): boolean {
+-  if (typeof document === 'undefined') {
+-    return false
+-  }
+-
+-  const selection = document.getSelection()
+-
+-  // Check DOM range collapse before `selection.isCollapsed`: in Blink,
+-  // `DOMSelection.isCollapsed` triggers a synchronous style/layout update on a
+-  // dirty transcript even when the caret is collapsed in the composer.
+-  if (
+-    !selection ||
+-    selection.rangeCount === 0 ||
+-    (selection.rangeCount === 1 && selection.getRangeAt(0).collapsed) ||
+-    selection.isCollapsed
+-  ) {
+-    return false
+-  }
+-
+-  if (!scrollElement) {
+-    return true
+-  }
+-
+-  const { anchorNode, focusNode } = selection
+-
+-  return Boolean((anchorNode && scrollElement.contains(anchorNode)) || (focusNode && scrollElement.contains(focusNode)))
+-}
+-
+-export const resolveThreadScrollTarget: GetTargetScrollTop = (targetScrollTop, { scrollElement }) => {
+-  if (hasTranscriptTextSelection(scrollElement)) {
+-    return scrollElement.scrollTop
+-  }
+-
+-  const currentScrollTop = scrollElement.scrollTop
+-  const remaining = targetScrollTop - currentScrollTop
+-
+-  return remaining >= 0 && remaining <= SCROLL_TARGET_EPSILON_PX ? currentScrollTop : targetScrollTop
+-}
+-
+-/** Near-bottom slack for a run-start snap. Wider than the subpixel epsilon
+- *  use-stick-to-bottom uses for resize follow — a follow-up sent a line or two
+- *  off the bottom should still track, but a reader in history must not yank. */
+-export const RUN_START_SNAP_THRESHOLD_PX = 64
+-
+-export function shouldSnapOnRunStart(remainingPx: number, thresholdPx = RUN_START_SNAP_THRESHOLD_PX): boolean {
+-  return remainingPx < thresholdPx
+-}
+-
+-=======
+->>>>>>> theirs
+@@ -453 +383,0 @@ interface TurnRowProps {
+-<<<<<<< ours
+@@ -455 +384,0 @@ interface TurnRowProps {
+-=======
+@@ -457 +385,0 @@ interface TurnRowProps {
+->>>>>>> theirs
+@@ -490 +417,0 @@ interface TurnRowProps {
+-<<<<<<< ours
+@@ -493 +420 @@ interface TurnRowProps {
+-const TurnRow = memo(function TurnRow({ beforeFork, components, estimatedHeightPx, group, resetKey, virtualized }: TurnRowProps) {
++const TurnRow = memo(function TurnRow({ beforeFork, components, estimatedHeightPx, followedByPrompt, group, resetKey, virtualized }: TurnRowProps) {
+@@ -501,3 +427,0 @@ const TurnRow = memo(function TurnRow({ beforeFork, components, estimatedHeightP
+-=======
+-const TurnRow = memo(function TurnRow({ components, followedByPrompt, group, resetKey, virtualized }: TurnRowProps) {
+->>>>>>> theirs
+@@ -515 +438,0 @@ const TurnRow = memo(function TurnRow({ components, followedByPrompt, group, res
+-<<<<<<< ours
+@@ -523,0 +447,5 @@ const TurnRow = memo(function TurnRow({ components, followedByPrompt, group, res
++          ) : followedByPrompt ? (
++            // A newest page can start in the previous answer. Use the same
++            // work log as when its prompt is loaded, rather than mounting every
++            // completed tool and folding it only when the reader scrolls up.
++            <ResponseMessages components={components} ids={gateIds} key={group.id} />
+@@ -529,18 +456,0 @@ const TurnRow = memo(function TurnRow({ components, followedByPrompt, group, res
+-=======
+-        {group.kind === 'turn' ? (
+-          <div
+-            className="composer-human-ai-pair-container relative flex min-w-0 flex-col gap-(--conversation-turn-gap)"
+-            data-slot="aui_turn-pair"
+-          >
+-            <ResponseMessages components={components} ids={group.ids} />
+-          </div>
+-        ) : followedByPrompt ? (
+-          // A newest page can start in the previous answer. Use the same
+-          // work log as when its prompt is loaded, rather than mounting every
+-          // completed tool and folding it only when the reader scrolls up.
+-          <ResponseMessages components={components} ids={[group.id]} key={group.id} />
+-        ) : (
+-          // Keep the outer row, but never reuse a lookup bound to a retired live id (#167358).
+-          <ThreadPrimitive.Unstable_MessageById components={components} key={group.id} messageId={group.id} />
+-        )}
+->>>>>>> theirs
+@@ -994,2 +904,3 @@ function useTranscriptStructure() {
+-  const heightSignature = useAuiState(s =>
+-    s.thread.messages.map(message => messageHeightEntry(message.content)).join(',')
++
++  const heightSignature = useTranscriptSelector(({ messages }) =>
++    messages.map(message => messageHeightEntry(message.content)).join(',')
+@@ -1006 +917 @@ function useTranscriptStructure() {
+-  return { empty, groups, identitySignature, structuralSignature, weightSignature }
++  return { empty, groups, heightSignature, identitySignature, structuralSignature, weightSignature }
+@@ -1019 +930,2 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-  const { empty, groups, identitySignature, structuralSignature, weightSignature } = useTranscriptStructure()
++  const { empty, groups, heightSignature, identitySignature, structuralSignature, weightSignature } =
++    useTranscriptStructure()
+@@ -1026,7 +938 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+-  const { hold, onFoldToggle, reading, stick, isAtBottom, scrollToBottomUnlessSelecting } = useReaderHold(
+-    isHistorical, resolveThreadScrollTarget, hasTranscriptTextSelection
+-  )
+-=======
+-  const { hold, reading, stick, isAtBottom, scrollToBottomUnlessSelecting } = useReaderHold(isHistorical)
+->>>>>>> theirs
++  const { hold, onFoldToggle, reading, stick, isAtBottom, scrollToBottomUnlessSelecting } = useReaderHold(isHistorical)
+@@ -1252 +1157,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+@@ -1254 +1158,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-=======
+@@ -1256 +1159,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+->>>>>>> theirs
+@@ -1411,5 +1313,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+-    const initialAppliedTop = applyTarget(el, initialMetrics)
+-    const initialScrollTop = initialAppliedTop ?? el.scrollTop
+-    restoreCommit.markApplied(initialMetrics.scrollHeight)
+-=======
+@@ -1423,2 +1321,3 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-    applyTarget(el, initialMetrics)
+->>>>>>> theirs
++    const initialAppliedTop = applyTarget(el, initialMetrics)
++    const initialScrollTop = initialAppliedTop ?? el.scrollTop
++    restoreCommit.markApplied(initialMetrics.scrollHeight)
+@@ -1512,4 +1410,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-        // The selection check above can force layout. Change the viewport's
+-        // visibility only after the final read, before this frame paints.
+-        releaseSwitching()
+-
+@@ -1518,0 +1414 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
++      // Change the viewport's visibility only after this frame's final read.
+@@ -1882 +1777,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+@@ -1884,2 +1779 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-    const capturedAnchor = restoreFromBottomRef.current
+-=======
++
+@@ -1892,8 +1786 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-    const el = scrollRef.current
+-    const restoreFromBottom = prependLandingFromBottom(
+-      restoreFromBottomRef.current,
+-      liveScrollStateRef.current,
+-      restoreFromBottomRef.current == null ? 0 : (el?.clientHeight ?? 0),
+-      { settled: loadSettledRef.current, target: loadTargetRef.current }
+-    )
+->>>>>>> theirs
++    const capturedAnchor = restoreFromBottomRef.current
+@@ -1902,2 +1788,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-    // Paging below must test reachability against this viewport too.
+-    restoreFromBottomRef.current = restoreFromBottom
+@@ -1905 +1789,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+@@ -1909,5 +1793 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-    if (!appliedInCommit && paneVisible && (restoreFromBottom == null || liveScrollStateRef.current.kind === 'bottom')) {
+-=======
+-    // Apply load intent in the commit, without spending an unchanged anchor.
+-    if (restoreFromBottom == null || liveScrollStateRef.current.kind === 'bottom') {
+->>>>>>> theirs
++    if (!appliedInCommit && (restoreFromBottom == null || liveScrollStateRef.current.kind === 'bottom')) {
+@@ -1932,4 +1812,6 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+-    // renderBudget covers DOM pages; groups.length covers store-window expands.
+-  }, [applyRestoreRef, loadTargetRef, scrollRef, renderBudget, restoreCommit, structuralSignature, paneVisible])
+-=======
++
++    // Paging below must test reachability against this viewport too. A held
++    // scrollbar thumb keeps the captured anchor its release is checked against.
++    if (!isScrollbarThumbDragging(el)) {
++      restoreFromBottomRef.current = restoreFromBottom
++    }
+@@ -1938,2 +1820 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-  }, [applyRestoreRef, loadTargetRef, scrollRef, renderBudget, structuralSignature, paneVisible, branch.visibleIndex, olderAvailable])
+->>>>>>> theirs
++  }, [applyRestoreRef, loadTargetRef, scrollRef, renderBudget, restoreCommit, structuralSignature, paneVisible, branch.visibleIndex, olderAvailable])
+@@ -2017 +1897,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+@@ -2019 +1898,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-=======
+@@ -2021 +1899,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/prepend-anchor.ts b/apps/desktop/src/components/assistant-ui/thread/prepend-anchor.ts
+index 0fed3c743429a79cea0d62e9d349bb3961586e27..96e35938c7b0fc22e11a067eb3933ec28b676547 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/prepend-anchor.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/prepend-anchor.ts
+@@ -48 +48 @@ export function resolvePrependAnchorLanding(
+-  const clientHeight = el && anchored != null && shouldAnchorBeforePrepend(load.settled, load.target) ? el.clientHeight : 0
++  const clientHeight = el && anchored != null ? el.clientHeight : 0
+diff --git a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+index d1afbceb74b4743839cbd971454b68817765a449..cd6cdbcae837cc9889c22d1460880ec17e3472b0 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+@@ -188,4 +188,3 @@ export const ResponseMessages = memo(
+-<<<<<<< ours
+-    const signature = useAuiState(s => {
+-      const receipted = receiptRows(s.thread.messages, message => responseMessageRole(message) === 'user')
+-      const resolved = ids.map(id => messageById(s.thread.messages, id))
++    const signature = useTranscriptSelector(({ messages }) => {
++      const receipted = receiptRows(messages, message => responseMessageRole(message) === 'user')
++      const resolved = ids.map(id => messageById(messages, id))
+@@ -203,8 +201,0 @@ export const ResponseMessages = memo(
+-=======
+-    const signature = useTranscriptSelector(({ messages }) => {
+-      const receipted = receiptRows(messages, message => responseMessageRole(message) === 'user')
+-
+-      return JSON.stringify(
+-        ids.flatMap(id => {
+-          const message = messageById(messages, id)
+->>>>>>> theirs
+@@ -468,3 +459,2 @@ function useTurnWorkFolds(ids: readonly string[], promptId?: string): readonly S
+-<<<<<<< ours
+-  const signature = useAuiState(s => {
+-    const runningTail = s.thread.isRunning ? s.thread.messages.at(-1)?.id : undefined
++  const signature = useTranscriptSelector(({ isRunning, messages }) => {
++    const runningTail = isRunning ? messages.at(-1)?.id : undefined
+@@ -472,2 +462,2 @@ function useTurnWorkFolds(ids: readonly string[], promptId?: string): readonly S
+-    const promptMessage = promptId ? messageById(s.thread.messages, promptId) : undefined
+-    const resolved = ids.map(id => messageById(s.thread.messages, id))
++    const promptMessage = promptId ? messageById(messages, promptId) : undefined
++    const resolved = ids.map(id => messageById(messages, id))
+@@ -486 +476 @@ function useTurnWorkFolds(ids: readonly string[], promptId?: string): readonly S
+-    const next = responseTurnWorkFoldSignature(s.thread.messages, ids, promptId, tailInGroup)
++    const next = responseTurnWorkFoldSignature(messages, ids, promptId, tailInGroup)
+@@ -491,5 +480,0 @@ function useTurnWorkFolds(ids: readonly string[], promptId?: string): readonly S
+-=======
+-  const signature = useTranscriptSelector(({ isRunning, messages }) =>
+-    responseTurnWorkFoldSignature(messages, ids, promptId, isRunning ? messages.at(-1)?.id : undefined)
+-  )
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/timeline-idle.test.tsx b/apps/desktop/src/components/assistant-ui/thread/timeline-idle.test.tsx
+index f681437fca5692ddb748582b0ac898fcb9f8f597..187863c41d4f5ef4bf6677e5935c7a66db827d98 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/timeline-idle.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/timeline-idle.test.tsx
+@@ -5 +4,0 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+-import { RootTooltipProvider, Tip, TIP_SKIP_DELAY_MS } from '@/components/ui/tooltip'
+@@ -130,84 +128,0 @@ describe('ThreadTimeline idle work', () => {
+-
+-  it('shares one warm preview with other ticks and toolbar controls without moving focus', async () => {
+-    messages = transcript(6)
+-    renderTimeline(
+-      <RootTooltipProvider>
+-        <ThreadTimeline />
+-        <Tip label="Toolbar">
+-          <button type="button">Control</button>
+-        </Tip>
+-      </RootTooltipProvider>
+-    )
+-    const first = screen.getByRole('button', { name: 'prompt 0' })
+-    const second = screen.getByRole('button', { name: 'prompt 1' })
+-    const control = screen.getByRole('button', { name: 'Control' })
+-    fireEvent.keyDown(first.parentElement!, { key: 'Tab' })
+-    const matches = first.matches.bind(first)
+-    vi.spyOn(first, 'matches').mockImplementation(selector => selector === ':focus-visible' || matches(selector))
+-    act(() => first.focus())
+-    expect(first.ownerDocument.activeElement).toBe(first)
+-    expect((await screen.findByRole('tooltip')).textContent).toBe('prompt 0')
+-    for (const [target, text] of [
+-      [second, 'prompt 1'],
+-      [control, 'Toolbar'],
+-      [first, 'prompt 0']
+-    ] as const) {
+-      fireEvent.pointerEnter(target, { pointerType: 'mouse' })
+-      fireEvent.pointerMove(target, { pointerType: 'mouse' })
+-      expect(screen.getAllByRole('tooltip').map(node => node.textContent)).toEqual([text])
+-      expect(first.ownerDocument.activeElement).toBe(first)
+-      fireEvent.pointerLeave(target)
+-    }
+-    await act(async () => {
+-      await new Promise(resolve => setTimeout(resolve, TIP_SKIP_DELAY_MS + 20))
+-    })
+-    fireEvent.pointerMove(control, { pointerType: 'mouse' })
+-    expect(screen.queryByRole('tooltip')).toBeNull()
+-  })
+-
+-  it('keeps the open preview when an arrow moves focus to the hovered tick', async () => {
+-    messages = transcript(6)
+-    renderTimeline(
+-      <RootTooltipProvider>
+-        <ThreadTimeline />
+-      </RootTooltipProvider>
+-    )
+-    const first = screen.getByRole('button', { name: 'prompt 0' })
+-    const second = screen.getByRole('button', { name: 'prompt 1' })
+-    for (const tick of [first, second]) {
+-      const matches = tick.matches.bind(tick)
+-      vi.spyOn(tick, 'matches').mockImplementation(selector => selector === ':focus-visible' || matches(selector))
+-    }
+-    fireEvent.keyDown(first, { key: 'Tab' })
+-    act(() => first.focus())
+-    fireEvent.pointerEnter(second, { pointerType: 'mouse' })
+-    fireEvent.pointerMove(second, { pointerType: 'mouse' })
+-    expect((await screen.findByRole('tooltip')).textContent).toBe('prompt 1')
+-    fireEvent.keyDown(first, { key: 'ArrowDown' })
+-    expect(first.ownerDocument.activeElement).toBe(second)
+-    expect(screen.queryByRole('tooltip')?.textContent).toBe('prompt 1')
+-  })
+-
+-  it('only mounts a preview for the requested tick and keeps focus on its button', async () => {
+-    messages = transcript(5000)
+-    const { container } = renderTimeline()
+-    const rail = container.querySelector<HTMLElement>('[data-slot="thread-timeline-ticks"]')!
+-    const tick = screen.getByRole('button', { name: 'prompt 0' })
+-    const triggers = () => rail.querySelectorAll('[data-slot="tooltip-trigger"]')
+-    expect(triggers()).toHaveLength(0)
+-
+-    fireEvent.pointerEnter(tick, { pointerType: 'mouse' })
+-    fireEvent.pointerMove(tick, { pointerType: 'mouse' })
+-    expect(screen.queryByRole('tooltip')).toBeNull()
+-    expect((await screen.findByRole('tooltip')).textContent).toBe('prompt 0')
+-    expect(triggers()).toHaveLength(1)
+-    fireEvent.pointerLeave(tick)
+-    expect(triggers()).toHaveLength(0)
+-
+-    fireEvent.keyDown(rail, { key: 'Tab' })
+-    act(() => tick.focus())
+-    expect((await screen.findByRole('tooltip')).textContent).toBe('prompt 0')
+-    fireEvent.keyDown(tick, { key: 'Escape' })
+-    expect(screen.queryByRole('tooltip')).toBeNull()
+-    expect(tick.ownerDocument.activeElement).toBe(tick)
+-  })
+diff --git a/apps/desktop/src/components/assistant-ui/thread/timeline-rail.test.tsx b/apps/desktop/src/components/assistant-ui/thread/timeline-rail.test.tsx
+index 0c7d65d82a986d4b910973e529e87990f1dcd517..939bdb655f4d8a52a5f0a002a2e0f05e45135bfc 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/timeline-rail.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/timeline-rail.test.tsx
+@@ -7,4 +7 @@ import { TimelineRail } from './timeline-rail'
+-vi.mock(import('@/components/ui/tooltip'), async importOriginal => ({
+-  ...(await importOriginal()),
+-  Tip: ({ children }: { children: ReactNode }) => <>{children}</>
+-}))
++vi.mock('@/components/ui/tooltip', () => ({ Tip: ({ children }: { children: ReactNode }) => children }))
+diff --git a/apps/desktop/src/components/assistant-ui/thread/timeline-rail.tsx b/apps/desktop/src/components/assistant-ui/thread/timeline-rail.tsx
+index 8d9abbf3530563db74eaaf1fa04ae8c4d9218cdf..68bf21d2d0379064473d93b22b3f3c24be1be97a 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/timeline-rail.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/timeline-rail.tsx
+@@ -4,12 +4 @@ import { elementScroll, useVirtualizer } from '@tanstack/react-virtual'
+-import {
+-  type ComponentProps,
+-  type FocusEvent,
+-  memo,
+-  type PointerEvent,
+-  type RefObject,
+-  useCallback,
+-  useEffect,
+-  useLayoutEffect,
+-  useRef,
+-  useState
+-} from 'react'
++import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+@@ -17 +6 @@ import {
+-import { isKeyboardFocusVisible, Tip } from '@/components/ui/tooltip'
++import { Tip } from '@/components/ui/tooltip'
+@@ -39,61 +27,0 @@ interface TimelineTickProps {
+-type PreviewRequest = FocusEvent<HTMLButtonElement> | PointerEvent<HTMLButtonElement>
+-
+-// The button received the event before its lazy trigger existed. Forward it
+-// to the slotted Radix handlers so the root provider owns both delays and
+-// dismissal of any other open tip. A controlled, already-open Tip skips both.
+-function PreviewAnchor({
+-  request,
+-  onFocus,
+-  onPointerMove,
+-  onBlur,
+-  onPointerLeave,
+-  ...props
+-}: ComponentProps<'span'> & { request: PreviewRequest }) {
+-  const handlers = useRef({ request, onFocus, onPointerMove, onBlur, onPointerLeave })
+-  handlers.current = { request, onFocus, onPointerMove, onBlur, onPointerLeave }
+-  useLayoutEffect(() => {
+-    if ('pointerType' in request) {
+-      handlers.current.onPointerMove?.(request)
+-    } else {
+-      // React clears currentTarget after the dispatch, before layout effects.
+-      handlers.current.onFocus?.({ ...request, currentTarget: request.target })
+-    }
+-  }, [request])
+-
+-  // Moving focus onto the hovered tick is not a leave. Close only when the
+-  // anchor actually unmounts, not when its input modality changes.
+-  useLayoutEffect(
+-    () => () => {
+-      const current = handlers.current
+-
+-      if ('pointerType' in current.request) {
+-        current.onPointerLeave?.(current.request)
+-      } else {
+-        current.onBlur?.(current.request)
+-      }
+-    },
+-    []
+-  )
+-
+-  return <span {...props} aria-hidden className="pointer-events-none absolute inset-0" />
+-}
+-
+-function TickPreview({ label, request, dismiss }: { label: string; request: PreviewRequest; dismiss: () => void }) {
+-  // Controlled transitions notify the provider synchronously, including the
+-  // close during unmount when the pointer leaves a virtualized tick.
+-  const [open, setOpen] = useState(false)
+-
+-  return (
+-    <Tip
+-      label={label}
+-      onOpenChange={next => (next ? setOpen(true) : dismiss())}
+-      open={open}
+-      placement="right-rail"
+-      sideOffset={8}
+-      style={TIP_STYLE}
+-    >
+-      <PreviewAnchor request={request} />
+-    </Tip>
+-  )
+-}
+-
+@@ -101,3 +29,4 @@ function TickPreview({ label, request, dismiss }: { label: string; request: Prev
+- * A rail can mount two virtual ranges on a switch: the initial estimate, then the active
+- * prompt's range. Keep each tick a plain button until someone requests a preview. The
+- * temporary anchor is INSIDE the button, so showing a tip never replaces the focus target.
++ * One tick and its tooltip. memo() is the point: the active tick moves on every turn the transcript
++ * scrolls past, and without a per-tick bail-out each move re-rendered every visible tick and its
++ * four tooltip components (the rail's render was the largest app cost of a flick through a long
++ * chat). With it a move re-renders the two ticks whose `current` flipped.
+@@ -115,3 +43,0 @@ const TimelineTick = memo(function TimelineTick({
+-  const [preview, setPreview] = useState<PreviewRequest | null>(null)
+-  const dismiss = () => setPreview(null)
+-
+@@ -119,31 +45,16 @@ const TimelineTick = memo(function TimelineTick({
+-    <button
+-      aria-busy={busy || undefined}
+-      aria-current={current ? 'location' : undefined}
+-      aria-label={entry.preview}
+-      className="thread-timeline-tick"
+-      data-timeline-id={entry.id}
+-      data-timeline-index={index}
+-      onBlur={dismiss}
+-      onClick={() => {
+-        dismiss()
+-        jump.current(entry.id)
+-      }}
+-      onFocus={event => {
+-        onFocusIndex(index)
+-        if (isKeyboardFocusVisible(event.currentTarget)) {
+-          setPreview(event)
+-        }
+-      }}
+-      onPointerDown={dismiss}
+-      onPointerEnter={event => {
+-        if (event.pointerType !== 'touch' && !preview) {
+-          setPreview(event)
+-        }
+-      }}
+-      onPointerLeave={dismiss}
+-      style={{ top, height }}
+-      type="button"
+-    >
+-      <span aria-hidden data-index={index} data-slot="timeline-bar" />
+-      {preview && <TickPreview dismiss={dismiss} label={entry.preview} request={preview} />}
+-    </button>
++    <Tip label={entry.preview} placement="right-rail" sideOffset={8} style={TIP_STYLE}>
++      <button
++        aria-busy={busy || undefined}
++        aria-current={current ? 'location' : undefined}
++        aria-label={entry.preview}
++        className="thread-timeline-tick"
++        data-timeline-id={entry.id}
++        data-timeline-index={index}
++        onClick={() => jump.current(entry.id)}
++        onFocus={() => onFocusIndex(index)}
++        style={{ top, height }}
++        type="button"
++      >
++        <span aria-hidden data-index={index} data-slot="timeline-bar" />
++      </button>
++    </Tip>
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts b/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts
+index c972ff18da06d07bc4faba531ab8d4fa6e42774d..6d7b98ff39b1cfbfaabd09b6b1b4e1f9953ed9a9 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts
+@@ -4 +3,0 @@ import { type GetTargetScrollTop, useStickToBottom } from 'use-stick-to-bottom'
+-<<<<<<< ours
+@@ -8,3 +7,6 @@ import { threadScrollDistanceFromElement } from './use-thread-bottom-follow'
+-=======
+-// Device-pixel rounding can leave the actual scrollTop just shy of the target.
+-// Treat that remainder as settled instead of requesting the same scroll every frame.
++
++// Browsers may quantize a requested scrollTop to a nearby device-pixel
++// boundary. use-stick-to-bottom otherwise compares the lower actual value to
++// the integer target forever, re-requesting the same instant scroll every
++// frame. Treat a subpixel remainder as achieved; larger gaps still follow new
++// streamed content normally.
+@@ -13,2 +15,6 @@ export const SCROLL_TARGET_EPSILON_PX = 0.5
+-// use-stick-to-bottom pauses only while the mouse is down. Keep a transcript
+-// selection pinned after mouse-up too, but never pin a composer caret (#115464).
++// True while the user holds a non-collapsed text selection inside the
++// transcript. use-stick-to-bottom only pauses for a selection while the mouse
++// button is still down — a selection that persists after mouse-up must also
++// pin the viewport, or streaming growth yanks it out from under the user
++// (#115464). A collapsed caret (or a selection outside the transcript, e.g.
++// in the composer) never pins.
+@@ -16,3 +22 @@ export function hasTranscriptTextSelection(scrollElement?: Element | null): bool
+-  const selection = typeof document === 'undefined' ? null : document.getSelection()
+-
+-  if (!selection) {
++  if (typeof document === 'undefined') {
+@@ -22,3 +26 @@ export function hasTranscriptTextSelection(scrollElement?: Element | null): bool
+-  // Both ends can be outside (usually the composer). In that case skip
+-  // isCollapsed and rangeCount, which can flush style during a pane switch.
+-  const { anchorNode, focusNode } = selection
++  const selection = document.getSelection()
+@@ -25,0 +28,3 @@ export function hasTranscriptTextSelection(scrollElement?: Element | null): bool
++  // Check DOM range collapse before `selection.isCollapsed`: in Blink,
++  // `DOMSelection.isCollapsed` triggers a synchronous style/layout update on a
++  // dirty transcript even when the caret is collapsed in the composer.
+@@ -27,3 +32,4 @@ export function hasTranscriptTextSelection(scrollElement?: Element | null): bool
+-    scrollElement &&
+-    !(anchorNode && scrollElement.contains(anchorNode)) &&
+-    !(focusNode && scrollElement.contains(focusNode))
++    !selection ||
++    selection.rangeCount === 0 ||
++    (selection.rangeCount === 1 && selection.getRangeAt(0).collapsed) ||
++    selection.isCollapsed
+@@ -34 +40,7 @@ export function hasTranscriptTextSelection(scrollElement?: Element | null): bool
+-  return !selection.isCollapsed && selection.rangeCount > 0
++  if (!scrollElement) {
++    return true
++  }
++
++  const { anchorNode, focusNode } = selection
++
++  return Boolean((anchorNode && scrollElement.contains(anchorNode)) || (focusNode && scrollElement.contains(focusNode)))
+@@ -47 +58,0 @@ export const resolveThreadScrollTarget: GetTargetScrollTop = (targetScrollTop, {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-sticky-prompt-clip.ts b/apps/desktop/src/components/assistant-ui/thread/use-sticky-prompt-clip.ts
+index bc6038f45063bb8fab7d98ad22deca235ffee2b4..9588d3acfedc4c9bcf1a53e6feea2bff72517dc4 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-sticky-prompt-clip.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-sticky-prompt-clip.ts
+@@ -166 +165,0 @@ export function useStickyPromptClip({ contentRef, edgeRef, scrollRef, paneVisibl
+-<<<<<<< ours
+@@ -176,3 +174,0 @@ export function useStickyPromptClip({ contentRef, edgeRef, scrollRef, paneVisibl
+-=======
+-      controller.current.reconcile(groups)
+->>>>>>> theirs
+@@ -328 +324 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
+-  const measure = (viewportRect: DOMRect) => {
++  const measure = () => {
+@@ -331 +327 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
+-    writeClipPlan(readClipPlan(viewportRect))
++    writeClipPlan(readClipPlan(viewport.getBoundingClientRect()))
+@@ -371,38 +366,0 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
+-<<<<<<< ours
+-=======
+-  const reconcile = (rows: NodeListOf<HTMLElement>) => {
+-    const groups = new Set(rows)
+-    const viewportRect = viewport.getBoundingClientRect()
+-
+-    for (const group of observed) {
+-      if (!groups.has(group)) {
+-        intersections.unobserve(group)
+-        sizes.unobserve(group)
+-        observed.delete(group)
+-        visible.delete(group)
+-      }
+-    }
+-
+-    for (const group of groups) {
+-      if (!observed.has(group)) {
+-        intersections.observe(group)
+-        observed.add(group)
+-      }
+-
+-      // A row commit can rehome a turn before IO delivers. Measure only outer
+-      // boxes here; never force layout inside content-visibility's skipped rows.
+-      const rect = group.getBoundingClientRect()
+-
+-      if (rect.bottom > viewportRect.top && rect.top < viewportRect.bottom) {
+-        visible.add(group)
+-        sizes.observe(group)
+-      } else {
+-        visible.delete(group)
+-        sizes.unobserve(group)
+-      }
+-    }
+-
+-    measure(viewportRect)
+-  }
+-
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+index 2062974c352c25ca0a6e5659f324552c6ca048f1..6f556787ed99df276902089b5d6f289e8655b355 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+@@ -749 +749 @@ export function useThreadResizePin({
+-    const canPinBottomOnResize = (nextResizeMetrics: ThreadScrollRestoreResizeMetrics, settledLive: boolean) =>
++    const canPinBottomOnResize = (nextResizeMetrics: ThreadScrollRestoreResizeMetrics) =>
+@@ -754,0 +755,3 @@ export function useThreadResizePin({
++        // A warm run's tray can resize just the viewport between restore
++        // frames. Don't let backfill inherit that gap as a reading offset.
++        followViewport: !isHistorical && (loadSettledRef.current || settleActiveRef?.current === true),
+@@ -756,2 +759 @@ export function useThreadResizePin({
+-        running: isRunningRef.current,
+-        settledLive
++        running: isRunningRef.current
+@@ -793,16 +795 @@ export function useThreadResizePin({
+-<<<<<<< ours
+-      if (canPinBottomOnResize(nextResizeMetrics, settledLive)) {
+-=======
+-      if (
+-        !hold.active &&
+-        !isTimelineJumping(el) &&
+-        liveScrollStateRef.current.kind === 'bottom' &&
+-        resizeShouldPinBottom(el, previousResizeMetrics, nextResizeMetrics, {
+-          // A warm run's tray can resize just the viewport between restore
+-          // frames. Don't let backfill inherit that gap as a reading offset.
+-          followViewport: !isHistorical && (loadSettledRef.current || settleActiveRef?.current === true),
+-          isSelecting,
+-          running: isRunningRef.current
+-        })
+-      ) {
+->>>>>>> theirs
++      if (canPinBottomOnResize(nextResizeMetrics)) {
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-thread-run-start-snap.ts b/apps/desktop/src/components/assistant-ui/thread/use-thread-run-start-snap.ts
+index 925e0c54ca9c271cbc539f6f531d0ed38d8fee23..f862cb7c8583d45c3c76cee979501dd125445ec2 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-thread-run-start-snap.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-thread-run-start-snap.ts
+@@ -13,0 +14 @@ export function shouldSnapOnRunStart(remainingPx: number, thresholdPx = RUN_STAR
++// New run → snap to the latest turn only when already near the bottom.
+diff --git a/apps/desktop/src/components/chat/diff-lines.tsx b/apps/desktop/src/components/chat/diff-lines.tsx
+index cf61106905a94a42b85bdf94d487c0ea6d8c9c73..a627e70c1f94be539a2c8bae2e61526ab352e22e 100644
+--- a/apps/desktop/src/components/chat/diff-lines.tsx
++++ b/apps/desktop/src/components/chat/diff-lines.tsx
+@@ -324 +324,5 @@ function DiffBody({ lines }: { lines: DiffLine[] }) {
+-        <span className={cn(DIFF_LINE_BASE, DIFF_KIND_TINT[kind], DIFF_KIND_TEXT[kind])} key={index}>
++        <span
++          className={cn(DIFF_LINE_BASE, DIFF_KIND_TINT[kind], DIFF_KIND_TEXT[kind])}
++          data-find-row={index}
++          key={index}
++        >
+diff --git a/apps/desktop/src/components/chat/zoomable-image.tsx b/apps/desktop/src/components/chat/zoomable-image.tsx
+index c8b38212bde5f06bab9b1719f3ff0e9e732a3fb4..b99babc69a0ad6f7c6577757adce79c9974a12a7 100644
+--- a/apps/desktop/src/components/chat/zoomable-image.tsx
++++ b/apps/desktop/src/components/chat/zoomable-image.tsx
+@@ -18 +17,0 @@ import {
+-import { useRootAttribute } from '@/lib/root-attribute'
+@@ -173,2 +171,0 @@ export function ImageLightbox({
+-  useRootAttribute('data-media-lightbox', open)
+-
+diff --git a/apps/desktop/src/components/pane-shell/tree/adopt-missing.test.ts b/apps/desktop/src/components/pane-shell/tree/adopt-missing.test.ts
+index 196e03540c6238bb195e45a31fa5c8b2b2c97f56..6d97615fd29af0b57947d043d7eb07b34fd58ac7 100644
+--- a/apps/desktop/src/components/pane-shell/tree/adopt-missing.test.ts
++++ b/apps/desktop/src/components/pane-shell/tree/adopt-missing.test.ts
+@@ -9,8 +9 @@ import { allPaneIds, findGroupOfPane, group, split } from './model'
+-import {
+-  $dismissedPanes,
+-  $layoutTree,
+-  adoptContributedPanes,
+-  applyTree,
+-  declareDefaultTree,
+-  shownPanesInGroup
+-} from './store'
++import { $dismissedPanes, $layoutTree, adoptContributedPanes, applyTree, declareDefaultTree } from './store'
+@@ -51,29 +43,0 @@ describe('adoptMissingPanes keeps non-left panes out of sessions', () => {
+-  it('resolves a full strip without rescanning every registered pane per tab', () => {
+-    let lookups = 0
+-    const ids = Array.from({ length: 128 }, (_, i) => `tab:${i}`)
+-    disposers.push(
+-      registry.registerMany(
+-        ids.map(id => ({
+-          area: 'panes',
+-          data: { placement: 'main' },
+-          get id() {
+-            lookups++
+-
+-            return id
+-          }
+-        }))
+-      )
+-    )
+-    const zone = group(ids)
+-    $layoutTree.set(zone)
+-    lookups = 0
+-    expect(shownPanesInGroup(zone)).toEqual(ids)
+-    expect(lookups).toBeLessThan(ids.length * 4)
+-    lookups = 0
+-    adoptContributedPanes()
+-    expect(lookups).toBeLessThan(ids.length * 12)
+-
+-    disposers.push(registry.register({ area: 'panes', id: ids[1], enabled: false }))
+-    expect(shownPanesInGroup(zone)).toEqual(ids.filter(id => id !== ids[1]))
+-  })
+-
+diff --git a/apps/desktop/src/components/pane-shell/tree/pane-index.ts b/apps/desktop/src/components/pane-shell/tree/pane-index.ts
+deleted file mode 100644
+index 7f8f9947d410eabeefd4b633191992a9fece313a..0000000000000000000000000000000000000000
+--- a/apps/desktop/src/components/pane-shell/tree/pane-index.ts
++++ /dev/null
+@@ -1,18 +0,0 @@
+-import { registry } from '@/contrib/registry'
+-import type { Contribution } from '@/contrib/types'
+-
+-const indexes = new WeakMap<readonly Contribution[], ReadonlyMap<string, Contribution>>()
+-
+-/** The registry replaces the resolved snapshot when a pane is added, removed
+- *  or replaced. Index that exact snapshot, including its enabled/when filter,
+- *  so sizing, keyboard order and dock adoption can all walk tabs in one pass. */
+-export function registeredPanes(panes = registry.getArea('panes')): ReadonlyMap<string, Contribution> {
+-  let index = indexes.get(panes)
+-
+-  if (!index) {
+-    index = new Map(panes.map(pane => [pane.id, pane]))
+-    indexes.set(panes, index)
+-  }
+-
+-  return index
+-}
+diff --git a/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.test.tsx b/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.test.tsx
+index aadf2615bf448b3031bc3391925fc65585610b01..b14c09ad7334f912ecdac5d88112e827ef9aee5f 100644
+--- a/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.test.tsx
++++ b/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.test.tsx
+@@ -296,29 +295,0 @@ describe('TreeGroup', () => {
+-  it('switches chat tabs without repainting an idle sibling, and keeps its keyboard order current', () => {
+-    vi.stubGlobal('CSS', { escape: (value: string) => value })
+-    stubResizeObserver()
+-    const panes = ['session-tile:a', 'session-tile:b', 'session-tile:c']
+-    const renderIdle = vi.fn(() => <span>Idle</span>)
+-    const disposers = panes.map(id =>
+-      registry.register({
+-        area: 'panes',
+-        data: { placement: 'main', tabLead: id === panes[2] ? renderIdle : undefined },
+-        id,
+-        render: () => <div>{id}</div>,
+-        title: id
+-      })
+-    )
+-    disposePane = () => disposers.forEach(dispose => dispose())
+-    const node = { ...terminalGroup(false), active: panes[0], panes }
+-    render(<TreeGroup node={node} />)
+-    expect(renderIdle).toHaveBeenCalled()
+-    renderIdle.mockClear()
+-
+-    render(<TreeGroup node={{ ...node, active: panes[1] }} />)
+-    expect(renderIdle).not.toHaveBeenCalled()
+-    const tab = (id: string) => container!.querySelector<HTMLElement>(`[data-tree-tab="${id}"]`)!
+-    expect(tab(panes[1]).getAttribute('aria-selected')).toBe('true')
+-    render(<TreeGroup node={{ ...node, panes: [panes[1], panes[0], panes[2]] }} />)
+-    fireEvent.keyDown(tab(panes[2]), { key: 'ArrowLeft' })
+-    expect(globalThis.document.activeElement).toBe(tab(panes[0]))
+-  })
+-
+diff --git a/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx b/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx
+index e1dd9c4620a741ced72342a0386c5777b6e45bb8..0f5a446b9236c6e45f623e097c282dfc024c1873 100644
+--- a/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx
++++ b/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx
+@@ -16,4 +15,0 @@ import {
+-<<<<<<< ours
+-=======
+-  memo,
+->>>>>>> theirs
+@@ -25 +20,0 @@ import {
+-  useLayoutEffect,
+@@ -48,5 +42,0 @@ import { ContribBoundary, ContribRender } from '@/contrib/react/boundary'
+-<<<<<<< ours
+-import { useContributions } from '@/contrib/react/use-contributions'
+-import { contributionById } from '@/contrib/registry'
+-=======
+->>>>>>> theirs
+@@ -639,201 +628,0 @@ function canShowNewTab(newTab: unknown, hideNewTab?: boolean): boolean {
+-function tabMetadata(paneFor: TrackContext['paneFor'], panesWithCloser: ReadonlySet<string>) {
+-  return {
+-    // The workspace can empty to a fresh draft without leaving the tree.
+-    // Hide-only panes (Sessions / Bots) opt out of every close gesture.
+-    closeableTab(paneId: string) {
+-      const chrome = paneChrome(paneFor(paneId))
+-
+-      return !chrome.hideOnly && (!chrome.uncloseable || panesWithCloser.has(paneId))
+-    },
+-    tabLabel(paneId: string) {
+-      const pane = paneFor(paneId)
+-
+-      return paneChrome(pane).tabTitle?.() ?? pane?.title ?? paneId
+-    },
+-    // Resolve the drag ghost / edit veil against the loaded locale at use time.
+-    tabText(paneId: string) {
+-      const pane = paneFor(paneId)
+-
+-      return paneChrome(pane).tabTitleText?.() ?? pane?.title ?? paneId
+-    }
+-  }
+-}
+-
+-interface StripActions {
+-  activateTab: (paneId: string) => void
+-  activeId: string
+-  shown: readonly string[]
+-  stripRef: RefObject<HTMLDivElement | null>
+-  tabCount: (count: number) => string
+-  tabKeyboardProps: ReturnType<typeof usePaneTabKeyboard>
+-}
+-
+-// Event handlers need the latest committed order and selection anchor,
+-// not the ones captured when a still-idle tab last painted.
+-function useStripActions(bindings: StripActions) {
+-  const actions = useRef(bindings)
+-  useLayoutEffect(() => {
+-    actions.current = bindings
+-  })
+-
+-  return actions
+-}
+-
+-function activateGroupTab(node: GroupNode, paneId: string) {
+-  noteActiveTreeGroup(node.id)
+-  clearTabSelection()
+-
+-  if (node.minimized) {
+-    restoreTreePane(paneId)
+-  }
+-
+-  activateTreePane(node.id, paneId)
+-}
+-
+-interface StripTabProps {
+-  actions: RefObject<StripActions>
+-  chrome: ReturnType<typeof paneChrome>
+-  closeable: boolean
+-  current: boolean
+-  groupId: string
+-  label: ReactNode
+-  minimized: boolean
+-  paneId: string
+-  pinned: boolean
+-  selected: boolean
+-  slot: number
+-  tabIndex: number
+-  title: string
+-}
+-
+-function StripTab({
+-  actions,
+-  chrome,
+-  closeable,
+-  current,
+-  groupId,
+-  label,
+-  minimized,
+-  paneId,
+-  pinned,
+-  selected,
+-  slot,
+-  tabIndex,
+-  title
+-}: StripTabProps) {
+-  const keyboard = () => actions.current.tabKeyboardProps(paneId)
+-  const tab = (
+-    <PaneTab
+-      active={current && !minimized}
+-      aria-describedby={chrome.tabDescription ? `${paneId}-tab-description` : undefined}
+-      aria-label={title}
+-      aria-selected={current}
+-      data-pane-tab-id={paneId}
+-      data-pinned-tab={tabPinnedFlag(pinned)}
+-      data-tree-tab={paneId}
+-      onActivate={() => actions.current.activateTab(paneId)}
+-      onBlur={e => keyboard().onBlur(e)}
+-      onClose={closeable ? () => closeTabPane(paneId) : undefined}
+-      onFocus={e => keyboard().onFocus(e)}
+-      onKeyDown={e => keyboard().onKeyDown(e)}
+-      onPointerDown={e => {
+-        const { activateTab, activeId, shown, stripRef, tabCount } = actions.current
+-
+-        // Selection edits precede activate/drag. PaneTab already claimed
+-        // ⌘-click to close, and ⌃-click stays the macOS context menu.
+-        if (e.button === 0 && e.shiftKey) {
+-          e.preventDefault()
+-          e.stopPropagation()
+-          selectTabRange(groupId, shown, paneId, activeId)
+-
+-          return
+-        }
+-
+-        if (isToggleSelectClick(e)) {
+-          e.preventDefault()
+-          e.stopPropagation()
+-          toggleTabSelected(groupId, paneId, activeId)
+-
+-          return
+-        }
+-
+-        // Tabs ACTIVATE (restoring a collapsed group). Minimize
+-        // lives on the chevron — overloading the active tab made
+-        // double-click a minimize/restore/hide lottery. A plain
+-        // click also collapses any multi-tab selection back to the
+-        // one tab (Chrome semantics).
+-        const onTap = () => activateTab(paneId)
+-
+-        // Claim the press so the STRIP's own pane-drag handler
+-        // (parent onPointerDown) can't also fire. startPaneDrag
+-        // does this internally; the session drag (shared with
+-        // sidebar rows) doesn't, so do it here for both paths.
+-        if (e.button === 0) {
+-          e.preventDefault()
+-          e.stopPropagation()
+-        }
+-
+-        // Dragging a SELECTED tab carries the whole selection as
+-        // one block through the generic pane move — a multi-tab
+-        // drag outranks the pane's own tab drag (the session drop
+-        // language is single-session).
+-        const dragSelection = selectionFor(groupId, shown, paneId)
+-
+-        if (dragSelection) {
+-          startPaneDrag(
+-            paneId,
+-            e,
+-            onTap,
+-            stripRef.current ? { groupId, strip: stripRef.current } : undefined,
+-            tabCount(dragSelection.length),
+-            dragSelection
+-          )
+-
+-          return
+-        }
+-
+-        // A pane may own its tab drag (a session tab speaks the
+-        // session drop language — link/stack/split); `false` defers
+-        // to the generic pane move (the workspace tab on a fresh
+-        // draft has no session to link).
+-        beginOrTapTabDrag({
+-          chrome,
+-          e,
+-          groupId,
+-          onTap,
+-          paneId,
+-          pinned,
+-          strip: stripRef.current,
+-          title
+-        })
+-      }}
+-      role="tab"
+-      selected={selected}
+-      style={tabCursorStyle(pinned)}
+-      tabIndex={tabIndex}
+-    >
+-      {chrome.tabLead ? (
+-        <TabKeyHint groupId={groupId} slot={slot}>
+-          {/* An idle chat's lead renders nothing; `empty:` drops
+-              the spacing wrapper so its margins don't widen the
+-              tab or clip the label sooner. */}
+-          <span className="ml-2 -mr-1 flex shrink-0 items-center empty:hidden">{chrome.tabLead()}</span>
+-        </TabKeyHint>
+-      ) : null}
+-      <PaneTabLabel>{label}</PaneTabLabel>
+-      {chrome.tabDescription && (
+-        <span className="sr-only" id={`${paneId}-tab-description`}>
+-          {chrome.tabDescription()}
+-        </span>
+-      )}
+-    </PaneTab>
+-  )
+-
+-  return chrome.tabWrap ? chrome.tabWrap(tab) : tab
+-}
+-
+-// A session's lead and menu subscribe to their own stores. Switching two
+-// tabs must not recommit hundreds of unchanged Radix trees. Other pane kinds
+-// may resolve live chrome at render time and keep their original behavior.
+-const SessionStripTab = memo(StripTab)
+-
+@@ -999 +787,0 @@ export function TreeGroup({
+-<<<<<<< ours
+@@ -1001,20 +789 @@ export function TreeGroup({
+-  const panes = useContributions('panes')
+-=======
+-  // The chip under the last right-click — the pane the zone menu's Split
+-  // actions carry into the new zone (header background = the active pane).
+-  // Read through the ref: Radix asks the open veto inside the same
+-  // right-click, before any state commits. The state write still re-renders
+-  // the zone, so a right-click on another chip while the menu is open shows
+-  // THAT chip's rows rather than the previous target's.
+-  const menuHitRef = useRef<ZoneMenuHit>({ stripGap: false })
+-  const [, setMenuHit] = useState(menuHitRef.current)
+-  const noteMenuHit = (target: EventTarget) => {
+-    const hit = zoneMenuHit(target, ref.current)
+-
+-    if (hit) {
+-      menuHitRef.current = hit
+-      setMenuHit(hit)
+-    }
+-  }
+-  const paneIndex = usePaneIndex(node.panes)
+->>>>>>> theirs
++  const panes = usePaneIndex(node.panes)
+@@ -1043,5 +812 @@ export function TreeGroup({
+-<<<<<<< ours
+-  const paneFor = (id: string) => contributionById(panes, id)
+-=======
+-  const paneFor = (id: string) => paneIndex.get(id)
+->>>>>>> theirs
++  const paneFor = (id: string) => panes.get(id)
+@@ -1181 +945,0 @@ export function TreeGroup({
+-<<<<<<< ours
+@@ -1206,12 +969,0 @@ export function TreeGroup({
+-=======
+-  const { closeableTab, tabLabel, tabText } = tabMetadata(paneFor, panesWithCloser)
+-  const activateTab = (paneId: string) => activateGroupTab(node, paneId)
+-  const stripActions = useStripActions({
+-    activateTab,
+-    activeId,
+-    shown,
+-    stripRef,
+-    tabCount: t.zones.tabCount,
+-    tabKeyboardProps
+-  })
+->>>>>>> theirs
+@@ -1381 +1132,0 @@ export function TreeGroup({
+-<<<<<<< ours
+@@ -1391,25 +1141,0 @@ export function TreeGroup({
+-=======
+-                  {orderedShown.map((paneId, index) => {
+-                    const pinned = paneId === pinFirstPaneId
+-                    const Tab = isSessionStripPane(paneId) ? SessionStripTab : StripTab
+-
+-                    return (
+-                      <Tab
+-                        actions={stripActions}
+-                        chrome={paneChrome(paneFor(paneId))}
+-                        closeable={tabCloseableFlag(pinned, closeableTab(paneId))}
+-                        current={paneId === activeId}
+-                        groupId={node.id}
+-                        key={paneId}
+-                        label={tabLabel(paneId)}
+-                        minimized={Boolean(node.minimized)}
+-                        paneId={paneId}
+-                        pinned={pinned}
+-                        selected={tabSelection?.groupId === node.id && tabSelection.ids.has(paneId)}
+-                        slot={index + 1}
+-                        tabIndex={tabKeyboardProps(paneId).tabIndex}
+-                        title={tabText(paneId)}
+-                      />
+-                    )
+-                  })}
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/pane-shell/tree/renderer/tree-split.tsx b/apps/desktop/src/components/pane-shell/tree/renderer/tree-split.tsx
+index 2bc9eaed3fd8edf602d3ccb20773eeeca113495c..268420c8609f6d03804a97ce830fda2fd5d04680 100644
+--- a/apps/desktop/src/components/pane-shell/tree/renderer/tree-split.tsx
++++ b/apps/desktop/src/components/pane-shell/tree/renderer/tree-split.tsx
+@@ -24,5 +23,0 @@ import { beginSashDrag, endSashDrag } from '@/components/pane-shell/geometry'
+-<<<<<<< ours
+-import { useContributions } from '@/contrib/react/use-contributions'
+-import { contributionById } from '@/contrib/registry'
+-=======
+->>>>>>> theirs
+@@ -147 +141,0 @@ export function TreeSplit({
+-<<<<<<< ours
+@@ -149,2 +142,0 @@ export function TreeSplit({
+-  const panes = useContributions('panes')
+-=======
+@@ -153 +144,0 @@ export function TreeSplit({
+->>>>>>> theirs
+@@ -160 +151 @@ export function TreeSplit({
+-  const overrides = useSubtreeOverrides(subtreeIds)
++  const overrides = useSubtreeOverrides(useMemo(() => allPaneIds(node), [node]))
+@@ -190,3 +180,0 @@ export function TreeSplit({
+-<<<<<<< ours
+-  const paneFor = (id: string) => contributionById(panes, id)
+-=======
+@@ -194 +181,0 @@ export function TreeSplit({
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/pane-shell/tree/renderer/use-pane-index.ts b/apps/desktop/src/components/pane-shell/tree/renderer/use-pane-index.ts
+index 2b2abe85e4b3a7772c8047acf3cfb3bfd6205adc..22d9255b9c4581eb6c7d1541e214d22e0ed3a173 100644
+--- a/apps/desktop/src/components/pane-shell/tree/renderer/use-pane-index.ts
++++ b/apps/desktop/src/components/pane-shell/tree/renderer/use-pane-index.ts
+@@ -3 +3 @@ import { useMemo, useSyncExternalStore } from 'react'
+-import { registry } from '@/contrib/registry'
++import { contributionById, registry } from '@/contrib/registry'
+@@ -6,2 +5,0 @@ import type { Contribution } from '@/contrib/types'
+-import { registeredPanes } from '../pane-index'
+-
+@@ -11,2 +9 @@ const subscribe = (notify: () => void) => registry.subscribeArea('panes', notify
+- *  and ancestor splits need to update, not every other zone in the window.
+- *  Index once per snapshot: split sizing looks up every tab several times. */
++ *  and ancestor splits need to update, not every other zone in the window. */
+@@ -15 +12 @@ export function usePaneIndex(ids: readonly string[]): ReadonlyMap<string, Contri
+-    let previous: ReadonlyMap<string, Contribution> | undefined
++    let previous: readonly Contribution[] | undefined
+@@ -20 +17 @@ export function usePaneIndex(ids: readonly string[]): ReadonlyMap<string, Contri
+-      const area = registeredPanes()
++      const area = registry.getArea('panes')
+@@ -24 +21 @@ export function usePaneIndex(ids: readonly string[]): ReadonlyMap<string, Contri
+-        const panes = ids.map(id => area.get(id)).filter(pane => pane !== undefined)
++        const panes = ids.map(id => contributionById(area, id)).filter(pane => pane !== undefined)
+diff --git a/apps/desktop/src/components/pane-shell/tree/store.ts b/apps/desktop/src/components/pane-shell/tree/store.ts
+index 846f420aca05d9c6551f1a9ca9271152fe28393e..94d666a5541237181a3b678994cd42238bdaef02 100644
+--- a/apps/desktop/src/components/pane-shell/tree/store.ts
++++ b/apps/desktop/src/components/pane-shell/tree/store.ts
+@@ -62 +61,0 @@ import {
+-import { registeredPanes } from './pane-index'
+@@ -551 +549,0 @@ const isUncloseablePane = (paneId: string): boolean =>
+-<<<<<<< ours
+@@ -555,3 +552,0 @@ const isUncloseablePane = (paneId: string): boolean =>
+-=======
+-  Boolean((registeredPanes().get(paneId)?.data as { uncloseable?: boolean } | undefined)?.uncloseable)
+->>>>>>> theirs
+@@ -563 +557,0 @@ export const isHideOnlyPane = (paneId: string): boolean =>
+-<<<<<<< ours
+@@ -565,3 +558,0 @@ export const isHideOnlyPane = (paneId: string): boolean =>
+-=======
+-  Boolean((registeredPanes().get(paneId)?.data as { hideOnly?: boolean } | undefined)?.hideOnly)
+->>>>>>> theirs
+@@ -579 +569,0 @@ export const isMainStripPane = (paneId: string): boolean =>
+-<<<<<<< ours
+@@ -582,3 +571,0 @@ export const isMainStripPane = (paneId: string): boolean =>
+-=======
+-  (registeredPanes().get(paneId)?.data as { placement?: string } | undefined)?.placement === 'main'
+->>>>>>> theirs
+@@ -713 +700 @@ export function hideOnlyZoneTabs(groupId: string): { hidden: boolean; id: string
+-  const panes = registeredPanes()
++  const panes = registry.getArea('panes')
+@@ -717 +703,0 @@ export function hideOnlyZoneTabs(groupId: string): { hidden: boolean; id: string
+-<<<<<<< ours
+@@ -719,3 +704,0 @@ export function hideOnlyZoneTabs(groupId: string): { hidden: boolean; id: string
+-=======
+-    const pane = panes.get(id)
+->>>>>>> theirs
+@@ -770 +753 @@ function resolveGroupNow(group: { active?: string; panes: readonly string[] }, m
+-  const registered = registeredPanes()
++  const registered = registry.getArea('panes')
+@@ -776 +758,0 @@ function resolveGroupNow(group: { active?: string; panes: readonly string[] }, m
+-<<<<<<< ours
+@@ -778,3 +759,0 @@ function resolveGroupNow(group: { active?: string; panes: readonly string[] }, m
+-=======
+-    paneFor: id => registered.get(id),
+->>>>>>> theirs
+@@ -790 +769 @@ export function tabStripVisibleForGroup(group: GroupNode): boolean {
+-  const registered = registeredPanes()
++  const registered = registry.getArea('panes')
+@@ -797 +775,0 @@ export function tabStripVisibleForGroup(group: GroupNode): boolean {
+-<<<<<<< ours
+@@ -799,3 +776,0 @@ export function tabStripVisibleForGroup(group: GroupNode): boolean {
+-=======
+-    paneFor: id => registered.get(id),
+->>>>>>> theirs
+@@ -834,0 +810,2 @@ export function rootRow(): SplitNode | null {
++  const panes = registry.getArea('panes')
++
+@@ -837 +813,0 @@ export function rootRow(): SplitNode | null {
+-<<<<<<< ours
+@@ -841,3 +816,0 @@ export function rootRow(): SplitNode | null {
+-=======
+-      return node.panes.some(isMainStripPane)
+->>>>>>> theirs
+@@ -865,0 +839 @@ export function paneRootSide(paneId: string): null | TreeSide {
++  const panes = registry.getArea('panes')
+@@ -869 +842,0 @@ export function paneRootSide(paneId: string): null | TreeSide {
+-<<<<<<< ours
+@@ -877,3 +849,0 @@ export function paneRootSide(paneId: string): null | TreeSide {
+-=======
+-    allPaneIds(child).some(id => id === 'workspace' || isMainStripPane(id)) ? [i] : []
+->>>>>>> theirs
+@@ -911 +880,0 @@ export function closeTreePane(paneId: string) {
+-<<<<<<< ours
+@@ -913,3 +881,0 @@ export function closeTreePane(paneId: string) {
+-=======
+-  const source = registeredPanes(panes).get(paneId)?.source
+->>>>>>> theirs
+@@ -1257 +1222,0 @@ function adoptMissingPanes(
+-<<<<<<< ours
+@@ -1259,4 +1223,0 @@ function adoptMissingPanes(
+-=======
+-  const index = registeredPanes(panes)
+-  const hintOf = (paneId: string) => index.get(paneId)?.data as AdoptPaneHint | undefined
+->>>>>>> theirs
+@@ -1430 +1391 @@ export function adoptContributedPanes(): void {
+-  const index = registeredPanes(panes)
++
+@@ -1432 +1392,0 @@ export function adoptContributedPanes(): void {
+-<<<<<<< ours
+@@ -1436,3 +1395,0 @@ export function adoptContributedPanes(): void {
+-=======
+-    index.get(paneId)?.data as { defaultCollapsed?: boolean; dock?: PaneDockHint; placement?: string } | undefined
+->>>>>>> theirs
+@@ -2089 +2045,0 @@ export function toggleGroupTabStrip(
+-<<<<<<< ours
+@@ -2091,3 +2046,0 @@ export function toggleGroupTabStrip(
+-=======
+-        paneFor: opts.paneFor ?? (id => registeredPanes().get(id)),
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/tips/local-runtime-update-offer.test.tsx b/apps/desktop/src/components/tips/local-runtime-update-offer.test.tsx
+index a417757e305fb41b0e599561637f8146a5f86868..dfdb93e31f41b375e8de082fafc4a7ba1154c576 100644
+--- a/apps/desktop/src/components/tips/local-runtime-update-offer.test.tsx
++++ b/apps/desktop/src/components/tips/local-runtime-update-offer.test.tsx
+@@ -29,6 +29 @@ function Harness() {
+-  offer = () =>
+-    offerLocalRuntimeUpdateTip(
+-      en.tips,
+-      () => navigate(`${SETTINGS_ROUTE}?tab=providers&pview=local`),
+-      () => true
+-    )
++  offer = () => offerLocalRuntimeUpdateTip(en.tips, () => navigate(`${SETTINGS_ROUTE}?tab=providers&pview=local`))
+diff --git a/apps/desktop/src/components/tips/local-runtime-update-offer.ts b/apps/desktop/src/components/tips/local-runtime-update-offer.ts
+index d8132f32fb8fd6c8bb03b24d3516ac0748bf8716..4f6335a44b00331ec03403c050b0cb67b3522a59 100644
+--- a/apps/desktop/src/components/tips/local-runtime-update-offer.ts
++++ b/apps/desktop/src/components/tips/local-runtime-update-offer.ts
+@@ -46 +45,0 @@ queryClient.getMutationCache().subscribe(closeWhenBusy)
+-<<<<<<< ours
+@@ -87,7 +85,0 @@ export function offerLocalRuntimeUpdateTip(copy: Translations['tips'], openLocal
+-=======
+-export function offerLocalRuntimeUpdateTip(
+-  copy: Translations['tips'],
+-  openLocalModels: () => void,
+-  canOffer: () => boolean
+-): boolean {
+->>>>>>> theirs
+@@ -110,4 +101,0 @@ export function offerLocalRuntimeUpdateTip(
+-    if (!canOffer()) {
+-      return false
+-    }
+-
+@@ -151,2 +139 @@ export function offerLocalRuntimeUpdateTip(
+-  // Hit testing the pill forces layout. A cached negative answer needs no DOM read.
+-  if ($retiredTips.get().includes(tipId) || !localTipDue(Date.now(), $tipShownAt.get()[tipId]) || !canOffer()) {
++  if ($retiredTips.get().includes(tipId) || !localTipDue(Date.now(), $tipShownAt.get()[tipId])) {
+diff --git a/apps/desktop/src/components/tips/use-tip-rotation.test.tsx b/apps/desktop/src/components/tips/use-tip-rotation.test.tsx
+index aba335e1e19d6b32388e3ea4d305492346e162d8..463b593f2ae667a49e282607ae28f998782d66d0 100644
+--- a/apps/desktop/src/components/tips/use-tip-rotation.test.tsx
++++ b/apps/desktop/src/components/tips/use-tip-rotation.test.tsx
+@@ -99 +99 @@ it('keeps the typing grace period when the user switches chats', async () => {
+-it('does not keep measuring the pill or polling the backend when no update is available', async () => {
++it('does not turn the quiet-moment check into constant backend polling', async () => {
+@@ -111,4 +110,0 @@ it('does not keep measuring the pill or polling the backend when no update is av
+-  await act(async () => {
+-    await vi.advanceTimersByTimeAsync(1_000)
+-  })
+-  const geometry = vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockClear()
+@@ -118 +113,0 @@ it('does not keep measuring the pill or polling the backend when no update is av
+-  expect(geometry).not.toHaveBeenCalled()
+diff --git a/apps/desktop/src/components/tips/use-tip-rotation.ts b/apps/desktop/src/components/tips/use-tip-rotation.ts
+index f49bb8ab374772987958f0bd9ca16aaf7c4a2bfa..d15d8d29890b0101cb03b7c81f10a3dff91e2c19 100644
+--- a/apps/desktop/src/components/tips/use-tip-rotation.ts
++++ b/apps/desktop/src/components/tips/use-tip-rotation.ts
+@@ -100 +99,0 @@ export function useTipRotation(copy: Translations['tips']) {
+-<<<<<<< ours
+@@ -118,5 +116,0 @@ export function useTipRotation(copy: Translations['tips']) {
+-=======
+-    const canOfferUpdate = () =>
+-      !$activeTip.get() && appIsQuiet(lastTypedAt) && Boolean(resolveTipAnchor(document, ['[data-tour="model-pill"]']))
+-    const offerUpdate = () => offerLocalRuntimeUpdateTip(copy, openLocalModels, canOfferUpdate)
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/ui/dialog.tsx b/apps/desktop/src/components/ui/dialog.tsx
+index 549f6fb309d72202d08dcab3c60f77eee310c00f..e91ccdb0bd4601e52e113a1821068de81c6e8114 100644
+--- a/apps/desktop/src/components/ui/dialog.tsx
++++ b/apps/desktop/src/components/ui/dialog.tsx
+@@ -219 +218,0 @@ function DialogContent({
+-          data-dialog-shell=""
+@@ -279 +277,0 @@ function DialogContent({
+-        data-dialog-shell=""
+diff --git a/apps/desktop/src/components/ui/tooltip.tsx b/apps/desktop/src/components/ui/tooltip.tsx
+index ee80ec63bb476c2386d8474be08074be6b1a48b2..066bf729b97ce83cb5d6d064242b9b5eab30acaa 100644
+--- a/apps/desktop/src/components/ui/tooltip.tsx
++++ b/apps/desktop/src/components/ui/tooltip.tsx
+@@ -17 +17 @@ import { TOOLTIP_PLACEMENTS, type TooltipPlacement } from './tooltip-placement'
+-export const TIP_DELAY_MS = 200
++const TIP_DELAY_MS = 200
+@@ -23 +23 @@ export const TIP_DELAY_MS = 200
+-export const TIP_SKIP_DELAY_MS = 300
++const TIP_SKIP_DELAY_MS = 300
+diff --git a/apps/desktop/src/lib/keybinds/use-keybind-hint.ts b/apps/desktop/src/lib/keybinds/use-keybind-hint.ts
+index 328ba6f9ef1ab4974b3708a612fa72bee4df5fef..e48a43bd8cf47f7f1b04068d61cd2f8708cf53fe 100644
+--- a/apps/desktop/src/lib/keybinds/use-keybind-hint.ts
++++ b/apps/desktop/src/lib/keybinds/use-keybind-hint.ts
+@@ -1 +0,0 @@
+-<<<<<<< ours
+@@ -4,4 +2,0 @@ import { useStoresSelector } from '@/lib/use-session-slice'
+-=======
+-import { useStore } from '@nanostores/react'
+-
+->>>>>>> theirs
+@@ -10 +5 @@ import { $bindings, bindingsFor } from '@/store/keybinds'
+-import { $keybindContributions, KEYBIND_READONLY } from './actions'
++import { KEYBIND_READONLY } from './actions'
+@@ -21 +15,0 @@ export function useKeybindHint(actionId: string): string | null {
+-<<<<<<< ours
+@@ -30,6 +23,0 @@ function keybindHint(actionId: string): string | null {
+-=======
+-  // the stored override and the action's own defaults. Pass the snapshot
+-  // explicitly so the compiler sees that a late registration changes the hint.
+-  const contributions = useStore($keybindContributions)
+-  const rebindable = bindingsFor(actionId, bindings, contributions)[0]
+->>>>>>> theirs
+diff --git a/apps/desktop/src/store/session.ts b/apps/desktop/src/store/session.ts
+index afcae6bfd4b8b0f64e776b04143a45b300ad2748..e5071c4d91a6fc92479f4af89828c95093afc872 100644
+--- a/apps/desktop/src/store/session.ts
++++ b/apps/desktop/src/store/session.ts
+@@ -5,0 +6 @@ import { lastVisibleMessageIsUser } from '@/app/chat/thread-loading'
++import type { ContextSuggestion } from '@/app/types'
+@@ -1482,0 +1484 @@ export const $introSeed = atom(0)
++export const $contextSuggestions = atom<ContextSuggestion[]>([])
+@@ -1992,0 +1995 @@ export const setIntroSeed = (next: Updater<number>) => updateAtom($introSeed, ne
++export const setContextSuggestions = (next: Updater<ContextSuggestion[]>) => updateAtom($contextSuggestions, next)
+diff --git a/apps/desktop/src/styles.css b/apps/desktop/src/styles.css
+index fe8b5a3feb7d25a85c808514145544b3c41704f7..6681bf71baf44d3a103795bcb40239c92ed74802 100644
+--- a/apps/desktop/src/styles.css
++++ b/apps/desktop/src/styles.css
+@@ -845 +844,0 @@
+-<<<<<<< ours
+@@ -851,3 +849,0 @@
+-=======
+-    /* Match Radix's explicit declaration even when the value is zero (registration below). */
+->>>>>>> theirs
+@@ -1533,9 +1528,0 @@
+-/* Only panes scroll. Both pieces matter in Blink: declare the unlocked value on body and
+-   compare the scroll lock's injected 0px as a length, not an unparsed token stream. Otherwise
+-   even a zero-width change invalidates the document. Real scrollbar offsets still inherit. */
+-@property --removed-body-scroll-bar-size {
+-  syntax: '<length>';
+-  initial-value: 0px;
+-  inherits: true;
+-}
+-
+@@ -1547 +1533,0 @@
+-<<<<<<< ours
+@@ -1565,21 +1550,0 @@ body[data-scroll-locked] .portal-global-nav::before {
+-=======
+-   open. Override the actual drag sources, including the portal's pseudo-element
+-   bands, not every piece of transcript text and its two pseudo-elements. Besides
+-   restyling the whole window, no-drag rectangles on scrollers leak into chrome
+-   (see HADESK-386 above). Use data-window-drag on new drag surfaces. A
+-   selector on style or data-slot here invalidates every styled token or
+-   slotted row in the transcript each time the body lock changes. */
+-body[data-scroll-locked] .\[-webkit-app-region\:drag\],
+-body[data-scroll-locked] [data-window-drag],
+-body[data-scroll-locked] .hud-native-drag,
+-body[data-scroll-locked] .portal-simple-panel-toggle-wrap,
+-body[data-scroll-locked] .portal-session-tab-cluster,
+-body[data-scroll-locked] .portal-sidebar-head,
+-body[data-scroll-locked] [data-window-drag]::before,
+-body[data-scroll-locked] [data-window-drag]::after,
+-body[data-scroll-locked] [data-contrib-shell]::before,
+-body[data-scroll-locked] .portal-global-nav::before,
+-body[data-scroll-locked] [data-zone-page][data-window-top]::before,
+-body[data-scroll-locked] [data-glass-raised]::before,
+-body[data-scroll-locked] .portal-overview[data-top-drag]::before {
+->>>>>>> theirs
+@@ -2268 +2232,0 @@ body.guest-pointer-lock :is(webview, iframe) {
+-<<<<<<< ours
+@@ -2270,6 +2233,0 @@ body.guest-pointer-lock :is(webview, iframe) {
+-=======
+-/* Wordmark renders the visible label first, then its hidden measuring twin.
+-   An aria-hidden test on the parent of `*` makes modal accessibility changes
+-   invalidate every descendant of the app root, including the transcript. */
+-.fit-text > :first-child {
+->>>>>>> theirs
+@@ -2283 +2240,0 @@ body.guest-pointer-lock :is(webview, iframe) {
+-<<<<<<< ours
+@@ -2285,3 +2241,0 @@ body.guest-pointer-lock :is(webview, iframe) {
+-=======
+-.fit-text > :first-child > * {
+->>>>>>> theirs
+@@ -2302 +2255,0 @@ body.guest-pointer-lock :is(webview, iframe) {
+-<<<<<<< ours
+@@ -2304,3 +2256,0 @@ body.guest-pointer-lock :is(webview, iframe) {
+-=======
+-  .fit-text > :first-child > * {
+->>>>>>> theirs
+@@ -4338,2 +4288 @@ html[data-hud-window] [data-slot='popover-content'] {
+-   Limit the inherited lock to the browser portal hosts. On body the variable
+-   invalidated every transcript when a media viewer opened or closed. Written as one selector
++   The lock is read on <body> itself and handed down as a custom property. Written as one selector
+diff --git a/apps/desktop/src/themes/context.tsx b/apps/desktop/src/themes/context.tsx
+index f9cad2982bd839e260a4e5392bbf31450037edc0..ea73509c0b1e94b75b139f0be7c7f5c8ae74f1b6 100644
+--- a/apps/desktop/src/themes/context.tsx
++++ b/apps/desktop/src/themes/context.tsx
+@@ -15 +14,0 @@ import { atom } from 'nanostores'
+-<<<<<<< ours
+@@ -27,3 +25,0 @@ import {
+-=======
+-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+->>>>>>> theirs
+@@ -672 +667,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-<<<<<<< ours
+@@ -676,5 +670,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-=======
+-  // Session-specific commands and panes come and go on navigation. Only a
+-  // palette registration can change the theme or justify repainting :root.
+-  const themeContributions = useContributions(THEMES_AREA)
+->>>>>>> theirs
+@@ -693 +682,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-<<<<<<< ours
+@@ -697,5 +685,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-=======
+-    // The three theme sources are listAllThemes' reactivity.
+-    // eslint-disable-next-line react-hooks/exhaustive-deps
+-    [portalShell, userThemes, backendThemes, themeContributions]
+->>>>>>> theirs
+@@ -759 +742,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-<<<<<<< ours
+@@ -761,3 +743,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-=======
+-    [effectiveThemeName, portalShell, userThemes, backendThemes, themeContributions]
+->>>>>>> theirs
+@@ -776 +755,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-<<<<<<< ours
+@@ -778,3 +756,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-=======
+-    [paintedName, paintedMode, userThemes, backendThemes, backendCustomCSS, themeContributions]
+->>>>>>> theirs
+diff --git a/gateway/local_viewer_events.py b/gateway/local_viewer_events.py
+index 04bc87b833e604177bab0d2804adad7de64da743..7595a7bc757e3b62cdb86a9378416c90fa2d0b40 100644
+--- a/gateway/local_viewer_events.py
++++ b/gateway/local_viewer_events.py
+@@ -41,2 +40,0 @@ def wire(turn, agent) -> dict:
+-    agent.tool_result_metadata_callback = lambda call_id, name, args, result: _prepare_tool_metadata(
+-        turn, call_id, name, args, result)
+@@ -200 +197,0 @@ def note_tool_start(turn, call_id, tool_name=None, args=None) -> None:
+-<<<<<<< ours
+@@ -202,6 +198,0 @@ def note_tool_start(turn, call_id, tool_name=None, args=None) -> None:
+-=======
+-    # A failed append can suppress completion. Never let a provider's next
+-    # occurrence of this id inherit that edit's snapshot or prepared diff.
+-    turn.__dict__.get("_local_edit_previews", {}).pop(key, None)
+-    turn.__dict__.get("_local_edit_snapshots", {}).pop(key, None)
+->>>>>>> theirs
+@@ -221 +211,0 @@ def note_tool_start(turn, call_id, tool_name=None, args=None) -> None:
+-<<<<<<< ours
+@@ -224,3 +213,0 @@ def _render_edit_diff(turn, key, tool_name, args, result) -> str | None:
+-=======
+-def _inline_diff(turn, key: str, tool_name, args, result) -> str | None:
+->>>>>>> theirs
+@@ -235 +221,0 @@ def _inline_diff(turn, key: str, tool_name, args, result) -> str | None:
+-<<<<<<< ours
+@@ -251,13 +236,0 @@ def stored_result_metadata(turn, call_id, tool_name, args, result) -> dict:
+-=======
+-        rendered = []
+-    return "\n".join(rendered) if rendered else None
+-
+-
+-def _prepare_tool_metadata(turn, call_id, tool_name, args, result) -> dict:
+-    """Persist the same preview that the post-flush event will show. A write's
+-    result alone cannot reconstruct its before-state on a later session open."""
+-    key = str(call_id or "")
+-    diff = _inline_diff(turn, key, tool_name, args, result)
+-    turn.__dict__.setdefault("_local_edit_previews", {})[key] = diff
+-    return {"tool_result_metadata": {"inline_diff": diff}} if diff else {}
+->>>>>>> theirs
+@@ -276 +248,0 @@ def complete_fields(turn, call_id, tool_name=None, args=None, result=None, *, is
+-<<<<<<< ours
+@@ -279,5 +250,0 @@ def complete_fields(turn, call_id, tool_name=None, args=None, result=None, *, is
+-=======
+-    # Native runs can emit completion without the executor's append callback.
+-    previews = turn.__dict__.get("_local_edit_previews", {})
+-    fields["inline_diff"] = previews.pop(key) if key in previews else _inline_diff(turn, key, tool_name, args, result)
+->>>>>>> theirs
+diff --git a/tests/gateway/test_local_viewer_events_turn.py b/tests/gateway/test_local_viewer_events_turn.py
+index 0f2c180a219f68547c208eb2ceaaf16c690b2dd4..eba3a2671b09cbcd8a811596a40538015fabdd04 100644
+--- a/tests/gateway/test_local_viewer_events_turn.py
++++ b/tests/gateway/test_local_viewer_events_turn.py
+@@ -206,37 +205,0 @@ def test_a_local_write_ships_its_inline_diff_snapshotted_before_the_tool_ran(tmp
+-def test_local_edit_history_and_completion_share_one_preview_even_when_call_ids_repeat(tmp_path):
+-    from gateway import local_viewer_events
+-
+-    published = []
+-    turn = _turn(Platform.LOCAL, published)
+-    prior = object()
+-    agent = SimpleNamespace(tool_result_metadata_callback=prior)
+-    previous = local_viewer_events.wire(turn, agent)
+-    target = tmp_path / 'draft.txt'
+-    args = {'path': str(target), 'content': 'field notes\n'}
+-    result = '{"bytes_written": 12}'
+-    try:
+-        turn.combined_tool_start_callback('w', 'write_file', args)
+-        target.write_text(args['content'])
+-        metadata = agent.tool_result_metadata_callback('w', 'write_file', args, result)
+-        preview = metadata['tool_result_metadata']['inline_diff']
+-        assert '+field notes' in preview
+-        assert not any(kind == 'tool.complete' for kind, _ in published)
+-
+-        # Completion is after the append. A later write must not change its preview.
+-        target.write_text('different edit\n')
+-        turn.combined_tool_complete_callback('w', 'write_file', args, result)
+-        assert published[-1][1]['inline_diff'] == preview
+-
+-        # A failed append can drop completion altogether. A native call reusing
+-        # the same id does not necessarily prepare a history row of its own.
+-        turn.combined_tool_start_callback('w', 'write_file', args)
+-        target.write_text(args['content'])
+-        assert agent.tool_result_metadata_callback('w', 'write_file', args, result)
+-        turn.combined_tool_start_callback('w', 'write_file', args)
+-        turn.combined_tool_complete_callback('w', 'write_file', args, result)
+-        assert published[-1][1]['inline_diff'] is None
+-    finally:
+-        local_viewer_events.restore(agent, previous)
+-    assert agent.tool_result_metadata_callback is prior
+-
+-

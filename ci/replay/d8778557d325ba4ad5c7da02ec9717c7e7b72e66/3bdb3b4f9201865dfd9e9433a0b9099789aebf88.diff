@@ -1,0 +1,17 @@
+diff --git a/apps/desktop/src/lib/desktop-slash-commands.test.ts b/apps/desktop/src/lib/desktop-slash-commands.test.ts
+index 4d55e40067e503d516738df334a3d0685f3bd4c8..c8f701f9d4e33666fc4d724c8258716735ea43cc 100644
+--- a/apps/desktop/src/lib/desktop-slash-commands.test.ts
++++ b/apps/desktop/src/lib/desktop-slash-commands.test.ts
+@@ -420,0 +421,5 @@ describe('splitDesktopSlashCommandSequence', () => {
++  it('ends a /memory subcommand at the next command', () => {
++    expect(splitDesktopSlashCommandSequence('/memory approve 3 /new')).toEqual(['/memory approve 3', '/new'])
++    expect(splitDesktopSlashCommandSequence('/memory pending')).toEqual(['/memory pending'])
++  })
++
+diff --git a/apps/desktop/src/lib/desktop-slash-commands.ts b/apps/desktop/src/lib/desktop-slash-commands.ts
+index bffc397559c7f7b431c2de7c546da68a603ddc8b..c8f46079b6f88e06be053d4cbbf556f2ec31e437 100644
+--- a/apps/desktop/src/lib/desktop-slash-commands.ts
++++ b/apps/desktop/src/lib/desktop-slash-commands.ts
+@@ -1031,0 +1032,2 @@ const SEQUENCE_ARGUMENT_MODE_OVERRIDES: Partial<Record<string, DesktopSlashArgum
++  // The local spec declares no mode; its subcommands end at the next command, as in the catalog.
++  '/memory': 'options',

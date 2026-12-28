@@ -1,0 +1,18 @@
+diff --git a/hermes_cli/inventory.py b/hermes_cli/inventory.py
+index 58f42c96977246a6fd4506a541b0935da9d6421c..8daafa556739fc15976e1143ea5c11296d92b1a4 100644
+--- a/hermes_cli/inventory.py
++++ b/hermes_cli/inventory.py
+@@ -753 +753 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-    from hermes_cli.models import model_supports_ultrafast, normalize_provider, resolve_fast_mode_overrides
++    from hermes_cli.models import model_supports_ultrafast, resolve_fast_mode_overrides
+@@ -777 +777 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-    speed_config = remember_route_lookups(metadata_config)  # a custom route's entries, read once per row too
++    speed_config = remember_route_lookups(metadata_config)  # a custom route's entries, read once per row
+@@ -790 +789,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-        codex_row = normalize_provider(slug) == "openai-codex"  # the only route with the window switch below
+@@ -813,3 +811,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-<<<<<<< ours
+-            if codex_row and (window := extended_context_window(model, provider=slug, base_url=row.get("api_url"))):
+-=======
+@@ -818 +813,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+->>>>>>> theirs

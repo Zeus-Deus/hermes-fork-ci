@@ -1,0 +1,13 @@
+fix(desktop): show per-session YOLO in the status bar and keep it in sync
+
+Official now keeps each chat's YOLO state itself; this adds only how the
+status bar and its menu show it.
+
+Adapted from the source: while the profile's approval mode is Off the menu
+and the pill stay exactly as the release shows them. The per-chat row, the
+YOLO label and the forced-visible pill apply only under Manual or Smart,
+where a chat's own bypass would otherwise be invisible.
+
+Fork-Patch: desktop-session-yolo
+Fork-Source: #104471 cc2918f1ec93cc8cf1c2ba5d2a06fd6df7f1c1e5
+Fork-Test: red

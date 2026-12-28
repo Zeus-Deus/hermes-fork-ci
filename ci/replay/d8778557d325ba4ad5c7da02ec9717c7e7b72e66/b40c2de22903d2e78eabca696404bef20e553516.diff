@@ -1,0 +1,149 @@
+diff --git a/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx b/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
+index 45b9c41b6ebc67cdfebf6075517e628bc3f6e463..aa0025ba218360b775c197efa0fbaa2e9acb653d 100644
+--- a/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
++++ b/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
+@@ -23 +22,0 @@ it('folds the text before each call and keeps the final message, live and on rel
+-<<<<<<< ours
+@@ -25,2 +23,0 @@ it('folds the text before each call and keeps the final message, live and on rel
+-=======
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+index 2b953c6ff1c5c77c7d8c4fbc9729543bd87bf02e..c14e864afda7413c4d659543295fdbd32cdfa8bd 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+@@ -47 +46,0 @@ import { MessageTimelineTimestamp } from '@/components/assistant-ui/thread/timel
+-<<<<<<< ours
+@@ -49 +47,0 @@ import { tailReply } from '@/components/assistant-ui/thread/turn-activity'
+-=======
+@@ -51 +48,0 @@ import { repliesText } from '@/components/assistant-ui/thread/turn-fold'
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list.tsx b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+index 472953a123736a4d6783c6c9bd8f7d989f9eba1b..98c3bbe6aea2a5db2c051876b1a5c701c00ace4b 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+@@ -90 +89,0 @@ import { FoldToggleContext, WorkFoldAnchor } from './work-fold-anchor'
+-<<<<<<< ours
+@@ -95,2 +93,0 @@ export { nextTranscriptBackfillBudget } from './use-transcript-backfill'
+-=======
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/turn-fold.ts b/apps/desktop/src/components/assistant-ui/thread/turn-fold.ts
+index 6da6b11de1f1c533a51674cdcc3c0507e4b49cf2..de50212c72b7937d53b426a8d884fd7b3f6d25ac 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/turn-fold.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/turn-fold.ts
+@@ -22,0 +23 @@ import { messageContentText, partText } from './content'
++import { DELIVERS_MEDIA_RE, FULL_ANSWER_LENGTH, readLength } from './turn-work-fold'
+@@ -71,13 +71,0 @@ interface Entry {
+-/** A note longer than this can be the turn's real answer; progress notes run a sentence or three. */
+-export const FULL_ANSWER_LENGTH = 600
+-
+-/** A `MEDIA:` file (rendered as a `#media:` link) or an inline image: something handed to the reader. */
+-export const DELIVERS_MEDIA_RE = /\]\(\s*#media:|!\[[^\]\n]*\]\(/
+-
+-/** The characters a reader sees: no inline reasoning, link targets or layout whitespace. */
+-export const readLength = (text: string) =>
+-  stripReasoningBlocks(text)
+-    .replace(/\]\([^)\n]*\)/g, ']')
+-    .replace(/\s+/g, ' ')
+-    .trim().length
+-
+diff --git a/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx b/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx
+index 18bc8387c9e9c90a5bc8b3f78738b3c0ced6e784..64e7c3b3349c65daca3222a6260ab0af28ce6ca2 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx
+@@ -7 +6,0 @@ import { type ActivitySpan, spanHides } from '@/components/assistant-ui/thread/a
+-import { DELIVERS_MEDIA_RE, FULL_ANSWER_LENGTH, readLength } from '@/components/assistant-ui/thread/turn-fold'
+@@ -156 +155 @@ export interface TurnWorkFold {
+-const FULL_ANSWER_LENGTH = 600
++export const FULL_ANSWER_LENGTH = 600
+@@ -488 +486,0 @@ const isReadableThought = (part: WorkPart) =>
+-<<<<<<< ours
+@@ -490 +488 @@ const isReadableThought = (part: WorkPart) =>
+-const DELIVERS_MEDIA_RE = /\]\(\s*#media:|!\[[^\]\n]*\]\(/
++export const DELIVERS_MEDIA_RE = /\]\(\s*#media:|!\[[^\]\n]*\]\(/
+@@ -493 +491 @@ const DELIVERS_MEDIA_RE = /\]\(\s*#media:|!\[[^\]\n]*\]\(/
+-const readLength = (text: string) =>
++export const readLength = (text: string) =>
+@@ -499,2 +496,0 @@ const readLength = (text: string) =>
+-=======
+->>>>>>> theirs
+@@ -701,2 +696,0 @@ export function noteFolded(fold: FoldState | null, messageId: string, index: num
+-<<<<<<< ours
+-=======
+@@ -707 +700,0 @@ export function noteFolded(fold: FoldState | null, messageId: string, index: num
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts b/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts
+index d16715026620ff42c07e08109508f9dfe447563b..6d7b98ff39b1cfbfaabd09b6b1b4e1f9953ed9a9 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts
+@@ -8 +7,0 @@ import { threadScrollDistanceFromElement } from './use-thread-bottom-follow'
+-<<<<<<< ours
+@@ -14,4 +12,0 @@ import { threadScrollDistanceFromElement } from './use-thread-bottom-follow'
+-=======
+-// Device-pixel rounding can leave the actual scrollTop just shy of the target.
+-// Treat that remainder as settled instead of requesting the same scroll every frame.
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/work-fold-scroll.test.tsx b/apps/desktop/src/components/assistant-ui/thread/work-fold-scroll.test.tsx
+deleted file mode 100644
+index f3495762fbd95bc4744c9ae4974bd9e5d61ffa43..0000000000000000000000000000000000000000
+--- a/apps/desktop/src/components/assistant-ui/thread/work-fold-scroll.test.tsx
++++ /dev/null
+@@ -1,40 +0,0 @@
+-import type { ThreadMessage } from '@assistant-ui/react'
+-import { act, render } from '@testing-library/react'
+-import { expect, it } from 'vitest'
+-
+-import { requestScrollToBottom } from '@/store/thread-scroll'
+-
+-import { stubThreadEnvironment, stubThreadViewportSize } from '../test-utils'
+-
+-import { ScrollHarness, sessionMessages, settleScroll, viewportEl } from './list-session-scroll.fixture'
+-
+-stubThreadEnvironment()
+-stubThreadViewportSize()
+-
+-const CLIENT_H = 600
+-let scrollHeightValue = 5000
+-
+-Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => scrollHeightValue })
+-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => CLIENT_H })
+-
+-it('holds the view when the reader opens a "Worked for" line at the end, and follows again on their next send', async () => {
+-  const [prompt, reply] = sessionMessages('fold')
+-  const call = (id: string) => ({
+-    type: 'tool-call', toolCallId: id, toolName: 'terminal', args: { command: id }, argsText: '{}', result: { exit_code: 0 }
+-  })
+-  const worked = { ...reply!, content: [call('a'), call('b'), { type: 'text', text: 'Build is green.' }] } as unknown as ThreadMessage
+-  const { container } = render(<ScrollHarness messages={[prompt!, worked]} sessionId="live" sessionKey="fold" />)
+-  await settleScroll(10)
+-  const vp = viewportEl(container)
+-  const pressed = vp.scrollTop
+-
+-  act(() => container.querySelector<HTMLElement>('[data-slot="aui_turn-work-summary"] button')!.click())
+-  scrollHeightValue += 900
+-  await settleScroll(10)
+-  expect(vp.dataset.following).toBe('false')
+-  expect(vp.scrollTop).toBe(pressed)
+-
+-  act(() => requestScrollToBottom('live', 'submit'))
+-  await settleScroll()
+-  expect(vp.scrollTop).toBe(scrollHeightValue - CLIENT_H)
+-})
+diff --git a/apps/desktop/src/lib/markdown-preprocess.ts b/apps/desktop/src/lib/markdown-preprocess.ts
+index 8b295fc5ef8897cbdec7ffae627ab0743cbf7a5b..46e2accef839b4e0467b03fb1943c2c77b4e209c 100644
+--- a/apps/desktop/src/lib/markdown-preprocess.ts
++++ b/apps/desktop/src/lib/markdown-preprocess.ts
+@@ -585 +584,0 @@ export function stripReasoningBlocks(text: string): string {
+-<<<<<<< ours
+@@ -590,2 +588,0 @@ export function stripReasoningBlocks(text: string): string {
+-=======
+->>>>>>> theirs
+diff --git a/apps/docs/content/en/user-guide/desktop.md b/apps/docs/content/en/user-guide/desktop.md
+index c7652de2b1021205a11cf3038af8031a583b3cd1..f4dfd8ad557bff4e12ab647f891e428adec4d898 100644
+--- a/apps/docs/content/en/user-guide/desktop.md
++++ b/apps/docs/content/en/user-guide/desktop.md
+@@ -302,3 +301,0 @@ The center of the app. You get:
+-<<<<<<< ours
+-- **Work log** — while the agent works, each thought and tool call is its own one-line row (`Thinking …`, `Read config.yaml`, `Ran du -sh ~/.hermes`), with whatever the agent says between steps. When the turn finishes, the thoughts, the tool calls and the notes the agent wrote between them fold into one **Worked for 1m 3s** line, followed by its final message. Click the line to bring the notes and steps back in the order they happened, and click a step to see the command it ran and its output. The final message never folds, and if you stop a turn before it, the last thing the agent wrote stays in view. A long answer (over about 600 characters) that the agent followed with more steps and a shorter closing line such as "Done." stays in view as well. Generated images, setup cards and notes that hand you a file stay outside the fold too: work on either side of one gets its own line, with its own length. If you send a message while the agent works, the work before and after it folds separately, and with tool activity turned off (`display.tool_progress: off`) nothing folds. A thought row shows its newest line while it streams; turn off **Settings → Appearance → Collapse thinking by default** to watch the full reasoning stream instead.
+-=======
+@@ -306 +302,0 @@ The center of the app. You get:
+->>>>>>> theirs

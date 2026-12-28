@@ -1,0 +1,25 @@
+diff --git a/hermes_cli/inventory.py b/hermes_cli/inventory.py
+index 60105459c217c188589ec7ca12a5cc4e2ca3410a..09b52a66c801318a6eac7a6f7ca54a5c3ab65b7c 100644
+--- a/hermes_cli/inventory.py
++++ b/hermes_cli/inventory.py
+@@ -698 +697,0 @@ def _reasoning_catalog_reader(slug: str):
+-<<<<<<< ours
+@@ -737,2 +735,0 @@ def _picker_provider_facts(slug: str, config: dict | None):
+-def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None) -> None:
+-=======
+@@ -740 +736,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+->>>>>>> theirs
+@@ -783 +778,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-<<<<<<< ours
+@@ -787,2 +782 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-        codex_row = normalize_provider(slug) == "openai-codex"  # the only route with the two switches below
+-=======
++        codex_row = normalize_provider(slug) == "openai-codex"  # the only route with the window switch below
+@@ -793 +786,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+->>>>>>> theirs
+@@ -810,3 +802,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-<<<<<<< ours
+-            if codex_row and not _app_server and daybreak_offered(model, provider=slug, base_url=row.get("api_url")):
+-=======
+@@ -814 +803,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+->>>>>>> theirs

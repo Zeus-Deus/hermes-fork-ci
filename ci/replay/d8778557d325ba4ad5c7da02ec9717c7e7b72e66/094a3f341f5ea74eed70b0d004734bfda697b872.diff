@@ -1,0 +1,2044 @@
+diff --git a/agent/turn_preload.py b/agent/turn_preload.py
+index 44e7f5745ea508afecf83711af36b58d30c0568d..1fc78e5ab96ebc99f84e2a1f758beaef7c6255a7 100644
+--- a/agent/turn_preload.py
++++ b/agent/turn_preload.py
+@@ -116 +115,0 @@ def finish_boot_warmup() -> None:
+-<<<<<<< ours
+@@ -122 +120,0 @@ def finish_boot_warmup() -> None:
+-=======
+@@ -130 +127,0 @@ async def finish_boot_warmup_after(delay_secs: float, run_probe: Callable[[Calla
+->>>>>>> theirs
+diff --git a/apps/desktop/electron/connection-registry.ts b/apps/desktop/electron/connection-registry.ts
+index 3c5a288212ab5d78ece137fcbbcda3ebcbff15e1..4727ebd04aa6e48e673a4f447778d4a9454165ed 100644
+--- a/apps/desktop/electron/connection-registry.ts
++++ b/apps/desktop/electron/connection-registry.ts
+@@ -680,13 +679,0 @@ export function resolveRegistryLocalRoute(
+-/** The primary names another machine. Mirrors the registry rung in resolveDesktopRemoteRoute;
+- *  an unreadable registry counts as local, like the boot that would follow it. */
+-export function registryPrimaryIsRemote(read: () => ConnectionRegistry): boolean {
+-  try {
+-    const { connections, primary } = read()
+-    const kind = connections.find(entry => entry.id === primary)?.kind
+-
+-    return kind === 'remote' || kind === 'cloud' || kind === 'ssh'
+-  } catch {
+-    return false
+-  }
+-}
+-
+diff --git a/apps/desktop/electron/launch-owner.test.ts b/apps/desktop/electron/launch-owner.test.ts
+index 97db04e8064ccdb14628e546eed5aacf5b53a948..3174168c7a86ba65d8018287a645fbdca47e10bd 100644
+--- a/apps/desktop/electron/launch-owner.test.ts
++++ b/apps/desktop/electron/launch-owner.test.ts
+@@ -5,44 +5 @@ import { test } from 'vitest'
+-import { lastUsedIsRemote, type LaunchOwnerDeps, registerLaunchOwnerIpc, resolveLaunchOwner } from './launch-owner'
+-
+-const deps = (over: Partial<LaunchOwnerDeps> = {}): LaunchOwnerDeps => ({
+-  defaultRoute: () => null,
+-  globalRemoteActive: () => false,
+-  primaryProfile: () => 'work',
+-  profileHasRemoteOverride: () => false,
+-  restoresRemote: () => false,
+-  ...over
+-})
+-
+-test('names the profile a local window boots on, by the same ladder as its first dial', () => {
+-  assert.deepEqual(resolveLaunchOwner(null, deps()), { profile: 'work' })
+-  assert.deepEqual(resolveLaunchOwner(null, deps({ defaultRoute: () => ({ connectionId: null, profile: 'home' }) })), {
+-    profile: 'home'
+-  })
+-  // A reload keeps the profile the window itself was on.
+-  assert.deepEqual(resolveLaunchOwner({ connectionId: 'local', profile: 'side', registryScoped: true } as never, deps()), {
+-    profile: 'side'
+-  })
+-})
+-
+-test('names nobody when the window may open on another machine', () => {
+-  assert.equal(resolveLaunchOwner(null, deps({ globalRemoteActive: () => true })), null)
+-  assert.equal(resolveLaunchOwner(null, deps({ profileHasRemoteOverride: name => name === 'work' })), null)
+-  assert.equal(
+-    resolveLaunchOwner(null, deps({ defaultRoute: () => ({ connectionId: 'office', profile: 'work' }) })),
+-    null
+-  )
+-  assert.equal(
+-    resolveLaunchOwner({ connectionId: 'office', profile: 'work', registryScoped: true } as never, deps()),
+-    null
+-  )
+-})
+-
+-test('names nobody when the launch goes back to the last used machine, unless a route was chosen', () => {
+-  const restoring = { restoresRemote: () => true }
+-
+-  assert.equal(resolveLaunchOwner(null, deps(restoring)), null)
+-  assert.deepEqual(
+-    resolveLaunchOwner(null, deps({ ...restoring, defaultRoute: () => ({ connectionId: 'local', profile: 'work' }) })),
+-    { profile: 'work' }
+-  )
+-})
++import { restoresRemoteMachine } from './launch-owner'
+@@ -56,11 +13,4 @@ test('the last used machine counts only in last-used mode, and a removed one fal
+-  const registry = (over: object) =>
+-    ({ connections, lastUsed: 'office', launchMode: 'last-used', primary: 'local', version: 2, ...over }) as never
+-
+-  assert.equal(lastUsedIsRemote(registry({})), true)
+-  assert.equal(lastUsedIsRemote(registry({ launchMode: 'primary' })), false)
+-  assert.equal(lastUsedIsRemote(registry({ lastUsed: 'local' })), false)
+-  assert.equal(lastUsedIsRemote(registry({ lastUsed: 'gone' })), false)
+-})
+-
+-test('this computer chosen by name stays local while everything else is remote', () => {
+-  const chosen = deps({ defaultRoute: () => ({ connectionId: 'local', profile: 'work' }), globalRemoteActive: () => true })
++  const restores = (over: object) =>
++    restoresRemoteMachine(
++      () => ({ connections, lastUsed: 'office', launchMode: 'last-used', primary: 'local', version: 2, ...over }) as never
++    )
+@@ -68 +18,4 @@ test('this computer chosen by name stays local while everything else is remote',
+-  assert.deepEqual(resolveLaunchOwner(null, chosen), { profile: 'work' })
++  assert.equal(restores({}), true)
++  assert.equal(restores({ launchMode: 'primary' }), false)
++  assert.equal(restores({ lastUsed: 'local' }), false)
++  assert.equal(restores({ lastUsed: 'gone' }), false)
+@@ -71,17 +24,6 @@ test('this computer chosen by name stays local while everything else is remote',
+-test('only the main window is answered, and a failed read answers nobody', () => {
+-  let ask: (event: { returnValue: unknown; sender: { id: number } }) => void = () => undefined
+-  let broken = false
+-
+-  registerLaunchOwnerIpc(
+-    { on: (_channel, listener) => { ask = listener } },
+-    id => id === 1,
+-    () => null,
+-    deps({
+-      globalRemoteActive: () => {
+-        if (broken) {
+-          throw new Error('unreadable')
+-        }
+-
+-        return false
+-      }
+-    })
++test('an unreadable registry counts as local', () => {
++  assert.equal(
++    restoresRemoteMachine(() => {
++      throw new Error('unreadable')
++    }),
++    false
+@@ -89,12 +30,0 @@ test('only the main window is answered, and a failed read answers nobody', () =>
+-
+-  const answer = (id: number) => {
+-    const event = { returnValue: undefined as unknown, sender: { id } }
+-    ask(event)
+-
+-    return event.returnValue
+-  }
+-
+-  assert.deepEqual(answer(1), { profile: 'work' })
+-  assert.equal(answer(2), null)
+-  broken = true
+-  assert.equal(answer(1), null)
+diff --git a/apps/desktop/electron/launch-owner.ts b/apps/desktop/electron/launch-owner.ts
+index 760759f33b71ae6ed4374db8504c0c36820ea711..a507268de9d0c55eb1cb747eedbd3f566d1e0338 100644
+--- a/apps/desktop/electron/launch-owner.ts
++++ b/apps/desktop/electron/launch-owner.ts
+@@ -1,30 +1 @@
+-import { type ConnectionRegistry, LOCAL_CONNECTION_ID } from './connection-registry'
+-import { type DesktopProfileRoute, resolveDesktopConnectionRequest } from './desktop-profile'
+-import type { WindowConnectionRoute } from './window-connection-route'
+-
+-export interface LaunchOwner {
+-  profile: string
+-}
+-
+-export interface LaunchOwnerDeps {
+-  defaultRoute: () => DesktopProfileRoute | null
+-  /** One remote gateway serves every route that names no connection. */
+-  globalRemoteActive: () => boolean
+-  primaryProfile: () => string
+-  profileHasRemoteOverride: (profile: string) => boolean
+-  /** With no route chosen, the renderer moves this window to another machine right after it opens. */
+-  restoresRemote: () => boolean
+-}
+-
+-/** "Open the last used machine" points at another machine (the renderer's `initializeConnectionsRegistry`). */
+-export function lastUsedIsRemote({ connections, lastUsed, launchMode, primary }: ConnectionRegistry): boolean {
+-  if (launchMode !== 'last-used') {
+-    return false
+-  }
+-
+-  const entry =
+-    connections.find(connection => connection.id === lastUsed) ??
+-    connections.find(connection => connection.id === primary)
+-
+-  return entry !== undefined && entry.kind !== 'local'
+-}
++import type { ConnectionRegistry } from './connection-registry'
+@@ -33,5 +4,3 @@ export function lastUsedIsRemote({ connections, lastUsed, launchMode, primary }:
+- * The profile a main window is about to boot on, when that is certain to be this computer; null
+- * otherwise. The renderer paints that profile's saved chat list before the backend answers, so a
+- * window headed for a remote machine must get null: it would show this computer's chats as that
+- * machine's. Same ladder as the renderer's first dial (`getWindowBackend`): the explicit default,
+- * then the window's own route, then the primary profile.
++ * "Open the last used machine" points at another machine: the renderer moves the window there right after it
++ * opens (`initializeConnectionsRegistry`), though its first connection is still to this computer. Such a launch
++ * must not start on this computer's saved chats. An unreadable registry counts as local, like the boot after it.
+@@ -39,2 +8,3 @@ export function lastUsedIsRemote({ connections, lastUsed, launchMode, primary }:
+-export function resolveLaunchOwner(source: WindowConnectionRoute | null, deps: LaunchOwnerDeps): LaunchOwner | null {
+-  const chosen = deps.defaultRoute()
++export function restoresRemoteMachine(read: () => ConnectionRegistry): boolean {
++  try {
++    const { connections, lastUsed, launchMode, primary } = read()
+@@ -42,13 +12,3 @@ export function resolveLaunchOwner(source: WindowConnectionRoute | null, deps: L
+-  if (!chosen && !source && deps.restoresRemote()) {
+-    return null
+-  }
+-
+-  const { connectionId, profile } =
+-    chosen ?? resolveDesktopConnectionRequest(undefined, source, deps.primaryProfile())
+-
+-  const local = connectionId
+-    ? connectionId === LOCAL_CONNECTION_ID
+-    : !deps.profileHasRemoteOverride(profile) && !deps.globalRemoteActive()
+-
+-  return local ? { profile } : null
+-}
++    if (launchMode !== 'last-used') {
++      return false
++    }
+@@ -56,3 +16,3 @@ export function resolveLaunchOwner(source: WindowConnectionRoute | null, deps: L
+-interface LaunchOwnerIpcMain {
+-  on(channel: string, listener: (event: { returnValue: unknown; sender: { id: number } }) => void): void
+-}
++    const entry =
++      connections.find(connection => connection.id === lastUsed) ??
++      connections.find(connection => connection.id === primary)
+@@ -60,15 +20,4 @@ interface LaunchOwnerIpcMain {
+-/** Answered synchronously, like the local skin: the first render needs it. */
+-export function registerLaunchOwnerIpc(
+-  ipcMain: LaunchOwnerIpcMain,
+-  isMainWindow: (senderId: number) => boolean,
+-  windowRoute: (senderId: number) => WindowConnectionRoute | null,
+-  deps: LaunchOwnerDeps
+-): void {
+-  ipcMain.on('hermes:launch-owner', event => {
+-    try {
+-      event.returnValue = isMainWindow(event.sender.id) ? resolveLaunchOwner(windowRoute(event.sender.id), deps) : null
+-    } catch {
+-      // An unreadable connection file: the loading screen stays until the real answer.
+-      event.returnValue = null
+-    }
+-  })
++    return entry !== undefined && entry.kind !== 'local'
++  } catch {
++    return false
++  }
+diff --git a/apps/desktop/electron/main.ts b/apps/desktop/electron/main.ts
+index 8b24385329de92305b27dd99d053dca39b47ca6d..7dfe6311fe0e1e6f8f1bc131be8633167a62f1b7 100644
+--- a/apps/desktop/electron/main.ts
++++ b/apps/desktop/electron/main.ts
+@@ -221 +220,0 @@ import {
+-  registryPrimaryIsRemote,
+@@ -376 +375 @@ import { launchBuildIdentity } from './launch-build-identity'
+-import { lastUsedIsRemote, registerLaunchOwnerIpc } from './launch-owner'
++import { restoresRemoteMachine } from './launch-owner'
+@@ -9039 +9038,14 @@ function globalRemoteActive() {
+-  return registryPrimaryIsRemote(readAvailableConnections)
++  return registryPrimaryIsRemote()
++}
++
++// True when the v2 registry PRIMARY names a non-local connection. Mirrors the
++// registry fallback rung in resolveDesktopRemoteRoute.
++function registryPrimaryIsRemote() {
++  try {
++    const registry = readAvailableConnections()
++    const entry = registry.connections.find(c => c.id === registry.primary)
++
++    return Boolean(entry && (entry.kind === 'remote' || entry.kind === 'cloud' || entry.kind === 'ssh'))
++  } catch {
++    return false
++  }
+@@ -15470 +15482 @@ ipcMain.on('hermes:feature-flags', (event: IpcMainEvent): void => {
+-  const isRemote = Boolean(windowConnectionRoutes.get(event.sender.id) || primaryBackendIsRemote())
++  const isRemote = Boolean(windowConnectionRoutes.get(event.sender.id) || primaryBackendIsRemote() || restoresRemoteMachine(readAvailableConnections))
+@@ -15840,7 +15851,0 @@ registerLocalSkinIpc(ipcMain, HERMES_HOME, id => windowConnectionRoutes.get(id)?
+-registerLaunchOwnerIpc(ipcMain, id => mainWindow?.webContents.id === id, id => windowConnectionRoutes.get(id) ?? null, {
+-  defaultRoute: desktopProfilePreferences.getDefault,
+-  globalRemoteActive,
+-  primaryProfile: primaryProfileKey,
+-  profileHasRemoteOverride,
+-  restoresRemote: () => isLightVariant() || lastUsedIsRemote(readAvailableConnections())
+-})
+diff --git a/apps/desktop/electron/preload.ts b/apps/desktop/electron/preload.ts
+index 3b56a84ba0e4b054ef23667e3bf593f45cd4e6d5..500a789c1ba013b5136a69af42150d4bb24531ec 100644
+--- a/apps/desktop/electron/preload.ts
++++ b/apps/desktop/electron/preload.ts
+@@ -59,4 +58,0 @@ const localSkin = ipcRenderer.sendSync('hermes:skin:local')
+-// The local profile this main window is about to boot on, or null (another machine, or another
+-// kind of window): lets the first paint show that profile's saved chat list.
+-const launchOwner = ipcRenderer.sendSync('hermes:launch-owner')
+-
+@@ -93 +88,0 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
+-<<<<<<< ours
+@@ -97,3 +91,0 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
+-=======
+-  launchOwner: typeof launchOwner?.profile === 'string' ? { profile: launchOwner.profile } : null,
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/composer/composer-connection.test.tsx b/apps/desktop/src/app/chat/composer/composer-connection.test.tsx
+index 69387ba7522938ed4fa95de88c30727d8cf82de3..78b64de13db5cece1648968ca25c66a5cd852aad 100644
+--- a/apps/desktop/src/app/chat/composer/composer-connection.test.tsx
++++ b/apps/desktop/src/app/chat/composer/composer-connection.test.tsx
+@@ -9 +8,0 @@ import { $backendTransitions } from '@/store/backend-transition'
+-<<<<<<< ours
+@@ -14,5 +12,0 @@ import { $shellChoice } from '@/store/shell-variant'
+-=======
+-import { completeDesktopBoot, setDesktopBootStep } from '@/store/boot'
+-import { $resumeExhaustedSessionId, setGatewayState } from '@/store/session'
+-import { $openedOnSavedChats } from '@/store/sidebar-snapshot'
+->>>>>>> theirs
+@@ -39 +32,0 @@ afterEach(() => {
+-  $openedOnSavedChats.set(false)
+@@ -61,19 +53,0 @@ describe('useComposerConnection with this chat’s own machine down', () => {
+-  })
+-
+-  it('says starting, not reconnecting, while a window that opened on its saved chats waits for its first backend', () => {
+-    setGatewayState('connecting')
+-    setDesktopBootStep({ message: 'boot', phase: 'renderer.boot', progress: 8 })
+-    $openedOnSavedChats.set(true)
+-
+-    // Second render: the backend answered and its socket is still being dialed.
+-    const { rerender, result } = renderHook(({ dialing }) => useComposerConnection(true, null, dialing), {
+-      initialProps: { dialing: false }
+-    })
+-
+-    expect(result.current).toMatchObject({ disabled: true, inputDisabled: false, reconnecting: false })
+-    rerender({ dialing: true })
+-    expect(result.current).toMatchObject({ disabled: true, inputDisabled: false, reconnecting: false })
+-
+-    // Once it has started, a lost connection is a reconnect.
+-    act(() => completeDesktopBoot())
+-    expect(result.current.reconnecting).toBe(true)
+diff --git a/apps/desktop/src/app/chat/composer/hooks/use-composer-connection.ts b/apps/desktop/src/app/chat/composer/hooks/use-composer-connection.ts
+index 004b14f007ff5460af7a823b807703970bb09cf1..abaa663c6da4a39c2c4496d42aa449391e8bb2fb 100644
+--- a/apps/desktop/src/app/chat/composer/hooks/use-composer-connection.ts
++++ b/apps/desktop/src/app/chat/composer/hooks/use-composer-connection.ts
+@@ -2 +1,0 @@ import { useStore } from '@nanostores/react'
+-import { computed } from 'nanostores'
+@@ -10 +8,0 @@ import {
+-<<<<<<< ours
+@@ -12,3 +9,0 @@ import { $hermesStarting } from '@/store/boot'
+-=======
+-import { $desktopBoot } from '@/store/boot'
+->>>>>>> theirs
+@@ -18 +12,0 @@ import { $gatewayState } from '@/store/session'
+-import { $openedOnSavedChats } from '@/store/sidebar-snapshot'
+@@ -23,6 +16,0 @@ import { enterLocked } from '../paused-reply'
+-/** A window that opened on its saved chats and still waits for its first backend: starting, not reconnecting. */
+-const $startingOnSavedChats = computed(
+-  [$openedOnSavedChats, $desktopBoot],
+-  (opened, boot) => opened && boot.running
+-)
+-
+@@ -77 +64,0 @@ export function useComposerConnection(
+-<<<<<<< ours
+@@ -79,3 +65,0 @@ export function useComposerConnection(
+-=======
+-  const starting = useStore($startingOnSavedChats)
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/contrib/route-cover.test.tsx b/apps/desktop/src/app/contrib/route-cover.test.tsx
+index d0233fe6592ea9593f440d2d3f0b38ca5519e448..fd2b173a3e290292891bfa25212a433b19a35136 100644
+--- a/apps/desktop/src/app/contrib/route-cover.test.tsx
++++ b/apps/desktop/src/app/contrib/route-cover.test.tsx
+@@ -3,5 +2,0 @@ import { act, cleanup, render, screen } from '@testing-library/react'
+-<<<<<<< ours
+-import { useLayoutEffect } from 'react'
+-import { MemoryRouter, Route, useNavigate } from 'react-router'
+-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+-=======
+@@ -10,2 +5 @@ import { MemoryRouter, Route, useNavigate } from 'react-router'
+-import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
+->>>>>>> theirs
++import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+@@ -179 +172,0 @@ it('flips usePaneVisible to false while covered by an overlay or workspace page'
+-<<<<<<< ours
+@@ -183,14 +175,0 @@ function renderDraft(onShow: () => void = () => undefined) {
+-=======
+-it('uncovers the chat only once the sidebar is back beside it, so it is never laid out at the page width', () => {
+-  const previous = $shellChoice.get()
+-  onTestFinished(() => void $shellChoice.set(previous))
+-  $shellChoice.set(true)
+-  const seen: (string | undefined)[] = []
+-
+-  function Sidebar() {
+-    return <aside data-collapsed={String(useStore($routeCollapsedPanes).has('sessions'))} />
+-  }
+-
+-  // Stands for the transcript, which measures itself in the commit that reveals it.
+-  function Transcript() {
+->>>>>>> theirs
+@@ -201 +179,0 @@ it('uncovers the chat only once the sidebar is back beside it, so it is never la
+-<<<<<<< ours
+@@ -211,7 +188,0 @@ it('uncovers the chat only once the sidebar is back beside it, so it is never la
+-=======
+-        seen.push(window.document.querySelector('aside')?.dataset.collapsed)
+-      }
+-    }, [visible])
+-
+-    return <p data-visible={String(visible)}>chat</p>
+->>>>>>> theirs
+@@ -222 +192,0 @@ it('uncovers the chat only once the sidebar is back beside it, so it is never la
+-<<<<<<< ours
+@@ -307 +277,27 @@ describe.each(['/settings', '/artifacts'])('text caret and selection of a chat u
+-=======
++})
++
++it('uncovers the chat only once the sidebar is back beside it, so it is never laid out at the page width', () => {
++  const previous = $shellChoice.get()
++  onTestFinished(() => void $shellChoice.set(previous))
++  $shellChoice.set(true)
++  const seen: (string | undefined)[] = []
++
++  function Sidebar() {
++    return <aside data-collapsed={String(useStore($routeCollapsedPanes).has('sessions'))} />
++  }
++
++  // Stands for the transcript, which measures itself in the commit that reveals it.
++  function Transcript() {
++    const visible = usePaneVisible()
++
++    useLayoutEffect(() => {
++      if (visible) {
++        seen.push(window.document.querySelector('aside')?.dataset.collapsed)
++      }
++    }, [visible])
++
++    return <p data-visible={String(visible)}>chat</p>
++  }
++
++  render(
++    <MemoryRouter initialEntries={['/s1']}>
+@@ -399 +394,0 @@ it('keeps the covered chat at its on-screen size, and gives the real box back be
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/contrib/route-cover.tsx b/apps/desktop/src/app/contrib/route-cover.tsx
+index 0410eee158232ec34b6dd78a2042146c3dfcf445..0df3f7d94205ae19c782481389e066dcaea6a3b3 100644
+--- a/apps/desktop/src/app/contrib/route-cover.tsx
++++ b/apps/desktop/src/app/contrib/route-cover.tsx
+@@ -10,3 +9,0 @@
+-<<<<<<< ours
+-import { memo, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
+-=======
+@@ -14,2 +11 @@ import { useStore } from '@nanostores/react'
+-import { memo, type ReactNode, type RefObject, useInsertionEffect, useLayoutEffect, useRef, useState } from 'react'
+->>>>>>> theirs
++import { memo, type ReactNode, type RefObject, useEffect, useInsertionEffect, useLayoutEffect, useRef, useState } from 'react'
+@@ -209 +204,0 @@ function CoveredRegion({ children, className, covered, keepBox = false, slot }:
+-<<<<<<< ours
+@@ -211 +205,0 @@ function CoveredRegion({ children, className, covered, keepBox = false, slot }:
+-=======
+@@ -213 +206,0 @@ function CoveredRegion({ children, className, covered, keepBox = false, slot }:
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx b/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
+index bc724f4c359928022bc1a865bf4a8d509103b2c5..aa0025ba218360b775c197efa0fbaa2e9acb653d 100644
+--- a/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
++++ b/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
+@@ -26 +25,0 @@ it('folds the text before each call and keeps the final message, live and on rel
+-  $shellChoice.set(false) // Classic's turn-level disclosure
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx b/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx
+index 6d48b29c49dd018e93a6601917c758cd602e1de2..56f729a647c034d62251702edfca7d4503e6ab49 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list-session-scroll.test.tsx
+@@ -3,4 +3 @@ import { act, render, waitFor } from '@testing-library/react'
+-<<<<<<< ours
+-import { useLayoutEffect, useState } from 'react'
+-=======
+->>>>>>> theirs
++import { useLayoutEffect } from 'react'
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list.test.ts b/apps/desktop/src/components/assistant-ui/thread/list.test.ts
+index f3043ad9f41ea8c27c82a087e856b233833a3b3c..7558a67dd72dbae4bd3ffef85eb1f2b7e233d31e 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list.test.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/list.test.ts
+@@ -15 +14,0 @@ import {
+-<<<<<<< ours
+@@ -19,2 +17,0 @@ import {
+-=======
+->>>>>>> theirs
+@@ -27,6 +23,0 @@ import { shouldAnchorBeforePrepend } from './prepend-anchor'
+-<<<<<<< ours
+-=======
+-import { hasTranscriptTextSelection, resolveThreadScrollTarget } from './use-reader-hold'
+-import { RUN_START_SNAP_THRESHOLD_PX, shouldSnapOnRunStart } from './use-thread-run-start-snap'
+-import { nextTranscriptBackfillBudget } from './use-transcript-backfill'
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list.tsx b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+index 6daa2a393230e5a42cf87b9ecf9d39379dd63198..98c3bbe6aea2a5db2c051876b1a5c701c00ace4b 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+@@ -59 +59 @@ import { TranscriptOpening } from './transcript-opening'
+-import { memberKeys, rowAt, RunKeys, transcriptRows } from './transcript-rows'
++import { memberIndices, memberKeys, rowAt, RunKeys, transcriptRows } from './transcript-rows'
+@@ -61 +60,0 @@ import { matchesTranscriptOwner, resolveShowEarlierAction, useTranscriptWindow }
+-<<<<<<< ours
+@@ -63 +61,0 @@ import { SettledTurnAuiGate } from './turn-aui-gate'
+-=======
+@@ -66 +63,0 @@ import { useFirstPaintTail } from './use-first-paint-tail'
+->>>>>>> theirs
+@@ -87 +84 @@ import {
+-  useTranscriptBackfill
++  nextTranscriptBackfillBudget
+@@ -95,0 +93 @@ export { RUN_START_SNAP_THRESHOLD_PX, shouldSnapOnRunStart } from './use-thread-
++export { nextTranscriptBackfillBudget } from './use-transcript-backfill'
+@@ -343,11 +340,0 @@ function groupRowKey(group: MessageGroup, rowKeys: readonly string[]): string {
+-<<<<<<< ours
+-function TranscriptRows({
+-  children,
+-  ledger,
+-  onFoldToggle
+-}: {
+-  children: ReactNode
+-  ledger: TranscriptRowKeys
+-  onFoldToggle: (opening: boolean) => void
+-}) {
+-=======
+@@ -356,0 +344 @@ interface TranscriptRowsProps {
++  onFoldToggle: (opening: boolean) => void
+@@ -360,2 +348 @@ interface TranscriptRowsProps {
+-function TranscriptRows({ children, ledger, tailOnly }: TranscriptRowsProps) {
+->>>>>>> theirs
++function TranscriptRows({ children, ledger, onFoldToggle, tailOnly }: TranscriptRowsProps) {
+@@ -366 +352,0 @@ function TranscriptRows({ children, ledger, tailOnly }: TranscriptRowsProps) {
+-<<<<<<< ours
+@@ -368 +354,3 @@ function TranscriptRows({ children, ledger, tailOnly }: TranscriptRowsProps) {
+-        <ImageFramesContext value={frames}>{children}</ImageFramesContext>
++        <ImageFramesContext value={frames}>
++          <FirstPaintTailContext value={tailOnly}>{children}</FirstPaintTailContext>
++        </ImageFramesContext>
+@@ -370,5 +357,0 @@ function TranscriptRows({ children, ledger, tailOnly }: TranscriptRowsProps) {
+-=======
+-      <ImageFramesContext value={frames}>
+-        <FirstPaintTailContext value={tailOnly}>{children}</FirstPaintTailContext>
+-      </ImageFramesContext>
+->>>>>>> theirs
+@@ -382 +364,0 @@ interface TurnRowProps {
+-<<<<<<< ours
+@@ -384,2 +365,0 @@ interface TurnRowProps {
+-  followedByPrompt: boolean
+-=======
+@@ -387 +366,0 @@ interface TurnRowProps {
+->>>>>>> theirs
+@@ -420 +398,0 @@ interface TurnRowProps {
+-<<<<<<< ours
+@@ -423 +401 @@ interface TurnRowProps {
+-const TurnRow = memo(function TurnRow({ beforeFork, components, estimatedHeightPx, followedByPrompt, group, resetKey, virtualized }: TurnRowProps) {
++const TurnRow = memo(function TurnRow({ beforeFork, components, estimatedHeightPx, foldWork, group, resetKey, virtualized }: TurnRowProps) {
+@@ -431,3 +408,0 @@ const TurnRow = memo(function TurnRow({ beforeFork, components, estimatedHeightP
+-=======
+-const TurnRow = memo(function TurnRow({ components, foldWork, group, resetKey, virtualized }: TurnRowProps) {
+->>>>>>> theirs
+@@ -445 +419,0 @@ const TurnRow = memo(function TurnRow({ components, foldWork, group, resetKey, v
+-<<<<<<< ours
+@@ -452 +426 @@ const TurnRow = memo(function TurnRow({ components, foldWork, group, resetKey, v
+-              <ResponseMessages components={components} ids={group.ids} />
++              <ResponseMessages components={components} foldWork={foldWork} ids={group.ids} />
+@@ -454,5 +427,0 @@ const TurnRow = memo(function TurnRow({ components, foldWork, group, resetKey, v
+-          ) : followedByPrompt ? (
+-            // A newest page can start in the previous answer. Use the same
+-            // work log as when its prompt is loaded, rather than mounting every
+-            // completed tool and folding it only when the reader scrolls up.
+-            <ResponseMessages components={components} ids={gateIds} key={group.id} />
+@@ -464,13 +432,0 @@ const TurnRow = memo(function TurnRow({ components, foldWork, group, resetKey, v
+-=======
+-        {group.kind === 'turn' ? (
+-          <div
+-            className="composer-human-ai-pair-container relative flex min-w-0 flex-col gap-(--conversation-turn-gap)"
+-            data-slot="aui_turn-pair"
+-          >
+-            <ResponseMessages components={components} foldWork={foldWork} ids={group.ids} />
+-          </div>
+-        ) : (
+-          // Keep the outer row, but never reuse a lookup bound to a retired live id (#167358).
+-          <ThreadPrimitive.Unstable_MessageById components={components} key={group.id} messageId={group.id} />
+-        )}
+->>>>>>> theirs
+@@ -990 +945,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-    const heights = heightSignature.split(',')
+@@ -992,2 +947,9 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-    return groups.map(group => {
+-      const indices = group.kind === 'turn' ? group.indices : [group.index]
++    return groups.map(group => ({
++      ...group,
++      weight: memberIndices(group).reduce((sum, index) => sum + (weights[index] ?? 1), 0)
++    }))
++  }, [groups, weightSignature])
++
++  // Read by the rows memo without rebuilding it per streamed weight.
++  const heightsRef = useRef<string[]>([])
++  heightsRef.current = heightSignature.split(',')
+@@ -995,24 +956,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-      return {
+-        ...group,
+-        heightWeight: turnHeightWeight(indices.map(index => heights[index])),
+-        weight: indices.reduce((sum, index) => sum + (weights[index] ?? 1), 0)
+-      }
+-    })
+-  }, [groups, heightSignature, weightSignature])
+-
+-<<<<<<< ours
+-  // The turn floor and the newest-turn exemption apply to a real page only.
+-  // During the first-paint budget the point is a small synchronous commit;
+-  // forcing 8 turns into it — or a whole extra turn behind an unbudgeted
+-  // newest one — would put back exactly the freeze FIRST_PAINT_BUDGET exists
+-  // to avoid, and the rAF backfill a frame later fills them in anyway.
+-  //
+-  // On a real page the newest turn is exempt from the history budget so its
+-  // growing — then completed — weight never advances the cut boundary. A
+-  // moving cut unmounts older rows, shrinks scrollHeight, and the browser
+-  // clamp looks like a user scroll-up to use-stick-to-bottom.
+-  const weightedGroupsRef = useRef(weightedGroups)
+-  weightedGroupsRef.current = weightedGroups
+-
+-  const fullPage = renderBudget >= paneBudget
+-=======
+@@ -1020 +957,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+->>>>>>> theirs
+@@ -1035,3 +971,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-  const hiddenCountRef = useRef(hiddenCount)
+-  hiddenCountRef.current = hiddenCount
+-
+@@ -1053,7 +986,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+-  useThreadBackfill({
+-    anchorBeforePrepend,
+-    hasGroups,
+-    hiddenCount,
+-    nextBudget: nextTranscriptBackfillBudget,
+-=======
+@@ -1072 +999 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-  useTranscriptBackfill({
++  useThreadBackfill({
+@@ -1078 +1005 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+->>>>>>> theirs
++    nextBudget: nextTranscriptBackfillBudget,
+@@ -1739,0 +1667 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
++    scrollRef,
+@@ -1882,0 +1811,4 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
++  // Its own memo: the turns' signature caches are keyed by a row's `ids` array.
++  const splitAt = branch.fork ? branch.visibleIndex : null
++  const drawn = useMemo(() => transcriptRows(visibleGroups, splitAt), [splitAt, visibleGroups])
++
+@@ -1892,2 +1823,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-    const drawn = transcriptRows(visibleGroups, branch.fork ? branch.visibleIndex : null)
+-
+@@ -1899 +1828,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-      const heightWeight = weightedGroupsRef.current[hiddenCountRef.current + indexInVisible]?.heightWeight ?? group.weight
+@@ -1904,4 +1833 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+-          estimatedHeightPx={estimateGroupIntrinsicHeightPx(heightWeight)}
+-          followedByPrompt={group.kind === 'standalone' && visibleGroups[indexInVisible + 1]?.kind === 'turn'}
+-=======
++          estimatedHeightPx={estimateGroupIntrinsicHeightPx(turnHeightWeight(memberIndices(group).map(index => heightsRef.current[index])))}
+@@ -1909 +1834,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+->>>>>>> theirs
+@@ -1921 +1846 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-  }, [branch.fork, branch.visibleIndex, components, prependBaselineKeys, rowKeys, runKeyLedger, structuralSignature, tailStart, visibleGroups, visibleRowKeysRef])
++  }, [branch.fork, branch.visibleIndex, components, drawn, prependBaselineKeys, rowKeys, runKeyLedger, structuralSignature, tailStart, visibleRowKeysRef])
+@@ -1964,5 +1889 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+-            <TranscriptRows ledger={rowKeyLedger} onFoldToggle={onFoldToggle}>{rows}</TranscriptRows>
+-=======
+-            <TranscriptRows ledger={rowKeyLedger} tailOnly={tailOnly}>{rows}</TranscriptRows>
+->>>>>>> theirs
++            <TranscriptRows ledger={rowKeyLedger} onFoldToggle={onFoldToggle} tailOnly={tailOnly}>{rows}</TranscriptRows>
+diff --git a/apps/desktop/src/components/assistant-ui/thread/transcript-rows.ts b/apps/desktop/src/components/assistant-ui/thread/transcript-rows.ts
+index 338f20eaf45eeb9f5d78eac0704e263d86fef9fb..ba49237be6d338102c9343e766f940fab2f55190 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/transcript-rows.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/transcript-rows.ts
+@@ -49,0 +50,3 @@ export function transcriptRows(groups: readonly MessageGroup[], splitAt: number
++/** The transcript positions of every message a group draws. */
++export const memberIndices = (group: MessageGroup): number[] => (group.kind === 'turn' ? group.indices : [group.index])
++
+@@ -52 +55 @@ export const memberKeys = (group: MessageGroup, rowKeys: readonly string[]): str
+-  (group.kind === 'turn' ? group.indices : [group.index]).map(index => rowKeys[index] ?? group.id)
++  memberIndices(group).map(index => rowKeys[index] ?? group.id)
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-earlier-steps.ts b/apps/desktop/src/components/assistant-ui/thread/use-earlier-steps.ts
+index 0dc7e4b3467874e60bd3467e4ce0c487ff662b0f..06640cd8fa4ccca1fe2879dc00231b0496fc0ca0 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-earlier-steps.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-earlier-steps.ts
+@@ -12,0 +13,2 @@ import { resolveShowEarlierAction, type TranscriptWindowValue } from './transcri
++import { onceScrollbarThumbDragEnd } from './use-thread-backfill'
++import { isScrollbarThumbDragging } from './use-thread-resize-pin'
+@@ -28,0 +31 @@ interface EarlierStepsOptions {
++  scrollRef: RefObject<HTMLElement | null>
+@@ -48,0 +52 @@ export function useEarlierSteps({
++  scrollRef,
+@@ -77 +81,2 @@ export function useEarlierSteps({
+-    commitRef.current = null
++    const finish = () => {
++      commitRef.current = null
+@@ -79,4 +84,5 @@ export function useEarlierSteps({
+-    if (hiddenCount > 0) {
+-      mountStepRef.current()
+-    } else if (loadSettledRef.current) {
+-      restoreFromBottomRef.current = null
++      if (hiddenCount > 0) {
++        mountStepRef.current()
++      } else if (loadSettledRef.current) {
++        restoreFromBottomRef.current = null
++      }
+@@ -84 +90,10 @@ export function useEarlierSteps({
+-  }, [hiddenCount, loadSettledRef, paneVisible, restoreFromBottomRef, structuralSignature])
++
++    const el = scrollRef.current
++
++    // A held scrollbar thumb puts the list's own restore off until its release, and that restore needs the anchor.
++    if (el && isScrollbarThumbDragging(el)) {
++      return onceScrollbarThumbDragEnd(el, finish)
++    }
++
++    finish()
++  }, [hiddenCount, loadSettledRef, paneVisible, restoreFromBottomRef, scrollRef, structuralSignature])
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-thread-backfill.ts b/apps/desktop/src/components/assistant-ui/thread/use-thread-backfill.ts
+index 6e4945f452fd8052e4fd2cb0dbe81ff5524d2e38..d07db07ad6f3ffb38f863a295e78c0cf7c0a5b84 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-thread-backfill.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-thread-backfill.ts
+@@ -1 +1,3 @@
+-import { type Dispatch, type RefObject, type SetStateAction, startTransition, useEffect } from 'react'
++import { type Dispatch, type RefObject, type SetStateAction, startTransition, useEffect, useRef } from 'react'
++
++import type { ThreadScrollState } from '@/store/thread-scroll'
+@@ -3,0 +6 @@ import { isScrollbarThumbDragging, onScrollbarThumbDragEnd } from './use-thread-
++import { NEAR_BACKFILL_BUDGET, nearBackfillCovers, whenReaderRests } from './use-transcript-backfill'
+@@ -112,0 +116,4 @@ interface ThreadBackfillOptions {
++  /** Whether the first paint left rows of a long reply out (`useFirstPaintTail`). */
++  leftRows?: () => boolean
++  /** Where the load lands. Without it the page fills in at once. */
++  loadTargetRef?: RefObject<ThreadScrollState>
+@@ -123 +130,6 @@ interface ThreadBackfillOptions {
+- *  `scrollHeight` and `scrollTop` stay steady under the pointer. */
++ *  `scrollHeight` and `scrollTop` stay steady under the pointer.
++ *
++ *  A chat that lands at its bottom fills a few screens at once and the rest only
++ *  when the reader pauses: on a prose-heavy chat that rest was half the work of
++ *  opening it, spent on rows nobody scrolled to. Scrolling up pages meanwhile. A
++ *  remembered reading position needs its rows now, so it never waits. */
+@@ -127,0 +140,2 @@ export function useThreadBackfill({
++  leftRows,
++  loadTargetRef,
+@@ -134,0 +149,4 @@ export function useThreadBackfill({
++  // One pause releases every remaining step, not one step per pause.
++  const restedRef = useRef(false)
++
++  // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- restedRef records the reader's pause, not an atom mirror
+@@ -142,0 +161,11 @@ export function useThreadBackfill({
++    let cancelRest: (() => void) | undefined
++
++    const fill = (budget: number) => {
++      // Prepending shifts the visible rows; restore their anchor in the same
++      // commit. With nothing hidden, an unconsumed anchor would pin a later append.
++      if (hiddenCount > 0 || leftRows?.()) {
++        anchorBeforePrepend()
++      }
++
++      startTransition(() => setRenderBudget(current => nextBudget(current, budget)))
++    }
+@@ -165,5 +194 @@ export function useThreadBackfill({
+-      // Prepending shifts the visible rows; restore their anchor in the same
+-      // commit. With nothing hidden, an unconsumed anchor would pin a later append.
+-      if (hiddenCount > 0) {
+-        anchorBeforePrepend()
+-      }
++      const landsAtBottom = loadTargetRef?.current.kind === 'bottom'
+@@ -171 +196,12 @@ export function useThreadBackfill({
+-      startTransition(() => setRenderBudget(budget => nextBudget(budget, paneBudget)))
++      if (landsAtBottom && renderBudget < NEAR_BACKFILL_BUDGET) {
++        restedRef.current = false
++        fill(Math.min(NEAR_BACKFILL_BUDGET, paneBudget))
++      } else if (landsAtBottom && !restedRef.current && hiddenCount > 0 && nearBackfillCovers(scroller)) {
++        // Through `step` again: the pause can end with the scrollbar thumb still held.
++        cancelRest = whenReaderRests(() => {
++          restedRef.current = true
++          step()
++        })
++      } else {
++        fill(paneBudget)
++      }
+@@ -177,0 +214 @@ export function useThreadBackfill({
++      cancelRest?.()
+@@ -183,0 +221,2 @@ export function useThreadBackfill({
++    leftRows,
++    loadTargetRef,
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+index 89447ee9fc5d638128d5df3b34514ec49674f719..cee475018c32ccc95b87acabcbe8ff2f6fbbc836 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+@@ -755 +754,0 @@ export function useThreadResizePin({
+-<<<<<<< ours
+@@ -762,7 +760,0 @@ export function useThreadResizePin({
+-=======
+-    const resizeKeepsBottom = (next: ThreadScrollRestoreResizeMetrics) =>
+-      !hold.active &&
+-      !isTimelineJumping(el) &&
+-      liveScrollStateRef.current.kind === 'bottom' &&
+-      resizeShouldPinBottom(el, previousResizeMetrics, next, {
+->>>>>>> theirs
+@@ -809 +800,0 @@ export function useThreadResizePin({
+-<<<<<<< ours
+@@ -811,3 +801,0 @@ export function useThreadResizePin({
+-=======
+-      if (resizeKeepsBottom(nextResizeMetrics)) {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-transcript-backfill.ts b/apps/desktop/src/components/assistant-ui/thread/use-transcript-backfill.ts
+index 2bbdf6551ba12c469b18ea64f20271cf908d826d..21d2581f3862f0781044fb2b4b38a17ae9a4336c 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-transcript-backfill.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-transcript-backfill.ts
+@@ -1,2 +0,0 @@
+-import { type Dispatch, type RefObject, type SetStateAction, startTransition, useEffect, useRef } from 'react'
+-
+@@ -4 +1,0 @@ import { $findInPage } from '@/store/find-in-page'
+-import type { ThreadScrollState } from '@/store/thread-scroll'
+@@ -67 +64 @@ const READER_INPUT = ['keydown', 'pointerdown', 'wheel', 'touchmove'] as const
+-function nearBackfillCovers(viewport: HTMLElement | null): boolean {
++export function nearBackfillCovers(viewport: HTMLElement | null): boolean {
+@@ -77 +74 @@ function nearBackfillCovers(viewport: HTMLElement | null): boolean {
+-function whenReaderRests(task: () => void): () => void {
++export function whenReaderRests(task: () => void): () => void {
+@@ -119,117 +115,0 @@ function whenReaderRests(task: () => void): () => void {
+-
+-interface TranscriptBackfillOptions {
+-  anchorBeforePrepend: () => void
+-  hasGroups: boolean
+-  hiddenCount: number
+-  leftRows: () => boolean
+-  loadTargetRef: RefObject<ThreadScrollState>
+-  paneBudget: number
+-  renderBudget: number
+-  scrollRef: RefObject<HTMLElement | null>
+-  setRenderBudget: Dispatch<SetStateAction<number>>
+-  settleActiveRef: RefObject<boolean>
+-}
+-
+-export function useTranscriptBackfill({
+-  anchorBeforePrepend,
+-  hasGroups,
+-  hiddenCount,
+-  leftRows,
+-  loadTargetRef,
+-  paneBudget,
+-  renderBudget,
+-  scrollRef,
+-  setRenderBudget,
+-  settleActiveRef
+-}: TranscriptBackfillOptions) {
+-  // One pause releases every remaining step, not one step per pause.
+-  const restedRef = useRef(false)
+-
+-  // Backfill from the remount commit to the full budget after that commit
+-  // painted — as a TRANSITION, so the heavy markdown + syntax highlight
+-  // render of the older turns is interruptible instead of one long
+-  // synchronous commit that freezes input right after the switch. Route
+-  // changes stay urgent (main.tsx disables router transitions); it's exactly
+-  // this backfill that belongs at background priority. "Show earlier" pages
+-  // (budget > paneBudget) never re-enter here.
+-  //
+-  // In BOUNDED STEPS, not one jump to the full budget. A transition render is
+-  // interruptible but its COMMIT is not, and one 20→600 step commits every
+-  // backfilled turn at once — measured as a 780ms uninterruptible frame when
+-  // the session was revealed while other tiles streamed (the flushes kept
+-  // interrupting the transition, which finally landed whole, seconds later,
+-  // mid-stream). Below the synchronous paint a step only finishes that paint;
+-  // after it, each step is BACKFILL_STEP. The effect re-arms off the committed
+-  // budget.
+-  //
+-  // A chat that lands at its bottom fills a few screens at once and the rest only
+-  // when the reader pauses: on a prose-heavy chat that rest was half the work of
+-  // opening it, spent on rows nobody scrolled to. Scrolling up pages meanwhile. A
+-  // remembered reading position needs its rows now, so it never waits.
+-  //
+-  // Nothing to backfill while the transcript is still empty (a COLD switch);
+-  // an anchor measured against the empty viewport would be consumed by the
+-  // first-paint commit and leave the real prepend unanchored.
+-  // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- restedRef records the reader's pause, not an atom mirror
+-  useEffect(() => {
+-    if (!hasGroups || renderBudget >= paneBudget) {
+-      return
+-    }
+-
+-    let rafId = 0
+-    let waits = 0
+-    let cancelRest: (() => void) | undefined
+-
+-    const fill = (budget: number) => {
+-      // Prepending shifts the visible rows; restore their anchor in the same
+-      // commit. With nothing hidden, an unconsumed anchor would pin a later append.
+-      if (hiddenCount > 0 || leftRows()) {
+-        anchorBeforePrepend()
+-      }
+-
+-      startTransition(() => setRenderBudget(current => nextTranscriptBackfillBudget(current, budget)))
+-    }
+-
+-    const step = () => {
+-      // The settle loop is still laying out the first paint. A backfill
+-      // commit in that same frame is the worst tab-switch task.
+-      if (settleActiveRef.current && waits++ < 20) {
+-        rafId = requestAnimationFrame(step)
+-
+-        return
+-      }
+-
+-      const landsAtBottom = loadTargetRef.current.kind === 'bottom'
+-
+-      if (landsAtBottom && renderBudget < NEAR_BACKFILL_BUDGET) {
+-        restedRef.current = false
+-        fill(Math.min(NEAR_BACKFILL_BUDGET, paneBudget))
+-      } else if (landsAtBottom && !restedRef.current && hiddenCount > 0 && nearBackfillCovers(scrollRef.current)) {
+-        cancelRest = whenReaderRests(() => {
+-          restedRef.current = true
+-          fill(paneBudget)
+-        })
+-      } else {
+-        fill(paneBudget)
+-      }
+-    }
+-
+-    rafId = requestAnimationFrame(step)
+-
+-    return () => {
+-      cancelAnimationFrame(rafId)
+-      cancelRest?.()
+-    }
+-  }, [
+-    anchorBeforePrepend,
+-    hasGroups,
+-    hiddenCount,
+-    leftRows,
+-    loadTargetRef,
+-    paneBudget,
+-    renderBudget,
+-    scrollRef,
+-    setRenderBudget,
+-    settleActiveRef
+-  ])
+-}
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-transcript-edge-paging.ts b/apps/desktop/src/components/assistant-ui/thread/use-transcript-edge-paging.ts
+index 32be20eb4c5520cfeba1777e95bb9124b411764c..cc2c526e198e34aa6228e4fdabc29771af49c5b0 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-transcript-edge-paging.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-transcript-edge-paging.ts
+@@ -334,5 +334 @@ export function useTranscriptEdgePaging({
+-<<<<<<< ours
+-    const tryShowEarlier = (wheelDeltaY?: number): boolean => {
+-=======
+-    const tryShowEarlier = (wheelDeltaY?: number, leadPx?: number) => {
+->>>>>>> theirs
++    const tryShowEarlier = (wheelDeltaY?: number, leadPx?: number): boolean => {
+diff --git a/apps/desktop/src/components/gateway-connecting-overlay.test.tsx b/apps/desktop/src/components/gateway-connecting-overlay.test.tsx
+index 3ff26c5613007b822d7f5b17e7e0763c1386a7aa..bc120621c5da7124b4bdaf14e98e7e70bdcb79b7 100644
+--- a/apps/desktop/src/components/gateway-connecting-overlay.test.tsx
++++ b/apps/desktop/src/components/gateway-connecting-overlay.test.tsx
+@@ -354,20 +353,0 @@ it('never covers the shell while the app start dials a Cloud primary', async ()
+-// A window that opened on its saved chat list is usable while the local backend is still starting.
+-it('never covers saved chats while the local backend starts, and stays away once it is up', async () => {
+-  const { $openedOnSavedChats } = await import('@/store/sidebar-snapshot')
+-  $openedOnSavedChats.set(true)
+-  $desktopBoot.set({ ...$desktopBoot.get(), phase: 'renderer.boot', progress: 4, running: true, visible: true })
+-  setGatewayState('connecting')
+-
+-  try {
+-    await act(async () => {
+-      render(<GatewayConnectingOverlay />)
+-    })
+-    expect(loadingShown()).toBe(false)
+-
+-    await act(async () => setGatewayState('open'))
+-    expect(loadingShown()).toBe(false)
+-  } finally {
+-    $openedOnSavedChats.set(false)
+-  }
+-})
+-
+diff --git a/apps/desktop/src/components/gateway-connecting-overlay.tsx b/apps/desktop/src/components/gateway-connecting-overlay.tsx
+index b1c69f4748bae6e4e9edce6c7cb441256ccfaafc..cf09764f890055f0481a1afa61c6fb6d3b65f063 100644
+--- a/apps/desktop/src/components/gateway-connecting-overlay.tsx
++++ b/apps/desktop/src/components/gateway-connecting-overlay.tsx
+@@ -30 +29,0 @@ import { $setupGuideOnboarding } from '@/store/shell-policy'
+-import { $openedOnSavedChats } from '@/store/sidebar-snapshot'
+@@ -282 +280,0 @@ export function GatewayConnectingOverlay() {
+-<<<<<<< ours
+@@ -285,5 +282,0 @@ export function GatewayConnectingOverlay() {
+-=======
+-  // So does one that opened on its saved chat list.
+-  const openedOnSavedChats = useStore($openedOnSavedChats)
+-  const connecting = !cloudPrimary && !openedOnSavedChats && isInitialConnect(boot, gatewaySwitching, gatewayState, coldBootDoneRef.current)
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/ui/copy-button.test.tsx b/apps/desktop/src/components/ui/copy-button.test.tsx
+index 9937a74d1c9a62e4acb35dbb8772abf54edf136c..34f66e7e5f57d0ae8decf5553e12d75d3fe6f342 100644
+--- a/apps/desktop/src/components/ui/copy-button.test.tsx
++++ b/apps/desktop/src/components/ui/copy-button.test.tsx
+@@ -48 +47,0 @@ const sides = () => contentProps.mock.calls.map(([props]) => (props as { side?:
+-// A tip builds its content when its trigger is first pointed at.
+@@ -57 +55,0 @@ function renderActionRow() {
+-<<<<<<< ours
+@@ -60,5 +57,0 @@ function renderActionRow() {
+-=======
+-  for (const trigger of screen.getAllByRole('button')) {
+-    fireEvent.pointerMove(trigger, { pointerType: 'mouse' })
+-  }
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/ui/tooltip-idle.test.tsx b/apps/desktop/src/components/ui/tooltip-idle.test.tsx
+deleted file mode 100644
+index 346a555b6a0486c22a407f46f07de7612770ecd3..0000000000000000000000000000000000000000
+--- a/apps/desktop/src/components/ui/tooltip-idle.test.tsx
++++ /dev/null
+@@ -1,229 +0,0 @@
+-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+-import type * as RadixUi from 'radix-ui'
+-import { type ComponentProps, createElement, createRef } from 'react'
+-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+-
+-import { RootTooltipProvider, Tip, TIP_DELAY_MS } from './tooltip'
+-
+-const { rootRenders } = vi.hoisted(() => ({ rootRenders: vi.fn() }))
+-
+-vi.mock('radix-ui', async importOriginal => {
+-  const radix = await importOriginal<typeof RadixUi>()
+-
+-  return {
+-    ...radix,
+-    Tooltip: {
+-      ...radix.Tooltip,
+-      Root: (props: ComponentProps<typeof radix.Tooltip.Root>) => {
+-        rootRenders()
+-
+-        return createElement(radix.Tooltip.Root, props)
+-      }
+-    }
+-  }
+-})
+-
+-const bubble = () => screen.queryByRole('tooltip')
+-const hover = (element: HTMLElement) => fireEvent.pointerMove(element, { pointerType: 'mouse' })
+-
+-const wait = (ms: number) => {
+-  act(() => {
+-    vi.advanceTimersByTime(ms)
+-  })
+-}
+-
+-beforeEach(() => {
+-  vi.useFakeTimers()
+-})
+-
+-afterEach(() => {
+-  cleanup()
+-  vi.useRealTimers()
+-  rootRenders.mockClear()
+-})
+-
+-it('runs no tooltip machinery until the trigger is pointed at or focused', () => {
+-  render(
+-    <RootTooltipProvider>
+-      {Array.from({ length: 20 }, (_, index) => (
+-        <Tip key={index} label={`Tip ${index}`}>
+-          <button>{index}</button>
+-        </Tip>
+-      ))}
+-    </RootTooltipProvider>
+-  )
+-
+-  // A chat holds hundreds of these and opens one at a time.
+-  expect(rootRenders).not.toHaveBeenCalled()
+-  const trigger = screen.getByText('3')
+-  expect(trigger.dataset.slot).toBe('tooltip-trigger')
+-  expect(trigger.dataset.state).toBe('closed')
+-})
+-
+-it('opens on hover without replacing, re-parenting or blurring the trigger', () => {
+-  const ref = createRef<HTMLButtonElement>()
+-
+-  render(
+-    <RootTooltipProvider>
+-      <Tip label="Details">
+-        <button ref={ref}>Trigger</button>
+-      </Tip>
+-    </RootTooltipProvider>
+-  )
+-
+-  const trigger = screen.getByText('Trigger')
+-  const parent = trigger.parentElement
+-  // A mouse user's focus: it must survive, and must not open the tip by itself.
+-  fireEvent.pointerDown(trigger)
+-  fireEvent.pointerUp(trigger)
+-  act(() => trigger.focus())
+-
+-  hover(trigger)
+-  expect(bubble()).toBeNull()
+-  wait(TIP_DELAY_MS)
+-
+-  expect(bubble()?.textContent).toContain('Details')
+-  expect(screen.getByText('Trigger')).toBe(trigger)
+-  expect(trigger.parentElement).toBe(parent)
+-  expect(ref.current).toBe(trigger)
+-  // eslint-disable-next-line no-restricted-globals -- focus lives on the live document
+-  expect(document.activeElement).toBe(trigger)
+-  expect(trigger.dataset.state).toBe('delayed-open')
+-  expect(trigger.getAttribute('aria-describedby')).toBe(bubble()?.id)
+-
+-  fireEvent.pointerLeave(trigger)
+-  expect(bubble()).toBeNull()
+-  expect(trigger.dataset.state).toBe('closed')
+-  expect(trigger.hasAttribute('aria-describedby')).toBe(false)
+-})
+-
+-it('does not open when the pointer left before the delay', () => {
+-  render(
+-    <RootTooltipProvider>
+-      <Tip label="Details">
+-        <button>Trigger</button>
+-      </Tip>
+-    </RootTooltipProvider>
+-  )
+-
+-  const trigger = screen.getByText('Trigger')
+-  hover(trigger)
+-  fireEvent.pointerLeave(trigger)
+-  wait(TIP_DELAY_MS * 2)
+-
+-  expect(bubble()).toBeNull()
+-})
+-
+-it('keeps the shared warm window: the next tip opens at once', () => {
+-  render(
+-    <RootTooltipProvider>
+-      <Tip label="First tip">
+-        <button>One</button>
+-      </Tip>
+-      <Tip label="Second tip">
+-        <button>Two</button>
+-      </Tip>
+-    </RootTooltipProvider>
+-  )
+-
+-  hover(screen.getByText('One'))
+-  wait(TIP_DELAY_MS)
+-  fireEvent.pointerLeave(screen.getByText('One'))
+-  hover(screen.getByText('Two'))
+-
+-  expect(bubble()?.textContent).toContain('Second tip')
+-})
+-
+-it('ignores touch, and runs the child\'s own handlers first', () => {
+-  const calls: string[] = []
+-
+-  render(
+-    <RootTooltipProvider>
+-      <Tip label="Details">
+-        <button onClick={() => calls.push('click')} onPointerMove={event => event.preventDefault()}>
+-          Trigger
+-        </button>
+-      </Tip>
+-    </RootTooltipProvider>
+-  )
+-
+-  const trigger = screen.getByText('Trigger')
+-  fireEvent.pointerMove(trigger, { pointerType: 'touch' })
+-  // The child vetoed the hover, as Radix's own composed handlers allow.
+-  hover(trigger)
+-  wait(TIP_DELAY_MS * 2)
+-  expect(bubble()).toBeNull()
+-
+-  fireEvent.click(trigger)
+-  expect(calls).toEqual(['click'])
+-})
+-
+-it('honours a controlled open state from the first render, and reports hover through onOpenChange', () => {
+-  const onOpenChange = vi.fn()
+-
+-  const tip = (open: boolean) => (
+-    <RootTooltipProvider>
+-      <Tip label="Details" onOpenChange={onOpenChange} open={open}>
+-        <button>Trigger</button>
+-      </Tip>
+-    </RootTooltipProvider>
+-  )
+-
+-  const view = render(tip(true))
+-  expect(bubble()?.textContent).toContain('Details')
+-
+-  view.rerender(tip(false))
+-  expect(bubble()).toBeNull()
+-
+-  hover(screen.getByText('Trigger'))
+-  wait(TIP_DELAY_MS)
+-  expect(onOpenChange).toHaveBeenLastCalledWith(true)
+-  expect(bubble()).toBeNull()
+-})
+-
+-it('follows a trigger element that is replaced while its tip is in use', () => {
+-  const tip = (version: string) => (
+-    <RootTooltipProvider>
+-      <Tip label="Details">
+-        <button key={version}>{version}</button>
+-      </Tip>
+-    </RootTooltipProvider>
+-  )
+-
+-  const view = render(tip('old'))
+-  hover(screen.getByText('old'))
+-  wait(TIP_DELAY_MS)
+-  fireEvent.pointerLeave(screen.getByText('old'))
+-
+-  view.rerender(tip('new'))
+-  hover(screen.getByText('new'))
+-  wait(TIP_DELAY_MS)
+-
+-  expect(screen.getByText('new').getAttribute('aria-describedby')).toBe(bubble()?.id)
+-})
+-
+-it('opens a tip nested inside a disabled one, on every hover', () => {
+-  render(
+-    <RootTooltipProvider>
+-      <Tip disabled label="Why it is held">
+-        <span>
+-          <Tip label="Collapse">
+-            <button>Arrow</button>
+-          </Tip>
+-        </span>
+-      </Tip>
+-    </RootTooltipProvider>
+-  )
+-
+-  const trigger = screen.getByText('Arrow')
+-
+-  for (let round = 0; round < 3; round++) {
+-    hover(trigger)
+-    wait(TIP_DELAY_MS)
+-    expect(bubble()?.textContent).toContain('Collapse')
+-
+-    fireEvent.pointerLeave(trigger)
+-    wait(1000)
+-    expect(bubble()).toBeNull()
+-  }
+-})
+diff --git a/apps/desktop/src/components/ui/tooltip-placement.test.tsx b/apps/desktop/src/components/ui/tooltip-placement.test.tsx
+index aa869c8e5ec0a6ea5bb88ebac9e859260062457f..28eb2303b9329a7ff5789ea77d7ccf24170fedc2 100644
+--- a/apps/desktop/src/components/ui/tooltip-placement.test.tsx
++++ b/apps/desktop/src/components/ui/tooltip-placement.test.tsx
+@@ -11 +10,0 @@ vi.mock('radix-ui', async importOriginal => {
+-<<<<<<< ours
+@@ -13,2 +11,0 @@ vi.mock('radix-ui', async importOriginal => {
+-=======
+->>>>>>> theirs
+@@ -19 +15,0 @@ vi.mock('radix-ui', async importOriginal => {
+-<<<<<<< ours
+@@ -21,3 +16,0 @@ vi.mock('radix-ui', async importOriginal => {
+-=======
+-    ...(await importOriginal<typeof RadixUi>()),
+->>>>>>> theirs
+@@ -50 +42,0 @@ afterEach(() => {
+-<<<<<<< ours
+@@ -54,5 +45,0 @@ const latestContent = () => {
+-=======
+-// A tip builds its content when the trigger is first pointed at.
+-const latestContent = () => {
+-  fireEvent.pointerMove(screen.getByRole('button'), { pointerType: 'mouse' })
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/ui/tooltip.tsx b/apps/desktop/src/components/ui/tooltip.tsx
+index 4129fc53f8937993891712d32520487f86304ab8..066bf729b97ce83cb5d6d064242b9b5eab30acaa 100644
+--- a/apps/desktop/src/components/ui/tooltip.tsx
++++ b/apps/desktop/src/components/ui/tooltip.tsx
+@@ -29,2 +29,2 @@ export const HOVERABLE_TIP_DELAY_MS = 350
+-/** True inside `RootTooltipProvider`. Tips use this to decide whether they
+- *  need to supply their own provider — see the note on `Tip`. */
++/** True inside `RootTooltipProvider`. `Tip` uses this to decide whether it
++ *  needs to supply its own provider — see the note on `Tip`. */
+@@ -520,145 +519,0 @@ interface TipProps extends Omit<TooltipContentProps, 'content'> {
+-type TriggerHandlers = Pick<
+-  React.DOMAttributes<HTMLElement>,
+-  'onBlur' | 'onClick' | 'onFocus' | 'onPointerDown' | 'onPointerLeave' | 'onPointerMove'
+->
+-
+-interface TriggerLook {
+-  describedBy?: string
+-  state: string
+-}
+-
+-const IDLE_LOOK: TriggerLook = { state: 'closed' }
+-
+-interface TriggerBridgeProps extends TriggerHandlers {
+-  'aria-describedby'?: string
+-  'data-state'?: string
+-  handlers: React.RefObject<TriggerHandlers | null>
+-  node: HTMLElement | null
+-  onLook: (look: TriggerLook) => void
+-  ref?: React.Ref<HTMLElement>
+-}
+-
+-/** Stands where Radix expects its trigger element, draws nothing, and passes what Radix hands it
+- *  (handlers, ref, open state) to the element `Tip` already has on screen. */
+-function TriggerBridge({
+-  'aria-describedby': describedBy,
+-  'data-state': state = IDLE_LOOK.state,
+-  handlers,
+-  node,
+-  onBlur,
+-  onClick,
+-  onFocus,
+-  onLook,
+-  onPointerDown,
+-  onPointerLeave,
+-  onPointerMove,
+-  ref
+-}: TriggerBridgeProps) {
+-  React.useLayoutEffect(() => {
+-    handlers.current = { onBlur, onClick, onFocus, onPointerDown, onPointerLeave, onPointerMove }
+-  }, [handlers, onBlur, onClick, onFocus, onPointerDown, onPointerLeave, onPointerMove])
+-
+-  React.useLayoutEffect(() => {
+-    if (typeof ref !== 'function') {
+-      return
+-    }
+-
+-    const cleanup = ref(node)
+-
+-    return typeof cleanup === 'function' ? cleanup : () => void ref(null)
+-  }, [node, ref])
+-
+-  React.useLayoutEffect(() => onLook({ describedBy, state }), [describedBy, onLook, state])
+-
+-  React.useLayoutEffect(
+-    () => () => {
+-      handlers.current = null
+-      onLook(IDLE_LOOK)
+-    },
+-    [handlers, onLook]
+-  )
+-
+-  return null
+-}
+-
+-interface LiveTipProps extends Omit<TipProps, 'children' | 'disabled'> {
+-  anchor: React.RefObject<HTMLButtonElement | null>
+-  /** Set while mounted: tells the live tooltip that the trigger element was replaced. */
+-  follow: React.RefObject<((node: HTMLButtonElement | null) => void) | null>
+-  handlers: React.RefObject<TriggerHandlers | null>
+-  /** The hover or focus that woke this tip, replayed once Radix can hear it. */
+-  intent: React.RefObject<((handlers: TriggerHandlers) => void) | null>
+-  onLook: (look: TriggerLook) => void
+-}
+-
+-/** The Radix half of a `Tip`, mounted beside the trigger once someone first reaches for it. */
+-function LiveTip({
+-  anchor,
+-  delayDuration,
+-  follow,
+-  handlers,
+-  hoverable,
+-  intent,
+-  label,
+-  onLook,
+-  onOpenChange,
+-  open,
+-  ...props
+-}: LiveTipProps) {
+-  // A component rendered in isolation (every unit test, and any surface
+-  // mounted outside the app root) has no provider above it, and Radix throws
+-  // "`Tooltip` must be used within `TooltipProvider`". Fall back to a local
+-  // one there. Inside the app this is always false, so the common path is a
+-  // bare Tooltip and the ~107 providers collapse to one.
+-  const provided = React.useContext(HasTooltipProvider)
+-  const [node, setNode] = React.useState<HTMLButtonElement | null>(null)
+-
+-  // Runs after TriggerBridge's own layout effects, so its handlers are in place for the replay.
+-  React.useLayoutEffect(() => {
+-    setNode(anchor.current)
+-    follow.current = setNode
+-    const wake = intent.current
+-    intent.current = null
+-
+-    if (wake && handlers.current) {
+-      wake(handlers.current)
+-    }
+-
+-    return () => {
+-      follow.current = null
+-    }
+-  }, [anchor, follow, handlers, intent])
+-
+-  const tip = (
+-    <TooltipAnchor value={anchor}>
+-      <TooltipPrimitive.Root
+-        data-slot="tooltip"
+-        delayDuration={delayDuration}
+-        disableHoverableContent={!hoverable}
+-        onOpenChange={onOpenChange}
+-        open={open}
+-      >
+-        <TooltipPrimitive.Trigger asChild>
+-          <TriggerBridge handlers={handlers} node={node} onLook={onLook} />
+-        </TooltipPrimitive.Trigger>
+-        <TooltipContent {...props} className={cn(props.className, hoverable && 'pointer-events-auto')}>
+-          {label}
+-        </TooltipContent>
+-      </TooltipPrimitive.Root>
+-    </TooltipAnchor>
+-  )
+-
+-  if (provided) {
+-    // Root accepts `disableHoverableContent` itself, so one tip can be hoverable without a private
+-    // provider: a nested provider would break Radix's shared warm window and let several composer
+-    // tips sit open at once.
+-    return tip
+-  }
+-
+-  return (
+-    <TooltipProvider delayDuration={delayDuration} disableHoverableContent={!hoverable}>
+-      {tip}
+-    </TooltipProvider>
+-  )
+-}
+-
+@@ -676 +531,3 @@ function LiveTip({
+-// `RootTooltipProvider`, mounted in main.tsx.
++// `RootTooltipProvider`, mounted in main.tsx. `Tooltip` still reads
++// `delayDuration`/`disableHoverableContent` from context, and the per-Tip
++// overrides below keep the previous behavior for anything that passed them.
+@@ -678 +534,0 @@ function LiveTip({
+-<<<<<<< ours
+@@ -680,8 +535,0 @@ function LiveTip({
+-=======
+-// The Radix subtree (a dozen components, and a state update per mounted trigger)
+-// waits for the first hover or keyboard focus: a chat switch renders ~180 tips
+-// and opens none. It mounts as a SIBLING of the trigger, never around it. An
+-// earlier lazy version wrapped the trigger on hover, which REPLACED the node and
+-// lost focus, refs and `data-slot="tooltip-trigger"`; here the element, its ref
+-// and its attributes are the same before, during and after.
+->>>>>>> theirs
+@@ -698,17 +546,6 @@ function Tip({
+-  const controlledOpen = disabled ? false : open
+-  const anchor = React.useRef<HTMLButtonElement | null>(null)
+-  const follow = React.useRef<((node: HTMLButtonElement | null) => void) | null>(null)
+-  const handlers = React.useRef<TriggerHandlers | null>(null)
+-  const intent = React.useRef<((handlers: TriggerHandlers) => void) | null>(null)
+-  const [live, setLive] = React.useState(controlledOpen === true)
+-  const [look, setLook] = React.useState(IDLE_LOOK)
+-
+-  // Latched: a controlled tip that closes keeps its exit motion.
+-  if (controlledOpen && !live) {
+-    setLive(true)
+-  }
+-
+-  const setAnchor = React.useCallback((node: HTMLButtonElement | null) => {
+-    anchor.current = node
+-    follow.current?.(node)
+-  }, [])
++  // A component rendered in isolation (every unit test, and any surface
++  // mounted outside the app root) has no provider above it, and Radix throws
++  // "`Tooltip` must be used within `TooltipProvider`". Fall back to a local
++  // one there. Inside the app this is always false, so the common path is a
++  // bare Tooltip and the ~107 providers collapse to one.
++  const provided = React.useContext(HasTooltipProvider)
+@@ -720 +556,0 @@ function Tip({
+-<<<<<<< ours
+@@ -737,16 +572,0 @@ function Tip({
+-=======
+-  const wake = (replay: (handlers: TriggerHandlers) => void) => {
+-    // A disabled tip must not even ask to open: Radix announces every request, and the
+-    // announcement closes the enabled tip nested inside it.
+-    if (disabled) {
+-      return
+-    }
+->>>>>>> theirs
+-
+-    if (handlers.current) {
+-      replay(handlers.current)
+-    } else {
+-      intent.current = replay
+-      setLive(true)
+-    }
+-  }
+@@ -754,3 +574,5 @@ function Tip({
+-  // The pointer or focus left (or acted on the trigger) before the tooltip was up.
+-  const forget = () => {
+-    intent.current = null
++  if (provided) {
++    // Root accepts `disableHoverableContent` itself, so one tip can be hoverable without a private
++    // provider: a nested provider would break Radix's shared warm window and let several composer
++    // tips sit open at once.
++    return tip
+@@ -758,0 +581,2 @@ function Tip({
++  // A component rendered in isolation (every unit test, and any surface mounted outside the app
++  // root) still needs a provider of its own.
+@@ -760,53 +584,3 @@ function Tip({
+-    <>
+-      <Slot.Root
+-        aria-describedby={look.describedBy}
+-        data-slot="tooltip-trigger"
+-        data-state={look.state}
+-        onBlur={event => {
+-          forget()
+-          handlers.current?.onBlur?.(event)
+-        }}
+-        onClick={event => {
+-          forget()
+-          handlers.current?.onClick?.(event)
+-        }}
+-        onFocus={event => {
+-          suppressNonKeyboardFocusOpen(event)
+-
+-          if (!event.defaultPrevented) {
+-            wake(radix => radix.onFocus?.(event))
+-          }
+-        }}
+-        onPointerDown={event => {
+-          forget()
+-          handlers.current?.onPointerDown?.(event)
+-        }}
+-        onPointerLeave={event => {
+-          forget()
+-          handlers.current?.onPointerLeave?.(event)
+-        }}
+-        onPointerMove={event => {
+-          if (event.pointerType !== 'touch' && !event.defaultPrevented) {
+-            wake(radix => radix.onPointerMove?.(event))
+-          }
+-        }}
+-        ref={setAnchor as React.Ref<HTMLElement>}
+-      >
+-        {children}
+-      </Slot.Root>
+-      {live && (
+-        <LiveTip
+-          {...props}
+-          anchor={anchor}
+-          delayDuration={delayDuration}
+-          follow={follow}
+-          handlers={handlers}
+-          hoverable={hoverable}
+-          intent={intent}
+-          label={label}
+-          onLook={setLook}
+-          onOpenChange={onOpenChange}
+-          open={controlledOpen}
+-        />
+-      )}
+-    </>
++    <TooltipProvider delayDuration={delayDuration} disableHoverableContent={!hoverable}>
++      {tip}
++    </TooltipProvider>
+diff --git a/apps/desktop/src/global.d.ts b/apps/desktop/src/global.d.ts
+index f5fa8f8db7f72daec2348cec13dbc8a4e0f880bc..d4a22f23b791284be3119214078dd53746b3bd0c 100644
+--- a/apps/desktop/src/global.d.ts
++++ b/apps/desktop/src/global.d.ts
+@@ -513 +512,0 @@ declare global {
+-<<<<<<< ours
+@@ -518,4 +516,0 @@ declare global {
+-=======
+-      /** The local profile this main window boots on; null when it may open on another machine. */
+-      launchOwner?: { profile: string } | null
+->>>>>>> theirs
+diff --git a/apps/desktop/src/lib/chat-messages/reconciliation.ts b/apps/desktop/src/lib/chat-messages/reconciliation.ts
+index 8d008100ecfa7f88cbb4f2b38ea2384f0fd5583b..3b2c712d50fbb143c46198da080550f39de66d43 100644
+--- a/apps/desktop/src/lib/chat-messages/reconciliation.ts
++++ b/apps/desktop/src/lib/chat-messages/reconciliation.ts
+@@ -454 +453,0 @@ export function reconcileLocalAssistantTimeline(
+-    const takeLocalPart = localPartPairing(local.parts)
+@@ -457,0 +457,2 @@ export function reconcileLocalAssistantTimeline(
++    // Without the kinds skipped below: a part nobody asks for would stay unused and hold every search at its place.
++    const takeLocalPart = localPartPairing(local.parts.filter(canImproveTiming))
+@@ -462 +462,0 @@ export function reconcileLocalAssistantTimeline(
+-<<<<<<< ours
+@@ -471,4 +470,0 @@ export function reconcileLocalAssistantTimeline(
+-      const localIndex = local.parts.findIndex(
+-        (candidate, index) => unusedLocalParts.has(index) && timelinePartMatch(part, candidate)
+-      )
+-=======
+@@ -476 +471,0 @@ export function reconcileLocalAssistantTimeline(
+->>>>>>> theirs
+diff --git a/apps/desktop/src/lib/platform.ts b/apps/desktop/src/lib/platform.ts
+index ede3a28704935a0ba11fe9412e7ea81f3613cdfe..9f98124808548440afc3861bcc4fa926d956df96 100644
+--- a/apps/desktop/src/lib/platform.ts
++++ b/apps/desktop/src/lib/platform.ts
+@@ -100,2 +100 @@ export function isBrowserHostedDesktop() {
+- * not serve, and it refuses them (`profile_mismatch`). Native Desktop starts on the local profile
+- * main says it boots on, else on `default`.
++ * not serve, and it refuses them (`profile_mismatch`). Native Desktop starts on `default`.
+@@ -104,5 +103 @@ export function initialGatewayProfile(): string {
+-  if (isBrowserHostedDesktop()) {
+-    return browserLaunchProfileOrDefault()
+-  }
+-
+-  return (typeof window !== 'undefined' && window.hermesDesktop?.launchOwner?.profile) || 'default'
++  return isBrowserHostedDesktop() ? browserLaunchProfileOrDefault() : 'default'
+diff --git a/apps/desktop/src/store/sidebar-snapshot-launch.test.ts b/apps/desktop/src/store/sidebar-snapshot-launch.test.ts
+deleted file mode 100644
+index bb01109a09b99add294a59327fedf67194386c08..0000000000000000000000000000000000000000
+--- a/apps/desktop/src/store/sidebar-snapshot-launch.test.ts
++++ /dev/null
+@@ -1,81 +0,0 @@
+-// @vitest-environment jsdom
+-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+-
+-import type { HermesConnection } from '@/global'
+-import type { SessionInfo } from '@/types/hermes'
+-
+-const row = (id: string, profile: string): SessionInfo =>
+-  ({ id, last_active: 1_000, message_count: 1, profile, source: 'desktop', started_at: 1_000, title: id }) as SessionInfo
+-
+-/** A fresh window: modules evaluate again, as on a launch. */
+-async function launch(launchOwner: { profile: string } | null, redesign = false) {
+-  vi.resetModules()
+-  window.hermesDesktop = { launchOwner } as never
+-  const snapshot = await import('./sidebar-snapshot')
+-  const session = await import('./session')
+-  const profile = await import('./profile')
+-  const { $shellChoice } = await import('./shell-variant')
+-  // The classic sidebar lists one profile; the redesign lists every profile's chats.
+-  $shellChoice.set(redesign)
+-
+-  return { ...snapshot, ...session, ...profile }
+-}
+-
+-beforeEach(async () => {
+-  window.localStorage.clear()
+-  const { saveSidebarSnapshot, sidebarSnapshotScopeKey } = await launch(null)
+-  saveSidebarSnapshot(sidebarSnapshotScopeKey('local', 'default'), [row('home-chat', 'default')])
+-  saveSidebarSnapshot(sidebarSnapshotScopeKey('local', 'work'), [row('work-chat', 'work')])
+-  saveSidebarSnapshot(sidebarSnapshotScopeKey('local', '__all__'), [row('any-chat', 'side')])
+-})
+-
+-afterEach(() => {
+-  delete (window as { hermesDesktop?: unknown }).hermesDesktop
+-})
+-
+-it('opens on the saved chats of the local profile it boots on, before any connection', async () => {
+-  const app = await launch({ profile: 'work' })
+-  app.installSidebarSnapshotBoot()
+-
+-  expect(app.$sessions.get().map(chat => chat.id)).toEqual(['work-chat'])
+-  expect(app.$activeGatewayProfile.get()).toBe('work')
+-  expect(app.$openedOnSavedChats.get()).toBe(true)
+-})
+-
+-it('opens on every profile\'s saved chats in the redesign', async () => {
+-  const app = await launch({ profile: 'work' }, true)
+-  app.installSidebarSnapshotBoot()
+-
+-  expect(app.$sessions.get().map(chat => chat.id)).toEqual(['any-chat'])
+-  expect(app.$openedOnSavedChats.get()).toBe(true)
+-})
+-
+-it('shows nothing early when the window may open on another machine', async () => {
+-  const app = await launch(null)
+-  app.installSidebarSnapshotBoot()
+-
+-  expect(app.$sessions.get()).toEqual([])
+-  expect(app.$openedOnSavedChats.get()).toBe(false)
+-})
+-
+-it('keeps the loading screen for a profile with no saved chats', async () => {
+-  const app = await launch({ profile: 'brand-new' })
+-  app.installSidebarSnapshotBoot()
+-
+-  expect(app.$sessions.get()).toEqual([])
+-  expect(app.$openedOnSavedChats.get()).toBe(false)
+-})
+-
+-it('drops the local chats if the window lands on another machine after all', async () => {
+-  const app = await launch({ profile: 'work' })
+-  app.installSidebarSnapshotBoot()
+-  expect(app.$sessions.get()).toHaveLength(1)
+-  app.setConnection({
+-    baseUrl: 'https://office.example',
+-    connectionId: 'office',
+-    mode: 'remote',
+-    profile: 'work'
+-  } as unknown as HermesConnection)
+-
+-  expect(app.$sessions.get()).toEqual([])
+-})
+diff --git a/apps/desktop/src/store/sidebar-snapshot.ts b/apps/desktop/src/store/sidebar-snapshot.ts
+index f1972b61b6e8615a8c34d81602276a5e9702e4b2..8d2eada31b71dc7e04519dc176c377babd3e0cda 100644
+--- a/apps/desktop/src/store/sidebar-snapshot.ts
++++ b/apps/desktop/src/store/sidebar-snapshot.ts
+@@ -57,4 +56,0 @@ export const $sidebarSnapshotRefreshing = atom(false)
+-/** This window opened with its saved chats on screen, before its backend answered. The connecting
+- *  screen stays away then: the shell is usable, and a chat clicked now opens once the socket does. */
+-export const $openedOnSavedChats = atom(false)
+-
+@@ -791 +786,0 @@ export function installSidebarSnapshotBoot(): void {
+-<<<<<<< ours
+@@ -796,6 +790,0 @@ export function installSidebarSnapshotBoot(): void {
+-=======
+-  // Only a resolved descriptor names a machine, and a local cold boot has none until its backend
+-  // is up, seconds later. Main answers sooner for the one case that is certain: this window boots
+-  // on this computer. Without that answer nothing is painted, so a window about to restore a
+-  // remote gateway never shows the local cache.
+->>>>>>> theirs
+@@ -805,4 +793,0 @@ export function installSidebarSnapshotBoot(): void {
+-  if (!connectionObserved && window.hermesDesktop?.launchOwner) {
+-    connectionObserved = true
+-  }
+-
+@@ -813 +798 @@ export function installSidebarSnapshotBoot(): void {
+-      $openedOnSavedChats.set(hydrateSidebarSnapshot(scope) > 0)
++      hydrateSidebarSnapshot(scope)
+@@ -870 +854,0 @@ export function _resetSidebarSnapshotForTests(): void {
+-  $openedOnSavedChats.set(false)
+diff --git a/gateway/run_adapters.py b/gateway/run_adapters.py
+index 5695f870f43a27f0a6a249dd641cc5466ca21a66..064e61a91090ff6923fababde56d0fda6f85c58a 100644
+--- a/gateway/run_adapters.py
++++ b/gateway/run_adapters.py
+@@ -1077,5 +1077,3 @@ class GatewayAdapterLifecycleMixin(GatewaySecondaryReconnectMixin):
+-        from hermes_cli.plugin_catalog import one_catalog_read
+-        with one_catalog_read():  # each profile's plugin recovery asks for the catalog
+-            connected = await self._start_secondary_profiles_parallel(
+-                active, profile_homes, claimed, transient_failed, profile_serve_signature, MultiplexConfigError,
+-            )
++        connected = await self._start_secondary_profiles_parallel(
++            active, profile_homes, claimed, transient_failed, profile_serve_signature, MultiplexConfigError,
++        )
+diff --git a/gateway/run_api.py b/gateway/run_api.py
+index b0cddaa8c5cb84e7df6cbe96f3940ccebc027b21..54e12a80f978e6f1d2e9b0449c628072c4f4d20a 100644
+--- a/gateway/run_api.py
++++ b/gateway/run_api.py
+@@ -419,0 +420,7 @@ def warm_gateway_dashboard(runner) -> None:
++        from hermes_cli.mem_trim import freeze_late_boot_heap
++        warmup = getattr(runner, "_startup_warmup_task", None)
++        if warmup is not None and not warmup.done():
++            # Held back past READY. A chat that starts meanwhile ends the late freeze, so the dashboard's part
++            # goes first; the SDK warm-up below exists only once this one is done.
++            freeze_late_boot_heap(reason="dashboard mounted")
++            await asyncio.wait({warmup})
+@@ -423 +429,0 @@ def warm_gateway_dashboard(runner) -> None:
+-        from hermes_cli.mem_trim import freeze_late_boot_heap
+diff --git a/gateway/run_platform_reconcile.py b/gateway/run_platform_reconcile.py
+index ef4d38733347f96dd4a4056f3ef60b4d19cff4cf..33062782afb7bf21b30bc8b41852b74c730954b3 100644
+--- a/gateway/run_platform_reconcile.py
++++ b/gateway/run_platform_reconcile.py
+@@ -524 +523,0 @@ class GatewayPlatformReconcileMixin:
+-<<<<<<< ours
+@@ -527,8 +525,0 @@ class GatewayPlatformReconcileMixin:
+-=======
+-
+-        def unknown(name: str) -> bool:
+-            return name not in configured and name not in bundled
+-
+-        # Only a pending platform that could count is loaded: this runs on the loop just before READY, and
+-        # importing every bundled adapter to dismiss it held each start back by half a second.
+->>>>>>> theirs
+diff --git a/gateway/run_startup.py b/gateway/run_startup.py
+index 62f99a1912a28a538f6d297ffc0c420c21ee3ba6..8ef15d6f65f9bcf08ccc4fd161e5ecca9d6b8926 100644
+--- a/gateway/run_startup.py
++++ b/gateway/run_startup.py
+@@ -282 +281,0 @@ class GatewayStartupMixin(GatewayStartupWarmupMixin):
+-<<<<<<< ours
+@@ -284,6 +282,0 @@ class GatewayStartupMixin(GatewayStartupWarmupMixin):
+-=======
+-    async def _await_startup_boot_sends(
+-        self, *, planned_restart_notification_pending: bool, settle_before_send: bool = False,
+-        other_send_owed: bool = False,
+-    ) -> None:
+->>>>>>> theirs
+@@ -296,3 +288,0 @@ class GatewayStartupMixin(GatewayStartupWarmupMixin):
+-        ``settle_before_send``: adapters just connected, so pause before the first send (helps Discord
+-        thread deliveries). With nothing owed there is no pause: it would only hold READY.
+-
+@@ -307,2 +296,0 @@ class GatewayStartupMixin(GatewayStartupWarmupMixin):
+-        if settle_before_send and (claimed or planned_restart_notification_pending or other_send_owed):
+-            await asyncio.sleep(1.0)
+@@ -1532,2 +1520 @@ class GatewayStartupMixin(GatewayStartupWarmupMixin):
+-        restart_notice_owed = _restart_notification_pending()
+-        if restart_notice_owed:
++        if _restart_notification_pending():
+@@ -1540 +1526,0 @@ class GatewayStartupMixin(GatewayStartupWarmupMixin):
+-<<<<<<< ours
+@@ -1542,5 +1527,0 @@ class GatewayStartupMixin(GatewayStartupWarmupMixin):
+-=======
+-            planned_restart_notification_pending=_planned_restart_notification_pending(),
+-            settle_before_send=connected_count > 0,
+-            other_send_owed=restart_notice_owed or bool(getattr(self, "_session_db_init_error", None)),
+->>>>>>> theirs
+diff --git a/gateway/session_ingress.py b/gateway/session_ingress.py
+index 59e97aa2bc99a0320dc0ec0f283ec8e7adbd6081..149a102dcbf8d781d13cabe16f4a646680b07db5 100644
+--- a/gateway/session_ingress.py
++++ b/gateway/session_ingress.py
+@@ -18 +17,0 @@ from gateway.session_persistence import authority_persistence
+-<<<<<<< ours
+@@ -20 +18,0 @@ from gateway.session_private_reply import bind_later_lane
+-=======
+@@ -22 +19,0 @@ from gateway.session_runtime_workers import await_boot_warmup
+->>>>>>> theirs
+diff --git a/hermes_cli/plugin_catalog.py b/hermes_cli/plugin_catalog.py
+index 8f33dc7ec5dcfd8ad649149b277e0b4291b7d5fc..ad9a680412b32744f8b2d6a69ba5f1f51fe18923 100644
+--- a/hermes_cli/plugin_catalog.py
++++ b/hermes_cli/plugin_catalog.py
+@@ -344,27 +343,0 @@ def _removed_from_list(raw_list: Any) -> list[RemovedEntry]:
+-class _CatalogRead:
+-    """The in-tree entries one pass read, taken by its first reader."""
+-
+-    def __init__(self) -> None:
+-        self.lock = threading.Lock()
+-        self.entries: Optional[list[PluginCatalogEntry]] = None
+-        self.ended = False
+-
+-
+-_catalog_read: ContextVar[Optional[_CatalogRead]] = ContextVar("plugin_catalog_read", default=None)
+-
+-
+-@contextmanager
+-def one_catalog_read() -> Iterator[None]:
+-    """Within one pass over several profiles, check the in-tree catalog's files once. ``load_catalog`` stats
+-    every file on each call, and beside busy threads each stat waits for the interpreter lock: seconds for a
+-    catalog of thousands. Worker threads the pass awaits share it (``asyncio.to_thread`` copies the context);
+-    a task it started, an adapter that runs for days, reads the files again once the pass has ended."""
+-    read = _CatalogRead()
+-    token = _catalog_read.set(read)
+-    try:
+-        yield
+-    finally:
+-        _catalog_read.reset(token)
+-        read.ended, read.entries = True, None
+-
+-
+@@ -373 +345,0 @@ def load_catalog(catalog_dir: Optional[Path] = None) -> list[PluginCatalogEntry]
+-<<<<<<< ours
+@@ -377,16 +348,0 @@ def load_catalog(catalog_dir: Optional[Path] = None) -> list[PluginCatalogEntry]
+-=======
+-    Malformed entries are skipped with a warning — never raises. Inside :func:`one_catalog_read` the in-tree
+-    files are read once; every caller gets its own copy."""
+-    read = _catalog_read.get() if catalog_dir is None else None
+-    if read is None or read.ended:
+-        return _load_catalog(catalog_dir)
+-    with read.lock:
+-        entries = read.entries
+-        if entries is None:
+-            entries = _load_catalog(None)
+-            read.entries = None if read.ended else entries
+-        return copy.deepcopy(entries)
+-
+-
+-def _load_catalog(catalog_dir: Optional[Path]) -> list[PluginCatalogEntry]:
+->>>>>>> theirs
+diff --git a/persistence/sqlite/conversation/_store/messages.py b/persistence/sqlite/conversation/_store/messages.py
+index 2f714e2f3176c86cdf79f53382d1021501067711..af911a19dcf2d1bde11ee39344998d2872f7c72b 100644
+--- a/persistence/sqlite/conversation/_store/messages.py
++++ b/persistence/sqlite/conversation/_store/messages.py
+@@ -1294,10 +1293,0 @@ def _display_rows_from_conn(conn, session_id: str, *, limit: Optional[int] = Non
+-<<<<<<< ours
+-    source = "SELECT display_order, id AS position FROM messages INDEXED BY {} WHERE session_id = ?1 AND (active = 1 OR compacted = 1)"
+-    candidates = source.format("idx_messages_session_id") + filters
+-    if after is not None and latest:
+-        # Seek ordinary slots and include anchors whose forward link crosses the cursor.
+-        candidates = (source.format("idx_messages_display_page") + " AND display_order < ?2" + filters + " UNION ALL "
+-                      + source.format("idx_messages_session_id") + " AND display_order >= ?2" + filters)
+-    rows = fetch_rows(
+-        conn, f"""WITH page AS (
+-=======
+@@ -1309,3 +1299,2 @@ def _display_rows_from_conn(conn, session_id: str, *, limit: Optional[int] = Non
+-    rows = conn.execute(
+-        f"""WITH page AS (
+->>>>>>> theirs
++    rows = fetch_rows(
++        conn, f"""WITH page AS (
+diff --git a/tests/gateway/test_platform_hot_start.py b/tests/gateway/test_platform_hot_start.py
+index 25b9b98225e4c925980bdc772d492af238e944f9..09ca165dbe0a7ab3f3325780408ae7bb762153f5 100644
+--- a/tests/gateway/test_platform_hot_start.py
++++ b/tests/gateway/test_platform_hot_start.py
+@@ -1163 +1162,0 @@ def test_a_platform_plugin_that_loaded_while_the_gateway_started_is_started(tmp_
+-<<<<<<< ours
+@@ -1200,33 +1198,0 @@ def test_the_watcher_start_loads_no_bundled_platform_and_no_plugin_on_the_event_
+-=======
+-def test_the_late_plugin_check_imports_no_bundled_adapter(tmp_path, monkeypatch):
+-    """The watcher's start runs on the event loop just before READY. Bundled platforms never count there, so
+-    their lazy adapters (about twenty SDK imports) stay unloaded; a late plugin's own lazy one is still seen."""
+-    from gateway.config import Platform, load_gateway_config
+-    from gateway.platform_registry import PlatformEntry, platform_registry
+-    from gateway.run import GatewayRunner
+-
+-    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+-    runner = GatewayRunner(load_gateway_config())
+-    configured = {p.value for p in runner.config.platforms}
+-    bundled = next(name for name in sorted(Platform._bundled_plugin_platforms()[0]) if name not in configured)
+-    loaded: list[str] = []
+-
+-    def lazy(name):
+-        def load():
+-            loaded.append(name)
+-            platform_registry.register(PlatformEntry(name=name, label=name, adapter_factory=lambda cfg: None,
+-                                                     check_fn=lambda: True, source="plugin"), scope=scope)
+-        return load
+-
+-    scope = platform_registry.current_scope_key()
+-    try:
+-        platform_registry.register_deferred(bundled, lazy(bundled), scope=scope)
+-        assert runner._plugin_platform_unknown_to_boot_config() is False
+-        assert loaded == []
+-        platform_registry.register_deferred("latechat", lazy("latechat"), scope=scope)
+-        assert runner._plugin_platform_unknown_to_boot_config() is True
+-        assert loaded == ["latechat"]
+-    finally:
+-        for name in (bundled, "latechat"):
+-            platform_registry.unregister(name, scope=scope)
+->>>>>>> theirs
+diff --git a/tests/gateway/test_startup_ready_waits.py b/tests/gateway/test_startup_ready_waits.py
+index 6542798e9fd5d754bf4c6d0601d90a2f2ce06de9..6f7dec2318dbab59e95a23595eab528e7c2b1462 100644
+--- a/tests/gateway/test_startup_ready_waits.py
++++ b/tests/gateway/test_startup_ready_waits.py
+@@ -3,3 +3,2 @@
+-Desktop shows its chat list once the gateway is READY. Two boot waits held READY on every start: the
+-settle pause before lifecycle sends, with nothing to send, and the turn-machinery warm-up (#99373), with
+-no turn to run. The sends still settle first, and no turn or inbound message runs on cold machinery.
++Desktop shows its chat list once the gateway is READY. The turn-machinery warm-up (#99373) held READY on
++every start, with no turn to run. Still no turn or inbound message runs on cold machinery.
+@@ -21 +20 @@ from tests.waiting import async_wait_until
+-def _boot_runner(monkeypatch, *, claimed=(), restart_notice=False, planned_notice=False, db_error=None):
++def _boot_runner(monkeypatch):
+@@ -26 +25 @@ def _boot_runner(monkeypatch, *, claimed=(), restart_notice=False, planned_notic
+-    runner._session_db_init_error = db_error
++    runner._session_db_init_error = None
+@@ -28 +27 @@ def _boot_runner(monkeypatch, *, claimed=(), restart_notice=False, planned_notic
+-    runner._claim_pending_obligations = AsyncMock(return_value=list(claimed))
++    runner._claim_pending_obligations = AsyncMock(return_value=[])
+@@ -34,2 +33,2 @@ def _boot_runner(monkeypatch, *, claimed=(), restart_notice=False, planned_notic
+-    monkeypatch.setattr(gateway_run, "_restart_notification_pending", lambda: restart_notice)
+-    monkeypatch.setattr(gateway_run, "_planned_restart_notification_pending", lambda: planned_notice)
++    monkeypatch.setattr(gateway_run, "_restart_notification_pending", lambda: False)
++    monkeypatch.setattr(gateway_run, "_planned_restart_notification_pending", lambda: False)
+@@ -43,27 +41,0 @@ def _boot_runner(monkeypatch, *, claimed=(), restart_notice=False, planned_notic
+-@pytest.mark.asyncio
+-@pytest.mark.parametrize("owed, pauses", [
+-    ({}, 0),
+-    ({"restart_notice": True}, 1),
+-    ({"planned_notice": True}, 1),
+-    ({"claimed": [{"obligation_id": "o-1"}]}, 1),
+-    ({"db_error": "database is locked"}, 1),
+-])
+-async def test_boot_pauses_for_fresh_adapters_only_before_a_send(monkeypatch, owed, pauses):
+-    runner, _adapter = _boot_runner(monkeypatch, **owed)
+-    order: list[str] = []
+-    real_sleep = asyncio.sleep
+-
+-    async def recorded(secs, *args):
+-        if secs >= 0.5:
+-            order.append("pause")
+-            secs = 0
+-        await real_sleep(secs, *args)
+-
+-    runner._send_restart_notification.side_effect = lambda: order.append("send")
+-    monkeypatch.setattr("gateway.run_startup.asyncio.sleep", recorded)
+-
+-    await asyncio.wait_for(runner._start_finish_wiring(1), timeout=10)
+-
+-    assert order == ["pause"] * pauses + ["send"]
+-
+-
+@@ -212,0 +185,32 @@ async def test_a_held_back_warmup_starts_when_it_is_needed(monkeypatch, trigger)
++
++
++@pytest.mark.asyncio
++async def test_the_late_heap_freeze_covers_a_held_back_warmup_too(monkeypatch):
++    """The dashboard mounts first. What the warm-up and the SDK load after it must leave the full scan as well."""
++    from gateway import run_api
++    runner = SimpleNamespace()
++    mount = run_api.GatewayDashboardMount(runner, SimpleNamespace())
++    runner.session_api = SimpleNamespace(app=mount)
++    monkeypatch.setattr(mount, "ensure", AsyncMock())
++    loaded = ["dashboard"]
++    frozen: list[list[str]] = []
++    monkeypatch.setattr("hermes_cli.mem_trim.freeze_late_boot_heap", lambda **k: frozen.append(list(loaded)))
++    wanted = asyncio.Event()
++
++    async def load_sdk():
++        await asyncio.sleep(0)
++        loaded.append("sdk")
++
++    async def warm_up():
++        await wanted.wait()
++        loaded.append("turn machinery")
++        runner._sdk_warmup_task = asyncio.create_task(load_sdk())
++
++    runner._startup_warmup_task = asyncio.create_task(warm_up())
++    run_api.warm_gateway_dashboard(runner)
++    await async_wait_until(lambda: bool(frozen))
++    assert frozen == [["dashboard"]]
++
++    wanted.set()
++    await asyncio.wait_for(runner._gateway_dashboard_warmup, timeout=10)
++    assert frozen == [["dashboard"], ["dashboard", "turn machinery", "sdk"]]
+diff --git a/tests/hermes_cli/test_plugin_catalog_one_read.py b/tests/hermes_cli/test_plugin_catalog_one_read.py
+deleted file mode 100644
+index 45e341be94655c26ff3fab65a8dc4a08e217eb8e..0000000000000000000000000000000000000000
+--- a/tests/hermes_cli/test_plugin_catalog_one_read.py
++++ /dev/null
+@@ -1,75 +0,0 @@
+-"""One pass over several profiles checks the in-tree catalog's files once; the next pass sees an edit."""
+-
+-from __future__ import annotations
+-
+-import pytest
+-
+-import hermes_cli.plugin_catalog as catalog
+-
+-
+-def _entry(name: str, description: str, extra: str = "") -> str:
+-    return f"name: {name}\nrepo: https://example.invalid/{name}\nsha: {'a' * 40}\ndescription: {description}\n{extra}"
+-
+-
+-@pytest.fixture
+-def tree(tmp_path, monkeypatch):
+-    """An in-tree catalog whose files are old enough for a stat signature, in a fresh home."""
+-    import utils.files
+-
+-    root = tmp_path / "plugin-catalog"
+-    root.mkdir()
+-    for name in ("alpha", "beta"):
+-        (root / f"{name}.yaml").write_text(_entry(name, "one"), encoding="utf-8")
+-    home = tmp_path / "home"
+-    home.mkdir()
+-    monkeypatch.setenv("HERMES_HOME", str(home))
+-    monkeypatch.setattr(catalog, "get_catalog_dir", lambda: root)
+-    monkeypatch.setattr(utils.files, "mtime_is_racy", lambda _ns: False)
+-    return root
+-
+-
+-def test_one_pass_checks_the_catalog_files_once_and_the_next_pass_sees_an_edit(tree, monkeypatch):
+-    """A gateway start asks for the catalog once per served profile. Checking its thousands of files again for
+-    each one, beside the start's other threads, took longer than the profiles' own work."""
+-    import asyncio
+-
+-    checked: list[str] = []
+-    real = catalog._read_yaml
+-    monkeypatch.setattr(catalog, "_read_yaml", lambda path: checked.append(path.name) or real(path))
+-
+-    async def profiles():
+-        with catalog.one_catalog_read():
+-            first = await asyncio.to_thread(catalog.load_catalog)
+-            first[0].description = "changed by its caller"
+-            first[0].capabilities.requires_env.append("CHANGED")
+-            first.clear()
+-            return await asyncio.to_thread(catalog.load_catalog)
+-
+-    second = asyncio.run(profiles())
+-    assert checked == ["alpha.yaml", "beta.yaml"]
+-    assert [(e.name, e.description, e.capabilities.requires_env) for e in second] == [
+-        ("alpha", "one", []), ("beta", "one", [])]
+-
+-    (tree / "beta.yaml").write_text(_entry("beta", "two, edited"), encoding="utf-8")
+-    assert [e.description for e in catalog.load_catalog()] == ["one", "two, edited"]
+-
+-
+-def test_a_task_started_in_the_pass_reads_the_catalog_again_after_it(tree):
+-    """A platform adapter connected during the pass runs for days in a copy of its context."""
+-    import asyncio
+-
+-    async def gateway():
+-        ended = asyncio.Event()
+-
+-        async def adapter():
+-            await ended.wait()
+-            return [e.description for e in catalog.load_catalog()]
+-
+-        with catalog.one_catalog_read():
+-            catalog.load_catalog()
+-            task = asyncio.create_task(adapter())
+-        (tree / "beta.yaml").write_text(_entry("beta", "two, edited"), encoding="utf-8")
+-        ended.set()
+-        return await task
+-
+-    assert asyncio.run(gateway()) == ["one", "two, edited"]

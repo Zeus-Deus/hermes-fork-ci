@@ -1,0 +1,285 @@
+diff --git a/hermes_cli/cli_agent_setup_mixin.py b/hermes_cli/cli_agent_setup_mixin.py
+index 663dca1d507e84ad77831b7354aa2b060e2cfa00..0dd95d2fa988a8879622bac97a9c04f64342d056 100644
+--- a/hermes_cli/cli_agent_setup_mixin.py
++++ b/hermes_cli/cli_agent_setup_mixin.py
+@@ -747 +746,0 @@ class CLIAgentSetupMixin:
+-                inline_diff_callback=self._on_inline_diff,
+@@ -779,0 +779 @@ class CLIAgentSetupMixin:
++            self.agent.text_block_callback = getattr(self, "_print_text_block", None)
+diff --git a/hermes_cli/cli_modern_layout.py b/hermes_cli/cli_modern_layout.py
+index eb03822a8e104d47ac362fe6ab77ce59bf02bf63..43750922cb7c7e214563854f25cc2f7df2154721 100644
+--- a/hermes_cli/cli_modern_layout.py
++++ b/hermes_cli/cli_modern_layout.py
+@@ -303,0 +304,7 @@ def text_block_lines(text: str) -> list[str]:
++def print_text_block(text: str, emit) -> None:
++    """Print :func:`text_block_lines` through *emit*, and owe the blank line after them."""
++    for line in text_block_lines(text):
++        emit(line)
++    close_text_block()
++
++
+diff --git a/hermes_cli/cli_stream_mixin.py b/hermes_cli/cli_stream_mixin.py
+index 590d99eb2cb418b07a87919dbf4d6bb8782452d9..ebdbc7bbad45a212d1d80395b8a45afd6a3e1a1e 100644
+--- a/hermes_cli/cli_stream_mixin.py
++++ b/hermes_cli/cli_stream_mixin.py
+@@ -13,0 +14 @@ import textwrap
++import threading
+@@ -720 +720,0 @@ class CLIStreamMixin:
+-<<<<<<< ours
+@@ -723 +723 @@ class CLIStreamMixin:
+-        """Emit any remaining partial line from the stream buffer and close the box."""
++        """End of the turn's stream: emit the remaining partial line, then close the reply frame."""
+@@ -727 +727,31 @@ class CLIStreamMixin:
+-        """``_flush_stream``'s body; the caller holds the stream output lock (``seal_worker``'s owed flush)."""
++        """``_flush_stream``'s body; the caller holds the stream output lock (``seal_worker``'s owed flush).
++        Status lines held while the text streamed print after the frame's bottom rule."""
++        self._flush_stream_segment(release_held=False)
++        self._close_reply_frame()
++        self._release_held_status_lines()
++
++    @worker_output
++    def _close_reply_frame(self) -> None:
++        """Print the reply frame's bottom rule if its top rule was drawn. Called at turn end and
++        before a modal prompt (approval, clarify, sudo, secret, vault), so a frame never dangles;
++        text after a prompt opens a fresh frame. Classic layout only: the glyph layout closes each
++        answer segment with its own bar."""
++        from cli import _ACCENT, _RST, _cprint
++        if getattr(self, "_modern_layout", False):
++            return
++        if self.__dict__.get("_stream_box_live"):
++            self._flush_stream_segment(release_held=False)
++        self._flush_explore_group()
++        if not self.__dict__.get("_reply_frame_open"):
++            return
++        self._reply_frame_open = False
++        w = self._scrollback_box_width()  # ty: ignore[missing-attribute]
++        _cprint(f"{_ACCENT}╰{'─' * (w - 2)}╯{_RST}")
++        self._release_held_status_lines()
++
++    @worker_output
++    def _flush_stream_segment(self, *, release_held: bool = True) -> None:
++        """Emit any remaining partial line of the current text segment (tools are about to run or
++        the stream ended). The reply frame stays open; see ``_close_reply_frame``. Held status
++        lines print here between segments (next to the tool rows), or after the frame's bottom
++        rule when the caller closes it (``release_held=False``)."""
+@@ -729 +759,2 @@ class CLIStreamMixin:
+-        from cli import _ACCENT, _RST, _cprint, _strip_markdown_syntax
++        from cli import _strip_markdown_syntax
++        self._flush_explore_group()
+@@ -753,7 +784,5 @@ class CLIStreamMixin:
+-        if self._stream_box_opened and getattr(self, "_stream_box_live", False):
+-            if getattr(self, "_modern_layout", False):
+-                from hermes_cli.cli_modern_layout import closing_separator
+-                _cprint(closing_separator(True))
+-            else:
+-                w = self._scrollback_box_width()  # ty: ignore[missing-attribute]
+-                _cprint(f"{_ACCENT}╰{'─' * (w - 2)}╯{_RST}")
++        # The glyph layout closes each answer segment with its bar; the classic reply frame stays
++        # open until the turn ends (_close_reply_frame).
++        if self._stream_box_opened and getattr(self, "_stream_box_live", False) and getattr(self, "_modern_layout", False):
++            from hermes_cli.cli_modern_layout import close_text_block
++            close_text_block()  # the turn's end closes its last block (the answer) with the accent bar
+@@ -761,24 +790 @@ class CLIStreamMixin:
+-        self._release_held_status_lines()
+-
+-    @worker_output
+-    def _print_inline_diff(self, diff: str) -> None:
+-        """The gateway's ``tool.complete.inline_diff`` (``GatewayAgent.inline_diff_callback``)."""
+-        from cli import _cprint
+-        from hermes_cli.cli_modern_layout import diff_printer
+-        emit = diff_printer(_cprint)
+-        for line in diff.rstrip("\n").splitlines():
+-            emit(line)
+-=======
+-    def _flush_lock(self) -> threading.RLock:
+-        """One flush paints at a time; re-entrant, because ending the turn flushes its last segment."""
+-        return self.__dict__.setdefault("_stream_flush_lock", threading.RLock())
+-
+-    def _flush_stream(self, *, blocking: bool = True) -> None:
+-        """End of the turn's stream: emit the remaining partial line, then close the reply frame;
+-        status lines held while the text streamed print after its bottom rule."""
+-        lock = self._flush_lock()
+-        if not lock.acquire(blocking=blocking):
+-            return
+-        try:
+-            self._flush_stream_segment(release_held=False)
+-            self._close_reply_frame()
++        if release_held:
+@@ -786,2 +791,0 @@ class CLIStreamMixin:
+-        finally:
+-            lock.release()
+@@ -789,59 +793,5 @@ class CLIStreamMixin:
+-    def _close_reply_frame(self) -> None:
+-        """Print the reply frame's bottom rule if its top rule was drawn. Called at turn end and
+-        before a modal prompt (approval, clarify, sudo, secret, vault), so a frame never dangles;
+-        text after a prompt opens a fresh frame. Classic layout only: the glyph layout closes each
+-        answer segment with its own bar."""
+-        from cli import _ACCENT, _RST, _cprint
+-        if getattr(self, "_modern_layout", False):
+-            return
+-        if self.__dict__.get("_stream_box_live"):
+-            self._flush_stream_segment(release_held=False)
+-        self._flush_explore_group()
+-        if not self.__dict__.get("_reply_frame_open"):
+-            return
+-        self._reply_frame_open = False
+-        w = self._scrollback_box_width()
+-        _cprint(f"{_ACCENT}╰{'─' * (w - 2)}╯{_RST}")
+-        self._release_held_status_lines()
+-
+-    def _flush_stream_segment(self, *, release_held: bool = True) -> None:
+-        """Emit any remaining partial line of the current text segment (tools are about to run or
+-        the stream ended). The reply frame stays open; see ``_close_reply_frame``. Held status
+-        lines print here between segments (next to the tool rows), or after the frame's bottom
+-        rule when the caller closes it (``release_held=False``)."""
+-        with self._flush_lock():
+-            from agent.markdown_tables import is_table_divider, looks_like_table_row
+-            from cli import _cprint, _strip_markdown_syntax
+-            self._flush_explore_group()
+-            # Still inside a "reasoning block" at end-of-stream = false positive (the model
+-            # mentioned a tag in prose and never closed it): recover the buffer as regular text.
+-            if getattr(self, "_in_reasoning_block", False) and getattr(self, "_stream_prefilt", ""):
+-                self._in_reasoning_block = False
+-                self._emit_stream_text(self._stream_prefilt)
+-                self._stream_prefilt = ""
+-            self._close_reasoning_box()  # in case no content tokens arrived
+-            self._drop_stream_preview()  # before the rest prints (that repaint clears it)
+-            # A trailing partial table row joins the table buffer so the whole block is re-aligned
+-            # together (else the final row prints under-padded).
+-            if (
+-                self._stream_buf
+-                and getattr(self, "_in_stream_table", False)
+-                and (looks_like_table_row(self._stream_buf) or is_table_divider(self._stream_buf))):
+-                self._stream_table_buf.append(self._stream_buf)
+-                self._stream_buf = ""
+-            if getattr(self, "_stream_table_buf", None):
+-                self._flush_stream_table_buf()
+-            if self._stream_buf:
+-                source = self._stream_buf
+-                line = _strip_markdown_syntax(source) if self.final_response_markdown == "strip" else source
+-                self._emit_stream_line(line, source_row=source)
+-                self._stream_buf = ""
+-            # The glyph layout closes each answer segment with its bar; the classic reply frame stays
+-            # open until the turn ends (_close_reply_frame).
+-            if self._stream_box_opened and getattr(self, "_stream_box_live", False) and getattr(self, "_modern_layout", False):
+-                from hermes_cli.cli_modern_layout import close_text_block
+-                close_text_block()  # the turn's end closes its last block (the answer) with the accent bar
+-            self._stream_box_live = False
+-            if release_held:
+-                self._release_held_status_lines()
+->>>>>>> theirs
++    @worker_output
++    def _print_text_block(self, text: str) -> None:
++        """A non-streamed in-between message in the glyph layout (``GatewayAgent.text_block_callback``)."""
++        from hermes_cli.cli_modern_layout import print_text_block
++        print_text_block(text, self._agent_status_print)
+@@ -1209 +1159 @@ class CLIStreamMixin:
+-        self._on_inline_diff(function_name, "\n".join(rendered))
++        self._print_inline_diff(function_name, "\n".join(rendered))
+diff --git a/hermes_cli/cli_tool_activity_mixin.py b/hermes_cli/cli_tool_activity_mixin.py
+index 444961520e4c93b65fd72bcb4c4c16046b6ac08a..7379ad90055afb26190bb44b524160cf3ead4717 100644
+--- a/hermes_cli/cli_tool_activity_mixin.py
++++ b/hermes_cli/cli_tool_activity_mixin.py
+@@ -19,0 +20 @@ from hermes_cli.cli_modern_layout import is_modern
++from hermes_cli.cli_stream_output import worker_output
+@@ -41,0 +43 @@ class CLIToolActivityMixin:
++    @worker_output
+@@ -128,2 +130,4 @@ class CLIToolActivityMixin:
+-    def _on_inline_diff(self, tool_name: str, diff_text: str) -> None:
+-        """An edit's rendered diff (gateway ``tool.complete.inline_diff`` or the local snapshot)."""
++    @worker_output
++    def _print_inline_diff(self, tool_name: str, diff_text: str) -> None:
++        """An edit's rendered diff: the gateway's ``tool.complete.inline_diff``
++        (``GatewayAgent.inline_diff_callback``) or the local snapshot."""
+diff --git a/hermes_cli/gateway_agent.py b/hermes_cli/gateway_agent.py
+index 6b0d4baab259622adc169a4258cc89319c12c8c7..cd44afded6d31d5c52395c8541af74c5a0b34423 100644
+--- a/hermes_cli/gateway_agent.py
++++ b/hermes_cli/gateway_agent.py
+@@ -196,2 +196 @@ class GatewayAgent:
+-                 inline_diff_callback=None, one_turn=False, one_turn_reasoning=None,
+-                 one_turn_alias="", **_ignored):
++                 one_turn=False, one_turn_reasoning=None, one_turn_alias="", **_ignored):
+@@ -222 +220,0 @@ class GatewayAgent:
+-        self.inline_diff_callback = inline_diff_callback  # (tool_name, rendered diff); None = print as is
+@@ -248,0 +247,2 @@ class GatewayAgent:
++        # Set by the CLI: prints an in-between message as a glyph-led block (``_print_text_block``), gated the same way.
++        self.text_block_callback = None
+@@ -1242,5 +1242 @@ class GatewayAgent:
+-            if layout._ACTIVE:  # the glyph layout: a ☤-led block, spaced off the tool rows around it
+-                for line in layout.text_block_lines(str(text)):
+-                    self._emit_print(line)
+-                layout.close_text_block()
+-            else:
++            if not layout._ACTIVE:
+@@ -1247,0 +1244,5 @@ class GatewayAgent:
++            # The glyph layout: a ☤-led block, spaced off the tool rows around it.
++            elif self.text_block_callback is None:
++                layout.print_text_block(str(text), self._emit_print)
++            elif not self.suppress_status_output:
++                self.text_block_callback(str(text))
+@@ -1303,3 +1303,0 @@ class GatewayAgent:
+-<<<<<<< ours
+-                self.inline_diff_callback(diff)
+-=======
+@@ -1307,7 +1304,0 @@ class GatewayAgent:
+-            else:
+-                from cli import _cprint
+-                from hermes_cli.cli_modern_layout import diff_printer
+-                emit = diff_printer(_cprint)
+-                for line in diff.rstrip("\n").splitlines():
+-                    emit(line)
+->>>>>>> theirs
+diff --git a/tests/hermes_cli/test_cli_gateway_model_scope.py b/tests/hermes_cli/test_cli_gateway_model_scope.py
+index 9b878b423b0d6fd3fa386c19bac47bb96bfa4cfd..de3cc7bb8c580169bb1d12e36d46f8782341bdc2 100644
+--- a/tests/hermes_cli/test_cli_gateway_model_scope.py
++++ b/tests/hermes_cli/test_cli_gateway_model_scope.py
+@@ -132 +131,0 @@ def _prepare_for_chat(monkeypatch, cli_mod, stub):
+-    stub._on_inline_diff = None
+diff --git a/tests/hermes_cli/test_cli_layout_gate.py b/tests/hermes_cli/test_cli_layout_gate.py
+index 576653cf51e2d975bb923eb485cf6d3046495798..869bc26259f52e3dca5232c84e20338e9891a0d9 100644
+--- a/tests/hermes_cli/test_cli_layout_gate.py
++++ b/tests/hermes_cli/test_cli_layout_gate.py
+@@ -136 +136 @@ def test_word_diff_highlight_in_both_layouts(modern):
+-               lambda c: c._on_inline_diff("patch", "\n".join(rendered)), raw=True)
++               lambda c: c._print_inline_diff("patch", "\n".join(rendered)), raw=True)
+diff --git a/tests/hermes_cli/test_cli_modern_transcript.py b/tests/hermes_cli/test_cli_modern_transcript.py
+index 10d24059987214c1ef57492b7c7d76291eae9dc3..2cce35dc1aaf53db272141986aeee609cb27b9ba 100644
+--- a/tests/hermes_cli/test_cli_modern_transcript.py
++++ b/tests/hermes_cli/test_cli_modern_transcript.py
+@@ -167 +167 @@ def test_modern_inline_diff_goes_through_the_gutter_renderer():
+-    lines = _run(_cli(), lambda c: c._on_inline_diff("patch", "\n".join(rendered)))
++    lines = _run(_cli(), lambda c: c._print_inline_diff("patch", "\n".join(rendered)))
+diff --git a/tests/hermes_cli/test_cli_tool_activity.py b/tests/hermes_cli/test_cli_tool_activity.py
+index f1408b2791fc19c37ff8c057de6d3eecf83021e6..94b07dc7b370867b9660d55bfa425c826d95cad9 100644
+--- a/tests/hermes_cli/test_cli_tool_activity.py
++++ b/tests/hermes_cli/test_cli_tool_activity.py
+@@ -143 +143 @@ def test_gateway_inline_diff_is_rendered_with_header_and_attached_to_the_call():
+-                         lambda c: c._on_inline_diff("patch", "\n".join(lines))])
++                         lambda c: c._print_inline_diff("patch", "\n".join(lines))])
+@@ -163,2 +163,2 @@ def test_gateway_inline_diff_frame_reaches_the_cli_renderer_not_raw_print():
+-        agent = GatewayAgent(connection=conn, session_id=SID,
+-                             inline_diff_callback=lambda name, diff: seen.append((name, diff)))
++        agent = GatewayAgent(connection=conn, session_id=SID)
++        agent.inline_diff_callback = lambda name, diff: seen.append((name, diff))
+diff --git a/tests/hermes_cli/test_stream_late_delta_after_close.py b/tests/hermes_cli/test_stream_late_delta_after_close.py
+index 588a0f64cb5ce8f0aaab77a96015cf0d1df8bb71..456440f9263ad9dc5bcc229ea54a0d201ac75e8f 100644
+--- a/tests/hermes_cli/test_stream_late_delta_after_close.py
++++ b/tests/hermes_cli/test_stream_late_delta_after_close.py
+@@ -210 +210 @@ def test_a_tool_generation_in_flight_when_the_cli_settles_still_closes_the_box(m
+-    worker before its nested ``_flush_stream``. That nested flush belongs to the admitted callback and
++    worker before its nested ``_flush_stream_segment``. That nested flush belongs to the admitted callback and
+@@ -219 +219 @@ def test_a_tool_generation_in_flight_when_the_cli_settles_still_closes_the_box(m
+-        flush = cli._flush_stream
++        flush = cli._flush_stream_segment
+@@ -221 +221 @@ def test_a_tool_generation_in_flight_when_the_cli_settles_still_closes_the_box(m
+-        def flush_after_the_seal():
++        def flush_after_the_seal(**kwargs):
+@@ -225,2 +225,2 @@ def test_a_tool_generation_in_flight_when_the_cli_settles_still_closes_the_box(m
+-            flush()
+-        monkeypatch.setattr(cli, "_flush_stream", flush_after_the_seal)
++            flush(**kwargs)
++        monkeypatch.setattr(cli, "_flush_stream_segment", flush_after_the_seal)
+@@ -237 +237,2 @@ def test_a_tool_generation_in_flight_when_the_cli_settles_still_closes_the_box(m
+-        assert [row[0] for row in rows[:3]] == ["╭", "h", "╰"], rows
++        # The reply frame spans the turn: the tool's "preparing" row prints inside it, above its one footer.
++        assert [row[0] for row in rows] == ["╭", "h", "┊", "╰"], rows

@@ -1,0 +1,29 @@
+diff --git a/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx b/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx
+index 393616e0e7abef2a7eb0bd5d3a97a080b5581933..91cbf08af9e1345e88f2745f1a2a602bfad716fa 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx
+@@ -688 +688,4 @@ export function partFolded(fold: FoldState | null, messageId: string, index: num
+-<<<<<<< ours
++  if (fold?.activity) {
++    return fold.activity[messageId]?.some(span => spanHides(span, index)) === true
++  }
++
+@@ -694,6 +696,0 @@ export function noteFolded(fold: FoldState | null, messageId: string, index: num
+-=======
+-  if (fold?.activity) {
+-    return fold.activity[messageId]?.some(span => spanHides(span, index)) === true
+-  }
+-
+->>>>>>> theirs
+@@ -756,5 +752,0 @@ export const FoldedMessageMark = memo(function FoldedMessageMark(): ReactNode {
+-<<<<<<< ours
+-    const { content, id, metadata, status } = s.message
+-
+-    if (!fold?.folded || fold.shown?.[id]) {
+-=======
+@@ -768,2 +760,3 @@ export const FoldedMessageMark = memo(function FoldedMessageMark(): ReactNode {
+-    if (cutoffFor(fold, s.message.id) !== ALL_PARTS || fold?.shown?.[s.message.id]) {
+->>>>>>> theirs
++    const { content, id, metadata, status } = s.message
++
++    if (!fold?.folded || fold.shown?.[id]) {

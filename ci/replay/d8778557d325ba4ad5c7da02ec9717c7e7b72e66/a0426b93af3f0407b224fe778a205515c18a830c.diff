@@ -1,0 +1,99 @@
+diff --git a/agent/title_generator.py b/agent/title_generator.py
+index 25d3c99d47c9759581e7232f07e21834d4825d77..edd68b4adabeda53b9501233efa52d0f3d6e0bbf 100644
+--- a/agent/title_generator.py
++++ b/agent/title_generator.py
+@@ -6,2 +6,2 @@ JSON-constrained). Storage enforces provenance ``derived < llm < user``: stage 2
+-<<<<<<< ours
+-and neither replaces a name the user typed.
++and neither replaces a name the user typed. A branch keeps its inherited ``derived`` title until its
++first follow-up, which skips stage 1 and asks the model for a title of the new direction.
+@@ -11,4 +10,0 @@ title stays replaceable, and ``TitleFollowup`` renames the chat from what the ag
+-=======
+-and neither replaces a name the user typed. A branch keeps its inherited ``derived`` title until its
+-first follow-up, which skips stage 1 and asks the model for a title of the new direction."""
+->>>>>>> theirs
+@@ -672 +667,0 @@ def request_title(
+-<<<<<<< ours
+@@ -673,0 +669 @@ def request_title(
++    branch_context: str = "",
+@@ -676,9 +672,3 @@ def request_title(
+-    said since, for an opener that named no topic. ``runtime_validator`` runs right before the request;
+-    False skips silently.
+-=======
+-    branch_context: str = "",
+-) -> Optional[str]:
+-    """Title from the opening message alone (waiting for the assistant made this slow and bought
+-    nothing); ``branch_context`` adds a branch's inherited title and the dialogue at the fork as background
+-    for its first follow-up. ``runtime_validator`` runs right before the request; False skips silently.
+->>>>>>> theirs
++    said since, for an opener that named no topic. ``branch_context`` adds a branch's inherited title and the
++    dialogue at the fork as background for its first follow-up. ``runtime_validator`` runs right before the
++    request; False skips silently.
+@@ -938 +928 @@ def auto_title_session(
+-<<<<<<< ours
++            **({"branch_context": branch_context} if branch_context else {}),
+@@ -941 +931 @@ def auto_title_session(
+-        if followup is not None and reply.needs_context:
++        if followup is not None and reply.needs_context and not branch_context:  # a branch has its background
+@@ -947,5 +936,0 @@ def auto_title_session(
+-=======
+-            **({"branch_context": branch_context} if branch_context else {}),
+-        ), "llm"
+-        if title and _is_provisional_greeting_title(title):
+->>>>>>> theirs
+@@ -1306 +1290,0 @@ def maybe_auto_title(
+-<<<<<<< ours
+@@ -1310,3 +1293,0 @@ def maybe_auto_title(
+-    if user_msg_count > 1 and (
+-=======
+-    user_msg_count = sum(1 for m in (conversation_history or []) if _is_real_user_turn(m))
+@@ -1314 +1294,0 @@ def maybe_auto_title(
+->>>>>>> theirs
+@@ -1353 +1333,2 @@ def maybe_auto_title(
+-<<<<<<< ours
++    if branch_context:
++        upgrade_kwargs["branch_context"] = branch_context
+@@ -1360,16 +1340,0 @@ def maybe_auto_title(
+-=======
+-    if branch_context:
+-        upgrade_kwargs["branch_context"] = branch_context
+-    target, args = auto_title_session, (session_db, session_id, user_message)
+-    if persistence is not None:
+-        # The caller may close its handle while the model is still answering: the thread writes through its own
+-        # reference, which keeps the profile's store open until the title is written (released when the thread ends,
+-        # or when a thread that never started is collected).
+-        from persistence_assembly import open_persistence
+-        hold = open_persistence(persistence.scope)
+-        upgrade_kwargs["persistence"] = hold
+-        target, args = _upgrade_holding_store, (hold, *args)
+-    upgrade = spawn_context_thread(target, name="auto-title", args=args, kwargs=upgrade_kwargs)
+-    if persistence is not None:
+-        weakref.finalize(upgrade, hold.close)
+->>>>>>> theirs
+diff --git a/tests/agent/test_branch_title_generation.py b/tests/agent/test_branch_title_generation.py
+index c84beb97caab7cd29d99215115010b1f7299fed8..4834ddf0b726fec11f1a77610fb3139bc4edf87b 100644
+--- a/tests/agent/test_branch_title_generation.py
++++ b/tests/agent/test_branch_title_generation.py
+@@ -248,0 +249,22 @@ def test_branch_title_through_a_row_dict_store(tmp_path, monkeypatch):
++
++
++def test_branch_title_is_final_when_the_followup_alone_names_no_topic(tmp_path, monkeypatch):
++    """The model may flag "hide them instead" as needing context; the branch background already gave it."""
++    monkeypatch.setattr(title_generator, "_branch_retitle_claims", set(), raising=False)
++    db, _inherited = _seed_branch(tmp_path)
++    reply = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
++        content='{"title": "%s", "needs_context": true}' % GENERATED))])
++    monkeypatch.setattr(title_generator, "call_llm", lambda **_kwargs: reply)
++    monkeypatch.setattr(title_generator, "_title_config", lambda: {"enabled": True})
++    followup = title_generator.TitleFollowup(db, "child", FOLLOWUP, persistence=db)
++    try:
++        worker = title_generator.maybe_auto_title(
++            db, "child", FOLLOWUP, _branch_history(), persistence=db, followup=followup)
++        assert worker is not None
++        worker.join(10)
++        assert not worker.is_alive()
++        assert not followup.needed
++        assert db.sessions.get_title("child") == GENERATED
++        _assert_release_reads(tmp_path, db, {"parent": "user", "child": "llm"})
++    finally:
++        db.close()

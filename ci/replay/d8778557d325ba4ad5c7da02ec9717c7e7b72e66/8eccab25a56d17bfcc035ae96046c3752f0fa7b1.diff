@@ -1,0 +1,11 @@
+diff --git a/apps/desktop/src/store/agent-plugins.ts b/apps/desktop/src/store/agent-plugins.ts
+index 35098d57c2ffbb02d92491bd6129d4cce98a1ff7..151350c635a3eca33a9aba14c4774b75245e75cd 100644
+--- a/apps/desktop/src/store/agent-plugins.ts
++++ b/apps/desktop/src/store/agent-plugins.ts
+@@ -10,3 +9,0 @@ import {
+-<<<<<<< ours
+-import { checkDesktopHalves, followDesktopHalves, followerFor } from '@/store/follow-desktop-halves'
+-=======
+@@ -19 +16 @@ import {
+->>>>>>> theirs
++import { checkDesktopHalves, followDesktopHalves, followerFor } from '@/store/follow-desktop-halves'

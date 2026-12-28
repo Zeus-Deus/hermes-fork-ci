@@ -1,0 +1,111 @@
+diff --git a/persistence/conversation/search.py b/persistence/conversation/search.py
+index 33567d94d13c3c044a7e6ae1872b23fe7d57bdcb..297a13978c6affad39daec3b1844d8cd609ae6fa 100644
+--- a/persistence/conversation/search.py
++++ b/persistence/conversation/search.py
+@@ -135,5 +135 @@ class SessionSearch(Protocol):
+-<<<<<<< ours
+-    def search_messages(self, query: str, *, source_filter: Optional[Sequence[str]] = None, exclude_sources: Optional[Sequence[str]] = None, role_filter: Optional[Sequence[str]] = None, limit: int = 20, offset: int = 0, sort: SearchSort = SearchSort.RELEVANCE, include_inactive: bool = False, fields: Optional[Collection[str]] = None, after_ts: Optional[int] = None, before_ts: Optional[int] = None, session_ids: Optional[Sequence[str]] = None, compacted_in_session: str | Sequence[str] | None = None, sender_scope: Optional[SenderScope] = None) -> tuple[SearchHit, ...]:
+-=======
+-    def search_messages(self, query: str, *, source_filter: Optional[Sequence[str]] = None, exclude_sources: Optional[Sequence[str]] = None, role_filter: Optional[Sequence[str]] = None, limit: int = 20, offset: int = 0, sort: SearchSort = SearchSort.RELEVANCE, include_inactive: bool = False, fields: Optional[Collection[str]] = None, after_ts: Optional[int] = None, before_ts: Optional[int] = None, session_ids: Optional[Sequence[str]] = None, compacted_in_session: Optional[str] = None, sender_scope: Optional[SenderScope] = None, conversation_text: bool = False) -> tuple[SearchHit, ...]:
+->>>>>>> theirs
++    def search_messages(self, query: str, *, source_filter: Optional[Sequence[str]] = None, exclude_sources: Optional[Sequence[str]] = None, role_filter: Optional[Sequence[str]] = None, limit: int = 20, offset: int = 0, sort: SearchSort = SearchSort.RELEVANCE, include_inactive: bool = False, fields: Optional[Collection[str]] = None, after_ts: Optional[int] = None, before_ts: Optional[int] = None, session_ids: Optional[Sequence[str]] = None, compacted_in_session: str | Sequence[str] | None = None, sender_scope: Optional[SenderScope] = None, conversation_text: bool = False) -> tuple[SearchHit, ...]:
+diff --git a/persistence/sqlite/conversation/_store/search.py b/persistence/sqlite/conversation/_store/search.py
+index 917be87196e0b5047ea6cb4d735cd58de842db75..0c09c027bcc018c24680ad66b0d31be9dc396115 100644
+--- a/persistence/sqlite/conversation/_store/search.py
++++ b/persistence/sqlite/conversation/_store/search.py
+@@ -739 +738,0 @@ def search_messages(
+-<<<<<<< ours
+@@ -741,2 +739,0 @@ def search_messages(
+-=======
+-    compacted_in_session: Optional[str] = None, sender_scope: Optional[SenderScope] = None,
+@@ -744 +740,0 @@ def search_messages(
+->>>>>>> theirs
+@@ -809 +804,0 @@ def _search_messages_impl(
+-<<<<<<< ours
+@@ -811,2 +805,0 @@ def _search_messages_impl(
+-=======
+-    compacted_in_session: Optional[str] = None, sender_scope: Optional[SenderScope] = None,
+@@ -814 +806,0 @@ def _search_messages_impl(
+->>>>>>> theirs
+@@ -828 +820,4 @@ def _search_messages_impl(
+-<<<<<<< ours
++    if conversation_text:
++        role_filter = [role for role in role_filter or _CHAT_ROLES if role in _CHAT_ROLES]
++        if not role_filter:
++            return []
+@@ -833 +828,2 @@ def _search_messages_impl(
+-            role_filter=role_filter, after_ts=after_ts, before_ts=before_ts, session_ids=session_ids, sender_scope=sender_scope)
++            role_filter=role_filter, after_ts=after_ts, before_ts=before_ts, session_ids=session_ids, sender_scope=sender_scope,
++            conversation_text=conversation_text)
+@@ -839,6 +834,0 @@ def _search_messages_impl(
+-=======
+-    if conversation_text:
+-        role_filter = [role for role in role_filter or _CHAT_ROLES if role in _CHAT_ROLES]
+-        if not role_filter:
+-            return []
+->>>>>>> theirs
+@@ -895 +884,0 @@ def _search_messages_impl(
+-<<<<<<< ours
+@@ -917 +906,2 @@ def _search_left_live_pages(holder: StoreHolder, query: str, owners: list[str],
+-                            sort: Optional[str], fields: Optional[Collection[str]], **filters) -> list[dict[str, Any]]:
++                            sort: Optional[str], fields: Optional[Collection[str]], conversation_text: bool = False,
++                            **filters) -> list[dict[str, Any]]:
+@@ -923 +913,3 @@ def _search_left_live_pages(holder: StoreHolder, query: str, owners: list[str],
+-    attempts = _left_live_attempts(holder, sanitized, filters) if sanitized and len(owners) > 1 and limit >= 0 else None
++    # The grouped pass brings the zero-result retries and matches every column; what was said has neither.
++    grouped = sanitized and len(owners) > 1 and limit >= 0 and not conversation_text
++    attempts = _left_live_attempts(holder, sanitized, filters) if grouped else None
+@@ -967,2 +959,4 @@ def _search_left_live_pages(holder: StoreHolder, query: str, owners: list[str],
+-        holder, query, limit=limit, offset=offset, sort=sort, fields=fields, compacted_in_session=sid, **filters)]
+-=======
++        holder, query, limit=limit, offset=offset, sort=sort, fields=fields, compacted_in_session=sid,
++        conversation_text=conversation_text, **filters)]
++
++
+@@ -983 +976,0 @@ def _search_conversation(holder: StoreHolder, query: str, route: _SearchRoute) -
+->>>>>>> theirs
+diff --git a/persistence/sqlite/conversation/search.py b/persistence/sqlite/conversation/search.py
+index 72bb6caa89fcb1c25fd0f70ee56c9ca791460d8a..800ce14949ac85657ee071042f3cca5903ceb8f9 100644
+--- a/persistence/sqlite/conversation/search.py
++++ b/persistence/sqlite/conversation/search.py
+@@ -77 +76,0 @@ class SQLiteSessionSearch:
+-<<<<<<< ours
+@@ -79,3 +77,0 @@ class SQLiteSessionSearch:
+-        sender_scope: Optional[SenderScope] = None,
+-=======
+-        session_ids: Optional[Sequence[str]] = None, compacted_in_session: Optional[str] = None,
+@@ -83 +78,0 @@ class SQLiteSessionSearch:
+->>>>>>> theirs
+@@ -91 +85,0 @@ class SQLiteSessionSearch:
+-<<<<<<< ours
+@@ -94,3 +87,0 @@ class SQLiteSessionSearch:
+-                sender_scope=sender_scope)
+-=======
+-                session_ids=_optional_list(session_ids), compacted_in_session=compacted_in_session,
+@@ -98 +88,0 @@ class SQLiteSessionSearch:
+->>>>>>> theirs
+diff --git a/tests/contracts/_reference/conversation/search.py b/tests/contracts/_reference/conversation/search.py
+index 2b9cd2dcba7ea67ca65305c562ecfd8050394d55..f869104fe490ad8bd8f168e733b289837fad60f1 100644
+--- a/tests/contracts/_reference/conversation/search.py
++++ b/tests/contracts/_reference/conversation/search.py
+@@ -564,2 +564,2 @@ class InMemorySessionSearch:
+-<<<<<<< ours
+-                        compacted_in_session: str | Sequence[str] | None = None, sender_scope: Optional[SenderScope] = None) -> tuple[SearchHit, ...]:
++                        compacted_in_session: str | Sequence[str] | None = None, sender_scope: Optional[SenderScope] = None,
++                        conversation_text: bool = False) -> tuple[SearchHit, ...]:
+@@ -570,5 +570,2 @@ class InMemorySessionSearch:
+-                session_ids=session_ids, compacted_in_session=sid, sender_scope=sender_scope))
+-=======
+-                        compacted_in_session: Optional[str] = None, sender_scope: Optional[SenderScope] = None,
+-                        conversation_text: bool = False) -> tuple[SearchHit, ...]:
+->>>>>>> theirs
++                session_ids=session_ids, compacted_in_session=sid, sender_scope=sender_scope,
++                conversation_text=conversation_text))
+@@ -587 +583,0 @@ class InMemorySessionSearch:
+-<<<<<<< ours
+@@ -589,3 +584,0 @@ class InMemorySessionSearch:
+-        tool_route = bool(role_filter) and "tool" in (role_filter or ())
+-=======
+-            session_ids=session_ids, sender_scope=sender_scope) and (left_live is None or row.id in left_live)]
+@@ -595 +587,0 @@ class InMemorySessionSearch:
+->>>>>>> theirs

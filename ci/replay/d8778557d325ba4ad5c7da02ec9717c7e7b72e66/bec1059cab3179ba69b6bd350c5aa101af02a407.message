@@ -1,0 +1,9 @@
+fix(computer-use): send button to double_click only when the driver schema accepts it
+
+Official now leaves an implied left button out and refuses a button the live
+double_click schema does not list. This adds the machine-readable code
+button_unsupported to that refusal, and a test of the whole rule.
+
+Fork-Patch: cua-double-click-button
+Fork-Source: Zeus-Deus:fix/cua-driver-0.38.0 c8fb7da94b42c12269739825d451683b67a4e306
+Fork-Test: red

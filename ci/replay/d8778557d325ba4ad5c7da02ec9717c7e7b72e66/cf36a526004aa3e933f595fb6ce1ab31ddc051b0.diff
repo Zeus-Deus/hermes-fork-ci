@@ -1,0 +1,112 @@
+diff --git a/apps/desktop/src/app/settings/appearance-settings.tsx b/apps/desktop/src/app/settings/appearance-settings.tsx
+index 3679a495f32c432873ac90f8aca7893a147dc29b..b8efcda6bab4f982c1b62db56a2b6ec590725c2b 100644
+--- a/apps/desktop/src/app/settings/appearance-settings.tsx
++++ b/apps/desktop/src/app/settings/appearance-settings.tsx
+@@ -475 +474,0 @@ function AppearanceThemeSettings({
+-<<<<<<< ours
+@@ -477,2 +475,0 @@ function AppearanceThemeSettings({
+-=======
+-  const activeProfileKey = normalizeProfileKey(useStore($activeGatewayProfile))
+@@ -481 +477,0 @@ function AppearanceThemeSettings({
+->>>>>>> theirs
+diff --git a/apps/desktop/src/themes/context.tsx b/apps/desktop/src/themes/context.tsx
+index 78b53fe06de2011fa4e5227f49703b8bbba8eea1..ea73509c0b1e94b75b139f0be7c7f5c8ae74f1b6 100644
+--- a/apps/desktop/src/themes/context.tsx
++++ b/apps/desktop/src/themes/context.tsx
+@@ -14 +14 @@ import { useStore } from '@nanostores/react'
+-<<<<<<< ours
++import { atom } from 'nanostores'
+@@ -28,6 +27,0 @@ import { useContributions } from '@/contrib/react/use-contributions'
+-=======
+-import { atom } from 'nanostores'
+-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+-
+-import { $registryVersion } from '@/contrib/registry'
+->>>>>>> theirs
+@@ -157,5 +151 @@ const profilePref = <T extends string>(record: string, legacy: string, normalize
+-<<<<<<< ours
+-    return storedStringRecord(record)[profile] ?? (storedString(legacy) || null)
+-=======
+-    return storedStringRecord(record)[slotFor(profile)] ?? storedString(legacy)
+->>>>>>> theirs
++    return storedStringRecord(record)[slotFor(profile)] ?? (storedString(legacy) || null)
+@@ -168 +157,0 @@ const profilePref = <T extends string>(record: string, legacy: string, normalize
+-<<<<<<< ours
+@@ -170 +159,3 @@ const profilePref = <T extends string>(record: string, legacy: string, normalize
+-      if (profile !== 'default') {
++      const slot = slotFor(profile)
++
++      if (slot !== 'default') {
+@@ -175,10 +165,0 @@ const profilePref = <T extends string>(record: string, legacy: string, normalize
+-        persistStringRecord(record, { ...storedStringRecord(record), [profile]: value })
+-      }
+-      if (profile === 'default' || mirror) {
+-=======
+-    assign: (profile: string, value: T): void => {
+-      const slot = slotFor(profile)
+-
+-      if (slot === 'default') {
+-        persistString(legacy, value)
+-      } else {
+@@ -186 +167,2 @@ const profilePref = <T extends string>(record: string, legacy: string, normalize
+->>>>>>> theirs
++      }
++      if (slot === 'default' || mirror) {
+@@ -208 +190 @@ export function setThemeScope(scope: ThemeScope): void {
+-  const live = normalizeProfileKey($activeGatewayProfile.get())
++  const live = $focusedWindowProfile.get()
+@@ -666 +648 @@ const ThemeContext = createContext<ThemeContextValue>({
+-const readAppearance = (profile: string) => ({
++const readAppearance = (profile: string, scope = $themeScope.get()) => ({
+@@ -667,0 +650 @@ const readAppearance = (profile: string) => ({
++  scope,
+@@ -673 +655,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-<<<<<<< ours
+@@ -677,9 +658,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-=======
+-  // Skin + mode are assigned per profile; the active profile drives which
+-  // appearance shows. Single-profile users only ever see "default", so their
+-  // behavior is unchanged.
+-  const activeGatewayProfile = useStore($activeGatewayProfile)
+-  const connection = useStore($connection)
+-  // Before a gateway descriptor exists, the bridge is the only authoritative
+-  // profile for this window. Once one arrives, follow the live route as usual.
+-  const profileKey = normalizeProfileKey(connection?.profile ?? (connection ? activeGatewayProfile : BOOT_PROFILE_KEY))
+@@ -687 +659,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+->>>>>>> theirs
+@@ -716 +688 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-  const [appearance, setAppearanceState] = useState(() => readAppearance(profileKey))
++  const [appearance, setAppearanceState] = useState(() => readAppearance(profileKey, themeScope))
+@@ -719,2 +691,3 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-  if (appearance.profile !== profileKey) {
+-    setAppearanceState(readAppearance(profileKey))
++  // A scope flip re-reads the pick the same way.
++  if (appearance.profile !== profileKey || appearance.scope !== themeScope) {
++    setAppearanceState(readAppearance(profileKey, themeScope))
+@@ -724 +696,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-<<<<<<< ours
+@@ -728,9 +699,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-=======
+-  // Follow profile switches (and scope flips): paint the profile's assigned
+-  // skin + mode and remember it for the next boot's first paint.
+-  useEffect(() => {
+-    rememberActiveProfileKey(profileKey)
+-    setThemeNameState(skinPref.stored(profileKey))
+-    setModeState(modePref.resolve(profileKey))
+-  }, [profileKey, themeScope])
+->>>>>>> theirs
+@@ -748,3 +710,0 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-<<<<<<< ours
+-      setAppearanceState(readAppearance($focusedWindowProfile.get()))
+-=======
+@@ -756,5 +716 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-      const live = normalizeProfileKey($activeGatewayProfile.get())
+-
+-      setThemeNameState(skinPref.stored(live))
+-      setModeState(modePref.resolve(live))
+->>>>>>> theirs
++      setAppearanceState(readAppearance($focusedWindowProfile.get()))
+@@ -838 +794,2 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
+-    const focused = profile === $focusedWindowProfile.get()
++    // Under a shared theme every profile is the one on screen.
++    const focused = slotFor(profile) === slotFor($focusedWindowProfile.get())

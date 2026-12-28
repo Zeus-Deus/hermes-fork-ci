@@ -1,0 +1,11 @@
+diff --git a/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx b/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
+index 4473e07cc8561c6be4feb1ffecc89bc93c44d63d..aa0025ba218360b775c197efa0fbaa2e9acb653d 100644
+--- a/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
++++ b/apps/desktop/src/app/session/hooks/use-message-stream/interim-history.test.tsx
+@@ -22 +21,0 @@ afterEach(() => {
+-<<<<<<< ours
+@@ -24,2 +22,0 @@ it('folds the text before each call and keeps the final message, live and on rel
+-=======
+-it('keeps an explanation before a sign-in call visible when work folds, live and on reload', async () => {
+@@ -27 +23,0 @@ it('keeps an explanation before a sign-in call visible when work folds, live and
+->>>>>>> theirs

@@ -1,0 +1,28 @@
+diff --git a/apps/desktop/src/components/assistant-ui/thread/status.tsx b/apps/desktop/src/components/assistant-ui/thread/status.tsx
+index 265d39ba552e62fed6aa1ed97cac88d6b43e5493..e2a3895f84a674ed8d058f78204bf0b9a0a12174 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/status.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/status.tsx
+@@ -29,4 +28,0 @@ import { sessionBackgroundResume } from '@/store/background-delegation'
+-<<<<<<< ours
+-import { sessionCompacting } from '@/store/compaction'
+-import { $hudMode } from '@/store/hud'
+-=======
+@@ -34 +30 @@ import { sessionCompacting, sessionCompactionStartedAt } from '@/store/compactio
+->>>>>>> theirs
++import { $hudMode } from '@/store/hud'
+@@ -344,6 +340 @@ const ResponseLoadingRow: FC<{ since: number | undefined; thinking: boolean }> =
+-<<<<<<< ours
+-  const { compacting, drafting, providerWait } = useThreadSessionStatus()
+-  const elapsed = useElapsedSeconds(true, undefined, since)
+-  // Track when hidden reasoning started separately from the wait's start so a long
+-=======
+-  const { compacting, compactionSince, drafting, providerWait, turnStartedAt } = useThreadSessionStatus()
++  const { compacting, compactionSince, drafting, providerWait } = useThreadSessionStatus()
+@@ -351,4 +342,3 @@ const ResponseLoadingRow: FC<{ since: number | undefined; thinking: boolean }> =
+-  // beside it measures the compaction; otherwise it counts from the send.
+-  const elapsed = useElapsedSeconds(true, undefined, compactionSince ?? turnStartedAt)
+-  // Track when hidden reasoning started separately from turnStartedAt so a long
+->>>>>>> theirs
++  // beside it measures the compaction; otherwise it counts from the wait's start.
++  const elapsed = useElapsedSeconds(true, undefined, compactionSince ?? since)
++  // Track when hidden reasoning started separately from the wait's start so a long

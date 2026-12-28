@@ -1,0 +1,51 @@
+diff --git a/hermes_cli/config_providers.py b/hermes_cli/config_providers.py
+index 1919139c2c6bfefd1e741ec4c9cf836a140e28be..94d6c1e652924842781c8768042f05cc9185bf01 100644
+--- a/hermes_cli/config_providers.py
++++ b/hermes_cli/config_providers.py
+@@ -567,0 +568,17 @@ _FIRST_PARTY_FAST_HOSTS = frozenset({"api.openai.com", "chatgpt.com", "api.anthr
++class _RouteLookups(dict):
++    """A config snapshot that keeps the entries :func:`_fast_mode_route_entries` resolved from it."""
++
++    def __init__(self, config: dict[str, Any]) -> None:
++        super().__init__(config)
++        self.route_entries: dict[tuple[str, str], list[dict[str, Any]]] = {}
++
++
++def remember_route_lookups(config: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
++    """``config`` for a caller that asks about many models of one route (the model picker): the route's
++    entries are normalized once, not per model. Keep it no longer than that one listing."""
++    from hermes_cli.config_read_errors import FailedConfigRead
++    if not isinstance(config, dict) or isinstance(config, FailedConfigRead):
++        return config
++    return _RouteLookups(config)
++
++
+@@ -571,0 +589,9 @@ def _fast_mode_route_entries(provider: Any, base_url: Any, config: Optional[dict
++    if not isinstance(config, _RouteLookups):
++        return _read_fast_mode_route_entries(provider, base_url, config)
++    key = (str(provider or ""), str(base_url or ""))
++    if key not in config.route_entries:
++        config.route_entries[key] = _read_fast_mode_route_entries(provider, base_url, config)
++    return config.route_entries[key]
++
++
++def _read_fast_mode_route_entries(provider: Any, base_url: Any, config: Optional[dict[str, Any]]) -> list[dict[str, Any]]:
+diff --git a/hermes_cli/inventory.py b/hermes_cli/inventory.py
+index 961c71b600063e05f1306420de04bfa323e6b1cc..c115bb6d0060dc4611e4ea5ec8a135b51f665fc6 100644
+--- a/hermes_cli/inventory.py
++++ b/hermes_cli/inventory.py
+@@ -748 +747,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-<<<<<<< ours
+@@ -749,0 +749,2 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
++    from agent.codex_service_tiers import custom_route_tiers
++    from hermes_cli.config_providers import remember_route_lookups
+@@ -752,4 +752,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-=======
+-    from hermes_cli.models import model_supports_ultrafast, resolve_fast_mode_overrides
+-    from agent.codex_service_tiers import custom_route_tiers
+->>>>>>> theirs
+@@ -774,0 +772 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
++    speed_config = remember_route_lookups(metadata_config)  # a custom route's entries, read once per row too
+@@ -802 +800 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-            route = {"provider": slug, "base_url": row.get("api_url"), "config": metadata_config}
++            route = {"provider": slug, "base_url": row.get("api_url"), "config": speed_config}

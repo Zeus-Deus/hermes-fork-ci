@@ -1,0 +1,28 @@
+diff --git a/hermes_cli/gateway_runtime.py b/hermes_cli/gateway_runtime.py
+index 3fe569001d2959337003d4cf7e4f95f98f5a6e0d..218f663d50d618843e24f95bf674312bdea9a52d 100644
+--- a/hermes_cli/gateway_runtime.py
++++ b/hermes_cli/gateway_runtime.py
+@@ -674 +673,0 @@ def _ensure_gateway_runtime(profile_home: str | Path, *, timeout: float | None,
+-<<<<<<< ours
+@@ -676,4 +675,3 @@ def _ensure_gateway_runtime(profile_home: str | Path, *, timeout: float | None,
+-            if observed.state == "absent" and not requested:
+-=======
+-                waiting[reserved] = None
+-            # Another client already starting this install's gateway is waited for, never raced.
++            # Another client already starting this install's gateway is waited for, never raced. ``waiting``
++            # stays empty until that start is seen: one refused before then is asked for again once the
++            # claim is free, and explains itself.
+@@ -681 +678,0 @@ def _ensure_gateway_runtime(profile_home: str | Path, *, timeout: float | None,
+->>>>>>> theirs
+diff --git a/tests/hermes_cli/test_gateway_runtime_ensure.py b/tests/hermes_cli/test_gateway_runtime_ensure.py
+index 29f74749248bbfcc097daa85948c0959d048d483..76052c71db6f716a03afb6f35f434840bd7b019a 100644
+--- a/tests/hermes_cli/test_gateway_runtime_ensure.py
++++ b/tests/hermes_cli/test_gateway_runtime_ensure.py
+@@ -587 +586,0 @@ def test_dead_unmanaged_start_is_a_prompt_terminal_verdict(tmp_path, monkeypatch
+-<<<<<<< ours
+@@ -801 +800,2 @@ def test_a_host_seen_holding_the_profile_is_awaited_there_from_its_own_start(tmp
+-=======
++
++
+@@ -833 +832,0 @@ def test_one_client_starts_the_install_gateway_while_the_others_wait(tmp_path, m
+->>>>>>> theirs

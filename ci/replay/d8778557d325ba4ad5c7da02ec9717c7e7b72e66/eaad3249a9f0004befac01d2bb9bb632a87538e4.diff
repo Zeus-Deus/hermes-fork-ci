@@ -1,0 +1,11 @@
+diff --git a/tui_gateway/session_notifications.py b/tui_gateway/session_notifications.py
+index 2e7776f4c0ccdf049ab2683220d7bee46cf692ce..489bd8d579a6f4851558556cd11340a6bfc2f7db 100644
+--- a/tui_gateway/session_notifications.py
++++ b/tui_gateway/session_notifications.py
+@@ -1091 +1090,0 @@ def _notification_poller_scoped_loop(stop_event: threading.Event, sid: str, sess
+-<<<<<<< ours
+@@ -1095,2 +1093,0 @@ def _notification_poller_scoped_loop(stop_event: threading.Event, sid: str, sess
+-    last_kanban_poll = last_loop_poll = 0.0
+-=======
+@@ -1098 +1094,0 @@ def _notification_poller_scoped_loop(stop_event: threading.Event, sid: str, sess
+->>>>>>> theirs
