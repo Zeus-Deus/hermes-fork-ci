@@ -1,3 +1,10 @@
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash-sequence-files.test.ts b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash-sequence-files.test.ts
+index 9bf5453791024a45df182c15299fda9b228318f0..2234f006ce78bb27f2a071ee88663a3016a30b89 100644
+--- a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash-sequence-files.test.ts
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash-sequence-files.test.ts
+@@ -42 +42 @@ function mount() {
+-      resumeStoredSession: vi.fn(),
++      openPickedSession: vi.fn(),
 diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
 index bd4a347002d39e4177794f4e0050b7d42afe6974..caf6c5acdaff51c4a3c54aba95ce1089a2eb9e19 100644
 --- a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts

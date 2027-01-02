@@ -21,6 +21,13 @@ COMPLETE = re.compile(r'^\[[ 0-9.]+% .*?\] [✓✗] (\S+\.py) \(')
 # pytest explains an assertion with object reprs (`<function f at 0x7f...>`); the address differs in every
 # process, so the same failure on bare official would never compare equal with it left in.
 ADDRESS = re.compile(r'\b0x[0-9a-f]+\b')
+# The runner's own folder for one attempt at one file (`r-` and eight random characters), new on every run.
+ATTEMPT = re.compile(r'(/var/tmp/hermes-pytest-\d+/r-)[a-z0-9_]{8}(?=/)')
+
+
+def failure_line(line):
+    """One failure line without what differs on every run. Everything else in it still has to match."""
+    return ATTEMPT.sub(r'\1', ADDRESS.sub('0x', line.strip()))
 
 
 def api(path):
@@ -316,7 +323,7 @@ def python_files(paths, slice_id=None, *, pooled=False):
     for block in re.split(r'^--- (\S+\.py) ---$', p.stdout.partition('=== Failure output ===')[2], flags=re.M)[1:][::2]:
         start = '--- '+block+' ---\n'
         body = p.stdout.rpartition(start)[2].split('\n--- ',1)[0].split('\n=== ',1)[0]
-        signature[block] = sorted({ADDRESS.sub('0x', line.strip()) for line in body.splitlines() if re.match(r'^(FAILED |ERROR |E +\S)',line)})
+        signature[block] = sorted({failure_line(line) for line in body.splitlines() if re.match(r'^(FAILED |ERROR |E +\S)',line)})
     # Report source locations, never daemon logs or user-controlled assertion text.
     if failed and 'tests/gateway/test_journey_compress_restart_fifo.py' in failed:
         print('FIFO traceback source lines:', sorted(set(re.findall(

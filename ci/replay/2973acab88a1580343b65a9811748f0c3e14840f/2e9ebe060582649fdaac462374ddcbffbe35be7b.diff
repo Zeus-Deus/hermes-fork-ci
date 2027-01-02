@@ -213,65 +213,63 @@ index 19aae5e975749b61ff76e281ddf5ab66463fb67a..4091bdb166308c362a995a6058bc2afe
 ->>>>>>> theirs
 +  return workspaceOwnerTitle(tileTitle(storedSessionId), $tilesById.get().get(storedSessionId), storedSessionId)
 diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.test.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.test.tsx
-index 3e2cacf17a2884825cd2e1fca61f2b3f68d2f66e..900896810b4f1114e5b5f0221324394077b1b9bb 100644
+index 3e2cacf17a2884825cd2e1fca61f2b3f68d2f66e..23d6e29093fbbb384b79357c154e42cbc4912b1c 100644
 --- a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.test.tsx
 +++ b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.test.tsx
-@@ -38,3 +38,3 @@ function Sidebar({ selected }: { selected: boolean }) {
--function mount(rowTop: number) {
+@@ -3 +3 @@ import { cleanup, render } from '@testing-library/react'
+-import { afterEach, expect, it, vi } from 'vitest'
++import { afterEach, expect, it } from 'vitest'
+@@ -7,5 +7 @@ import { useRevealWhenSelected } from './portal-reveal'
+-afterEach(() => {
+-  cleanup()
+-  vi.unstubAllGlobals()
+-  vi.restoreAllMocks()
+-})
++afterEach(cleanup)
+@@ -31 +27 @@ function Sidebar({ selected }: { selected: boolean }) {
+-      <div className="portal-section-scroll" data-testid="list" style={{ overflowY: 'auto' }}>
++      <div data-testid="list" style={{ overflowY: 'auto' }}>
+@@ -39,19 +34,0 @@ function mount(rowTop: number) {
 -  // The shared jsdom observer is inert. Deliver the initial layout explicitly,
 -  // and stop delivering it as soon as the reader takes over scrolling.
-+/** The shared jsdom observer is inert. Deliver the list's initial layout explicitly,
-+ *  and stop delivering it as soon as the reader takes over scrolling. */
-+function stubLayout() {
-@@ -48 +48 @@ function mount(rowTop: number) {
+-  let resize: (() => void) | undefined
+-  vi.stubGlobal(
+-    'ResizeObserver',
+-    class {
+-      constructor(private readonly callback: () => void) {}
+-
+-      observe(target: Element) {
 -        if (target === list) {
-+        if (target.matches('.portal-section-scroll')) {
-@@ -57,0 +58,6 @@ function mount(rowTop: number) {
-+
-+  return () => resize?.()
-+}
-+
-+function mount(rowTop: number) {
-+  const layout = stubLayout()
-@@ -63 +69 @@ function mount(rowTop: number) {
+-          resize = this.callback
+-        }
+-      }
+-
+-      disconnect() {
+-        resize = undefined
+-      }
+-    }
+-  )
+@@ -62,6 +39 @@ function mount(rowTop: number) {
+-  return {
 -    layout: () => resize?.(),
-+    layout,
-@@ -91 +97,19 @@ it('leaves the list where it is when the selected row is already visible', () =>
+-    list,
+-    outer: view.getByTestId('outer'),
+-    select: () => view.rerender(<Sidebar selected />)
+-  }
++  return { list, outer: view.getByTestId('outer'), select: () => view.rerender(<Sidebar selected />) }
+@@ -72 +44 @@ it('scrolls only the sidebar list to bring a newly selected row below the fold i
+-  const { layout, list, outer, select } = mount(500)
++  const { list, outer, select } = mount(500)
+@@ -75 +46,0 @@ it('scrolls only the sidebar list to bring a newly selected row below the fold i
+-  layout()
+@@ -83 +54 @@ it('leaves the list where it is when the selected row is already visible', () =>
+-  const { layout, list, select } = mount(120)
++  const { list, select } = mount(120)
+@@ -86 +56,0 @@ it('leaves the list where it is when the selected row is already visible', () =>
+-  layout()
+@@ -91 +60,0 @@ it('leaves the list where it is when the selected row is already visible', () =>
 -<<<<<<< ours
-+it('waits for the sidebar layout rather than flushing the incoming transcript on agent selection', () => {
-+  const { layout, list, outer, select } = mount(500)
-+  const style = vi.spyOn(window, 'getComputedStyle')
-+  const measure = vi.spyOn(list, 'getBoundingClientRect')
-+
-+  select()
-+  expect(style).not.toHaveBeenCalledWith(list)
-+  expect(measure).not.toHaveBeenCalled()
-+
-+  layout()
-+  expect(list.scrollTop).toBe(370)
-+  expect(outer.scrollTop).toBe(0)
-+
-+  list.dispatchEvent(new Event('wheel'))
-+  list.scrollTop = 90
-+  layout()
-+  expect(list.scrollTop).toBe(90)
-+})
-+
-@@ -96 +120 @@ function mountAgentWithChat(chatTop: number, scrolledTo: number) {
--      <div data-testid="list" style={{ overflowY: 'auto' }}>
-+      <div className="portal-section-scroll" data-testid="list" style={{ overflowY: 'auto' }}>
-@@ -106,0 +131 @@ function mountAgentWithChat(chatTop: number, scrolledTo: number) {
-+  const layout = stubLayout()
-@@ -113 +138,7 @@ function mountAgentWithChat(chatTop: number, scrolledTo: number) {
--  return { list, openChat: () => view.rerender(<Card open />) }
-+  return {
-+    list,
-+    openChat: () => {
-+      view.rerender(<Card open />)
-+      layout()
-+    }
-+  }
-@@ -134,19 +164,0 @@ it('goes to the opened chat, not the agent row, when it was opened from elsewher
+@@ -134,19 +102,0 @@ it('goes to the opened chat, not the agent row, when it was opened from elsewher
 -=======
 -it('waits for the sidebar layout rather than flushing the incoming transcript on agent selection', () => {
 -  const { layout, list, outer, select } = mount(500)
@@ -292,27 +290,49 @@ index 3e2cacf17a2884825cd2e1fca61f2b3f68d2f66e..900896810b4f1114e5b5f02213243940
 -  expect(list.scrollTop).toBe(90)
 ->>>>>>> theirs
 diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
-index abf57c04b1f0400ad67f8b07f757d7f4cdc11107..b674893e37d06f4fcfd5b0351b8b2c0aca6e9cc7 100644
+index abf57c04b1f0400ad67f8b07f757d7f4cdc11107..1645de5423664d4233e920c1aaaafd03b21bfe39 100644
 --- a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
 +++ b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
-@@ -59 +58,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+@@ -6,0 +7,11 @@ const SETTLE_MS = 2000
++/** The nearest ancestor that scrolls vertically: the sidebar's own list, never the window. */
++function scrollerOf(el: HTMLElement): HTMLElement | null {
++  for (let node = el.parentElement; node; node = node.parentElement) {
++    if (/(auto|scroll)/.test(getComputedStyle(node).overflowY)) {
++      return node
++    }
++  }
++
++  return null
++}
++
+@@ -9 +20,5 @@ const SETTLE_MS = 2000
+-function revealInScroller(el: HTMLElement, scroller: HTMLElement): void {
++export function revealInScroller(el: HTMLElement, scroller = scrollerOf(el)): void {
++  if (!scroller) {
++    return
++  }
++
+@@ -51,3 +66 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+-    // The agents' FadeScroll already identifies the scroll owner. Walking up
+-    // reading overflowY forced layout of the incoming chat during the switch.
+-    const scroller = selected ? el?.closest<HTMLElement>('.portal-section-scroll') : null
++    const scroller = el && selected ? scrollerOf(el) : null
+@@ -59 +71,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
 -<<<<<<< ours
-@@ -62,4 +60,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
--    reveal()
--
+@@ -64,2 +75,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
 -=======
 ->>>>>>> theirs
-@@ -67 +62 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+@@ -67,2 +76,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
 -      revealInScroller(el, scroller)
-+      reveal()
-@@ -72,3 +66,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+-
+@@ -72 +79,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
 -<<<<<<< ours
--    const follow = new ResizeObserver(reveal)
+@@ -74,5 +80,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
 -=======
-@@ -77,2 +69 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+-    // The initial observation is delivered after layout, before paint. This
+-    // also avoids measuring a list hidden behind another sidebar.
 -    const follow = new ResizeObserver(() => revealInScroller(el, scroller))
 ->>>>>>> theirs
-+    const follow = new ResizeObserver(reveal)
 diff --git a/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx b/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
 index 44d93a518ec3d44549dc92e2efce0de5f0ed3fad..606d36cc2512e112b28543cc085ee997d1922396 100644
 --- a/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
@@ -1042,6 +1062,13 @@ index 449a9749f46453853e0b47e3d110773f43ed5bd7..841a2a74f5bb5911429390be024ca875
 +    lightbox => lightbox !== null && !lightbox.hosted && lightbox.src === fullSrc && lightbox.owner === owner
 +  )
 +  const host = useContext(LightboxHostContext)
+diff --git a/apps/desktop/src/components/classic-chrome-parity.test.tsx b/apps/desktop/src/components/classic-chrome-parity.test.tsx
+index f39542d2014c91899a557acfd5495095c064753f..48a06dafd2891b1c46f18b2ea216c61400cd6fec 100644
+--- a/apps/desktop/src/components/classic-chrome-parity.test.tsx
++++ b/apps/desktop/src/components/classic-chrome-parity.test.tsx
+@@ -67 +67 @@ it('keeps the tab styling scope stable between chats without losing the exact ac
+-    zoneFrameAttrs({ active: undefined, activeId, edges, headerVisible: true, isEmpty: false, portal: true })
++    zoneFrameAttrs({ active: undefined, activeId, edges, headerVisible: true, isEmpty: false, portal: true, shown: [activeId] })
 diff --git a/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx b/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx
 index 80e8001a2e587aac0a1321c12892a04c3e180ea5..30eee0e9f50d0a62611cbe9f9ac436ed3bb9cd9e 100644
 --- a/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx

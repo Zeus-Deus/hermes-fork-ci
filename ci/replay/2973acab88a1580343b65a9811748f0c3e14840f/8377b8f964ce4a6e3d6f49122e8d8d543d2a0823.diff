@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
-index 6fc1378c8ad0ad2090406328898d3d532c126b8c..f744b02dd38ab584ae155036537a0c4cd7bfdfc4 100644
+index 22bd886a833981587092f6aa452dd27801567451..3fb3d705de59c15e64579b5101b2865d25115472 100644
 --- a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
 +++ b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
-@@ -24,3 +24,6 @@ function revealAgent(heading: HTMLElement, scroller: HTMLElement): void {
+@@ -39,3 +39,6 @@ function revealAgent(heading: HTMLElement, scroller: HTMLElement): void {
 -  const chat = heading
 -    .closest('[data-slot="agent-group"]')
 -    ?.querySelector<HTMLElement>('[data-session-key] [aria-current="page"]')
@@ -12,9 +12,9 @@ index 6fc1378c8ad0ad2090406328898d3d532c126b8c..f744b02dd38ab584ae155036537a0c4c
 +      .closest('[data-slot="agent-group"]')
 +      ?.querySelector<HTMLElement>('[data-session-key] [aria-current="page"]') ??
 +    scroller.querySelector<HTMLElement>('[data-linked-role="child"] > .portal-session-row[aria-current="page"]')
-@@ -59 +61,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+@@ -72 +74,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
 -<<<<<<< ours
-@@ -61,11 +62,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+@@ -74,14 +75,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
 -=======
 -    // A linked chat can be shown under a different agent. Follow the actual selected
 -    // row in this list, not its owner's heading, including while the layout settles.
@@ -25,12 +25,39 @@ index 6fc1378c8ad0ad2090406328898d3d532c126b8c..f744b02dd38ab584ae155036537a0c4c
 -
 -      revealInScroller(nested ?? el, scroller)
 -    }
+-
+-    if (typeof ResizeObserver === 'undefined') {
+-      reveal()
+->>>>>>> theirs
+@@ -95,5 +82,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+-<<<<<<< ours
+-=======
+-    // The initial observation is delivered after layout, before paint. This
+-    // also avoids measuring a list hidden behind another sidebar.
 ->>>>>>> theirs
 diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx
-index c3a2eda76724913af1bf7dd8866333050ad0d0bb..8523cd1eeeb1638d5ef5a958ea5c000035498eb7 100644
+index c3a2eda76724913af1bf7dd8866333050ad0d0bb..24ba32aa00d0b1ca2e4c5113c186dc8102ee4f65 100644
 --- a/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx
 +++ b/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx
-@@ -213,0 +214,3 @@ it('keeps a selected nested chat in view instead of scrolling to its offscreen o
+@@ -177,17 +176,0 @@ it('keeps a selected nested chat in view instead of scrolling to its offscreen o
+-  // The reveal measures on the observer's initial delivery, which the shared jsdom stub never makes.
+-  vi.stubGlobal(
+-    'ResizeObserver',
+-    class {
+-      constructor(private readonly callback: (entries: []) => void) {}
+-
+-      observe(target: Element) {
+-        if (target.matches('.portal-section-scroll')) {
+-          this.callback([])
+-        }
+-      }
+-
+-      unobserve() {}
+-
+-      disconnect() {}
+-    }
+-  )
+@@ -213,0 +197,3 @@ it('keeps a selected nested chat in view instead of scrolling to its offscreen o
 +  // Back under its own agent, which is below the fold.
 +  const own = screen.getByText('Research').closest<HTMLElement>('.portal-session-row')!
 +  own.getBoundingClientRect = () => new DOMRect(0, 640, 300, 40)

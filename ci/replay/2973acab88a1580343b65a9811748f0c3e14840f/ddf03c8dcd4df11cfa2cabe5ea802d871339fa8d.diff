@@ -1,0 +1,13 @@
+diff --git a/tests/hermes_cli/test_cli_session_browser.py b/tests/hermes_cli/test_cli_session_browser.py
+index 0eb116c0aea8e86e15bcd09c4b1407a8b7da7a6c..440cd61f46675d1d6c5fdedae25cab1150fa480b 100644
+--- a/tests/hermes_cli/test_cli_session_browser.py
++++ b/tests/hermes_cli/test_cli_session_browser.py
+@@ -113 +113 @@ def test_slash_browser_resumes_exact_selected_id_after_listing_changes(browser_c
+-        monkeypatch.setattr(browser_cli, method, lambda *_: None)
++        monkeypatch.setattr(browser_cli, method, lambda *_, **__: None)
+@@ -236 +236 @@ def test_resume_alias_keeps_existing_title_resolution(browser_cli, store, monkey
+-        monkeypatch.setattr(browser_cli, method, lambda *_: None)
++        monkeypatch.setattr(browser_cli, method, lambda *_, **__: None)
+@@ -258 +258 @@ def test_numeric_resume_uses_the_last_displayed_snapshot_beyond_ten(browser_cli,
+-        monkeypatch.setattr(browser_cli, method, lambda *_: None)
++        monkeypatch.setattr(browser_cli, method, lambda *_, **__: None)
