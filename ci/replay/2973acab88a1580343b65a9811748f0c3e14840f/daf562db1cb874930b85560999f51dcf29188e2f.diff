@@ -1,0 +1,118 @@
+diff --git a/apps/desktop/src/app/shell/model-catalog-menu.test.tsx b/apps/desktop/src/app/shell/model-catalog-menu.test.tsx
+index d0d20b1e13af147b55ea5a3d8e5469a5cbc56ebe..ecd3b61ad819af5e0310d8333f3ed08492959f03 100644
+--- a/apps/desktop/src/app/shell/model-catalog-menu.test.tsx
++++ b/apps/desktop/src/app/shell/model-catalog-menu.test.tsx
+@@ -858,0 +859,7 @@ describe('custom gateway routes', () => {
++  it('adds no route label to a gateway whose slash names an account', async () => {
++    getGlobalModelOptions.mockResolvedValue({ providers: [{ ...relay, models: ['glm-5.4', 'glm-5.4/Kiro'] }] })
++    renderMenu()
++    await screen.findByText('Kiro')
++    expect(items().map(row => row.querySelector('[data-model-source]'))).toEqual([null, null])
++  })
++
+diff --git a/apps/desktop/src/app/shell/model-catalog-menu.tsx b/apps/desktop/src/app/shell/model-catalog-menu.tsx
+index fecbc9fe7d404ea835cfe5bd432a6d2b5e366dd6..7df0651126118d69a4615c3b672f9837cae9a890 100644
+--- a/apps/desktop/src/app/shell/model-catalog-menu.tsx
++++ b/apps/desktop/src/app/shell/model-catalog-menu.tsx
+@@ -465,0 +466,3 @@ export function ModelCatalogMenu({
++
++  const current = controller.current
++
+@@ -471,2 +473,0 @@ export function ModelCatalogMenu({
+-  const current = controller.current
+-
+@@ -480,0 +482 @@ export function ModelCatalogMenu({
++        routes,
+@@ -483 +485 @@ export function ModelCatalogMenu({
+-    [current.model, current.provider, shownKeys, favoriteKeys]
++    [current.model, current.provider, shownKeys, favoriteKeys, routes]
+@@ -927 +929 @@ export function ModelCatalogMenu({
+-                    source={routeLabel(routes.get(provider.slug), family.id)}
++                    source={routeLabel(routes.get(provider.slug), family.id, provider.models)}
+@@ -973 +975 @@ export function ModelCatalogMenu({
+-                        source={routeLabel(routes.get(provider.slug), family.id)}
++                        source={routeLabel(routes.get(provider.slug), family.id, provider.models)}
+@@ -1085,0 +1088 @@ function paintsModelRows(
++  routes: ReadonlyMap<string, RouteCatalog>,
+@@ -1091 +1094 @@ function paintsModelRows(
+-    groupModels(available, search, current, visible, null, includeCurrent).some(group => group.families.length > 0) ||
++    groupModels(available, search, current, visible, null, routes, 'paired', includeCurrent).length > 0 ||
+@@ -1373 +1376 @@ function ModelFamilyRow({
+-<<<<<<< ours
++        {source && !isCurrent ? <span aria-hidden="true" className="w-3 shrink-0" /> : null}
+@@ -1405,25 +1407,0 @@ function ModelFamilyRow({
+-=======
+-        {source && !isCurrent ? <span aria-hidden="true" className="w-3 shrink-0" /> : null}
+-      </DropdownMenuSubTrigger>
+-      <ModelEditSubmenu
+-        canDisableReasoning={caps?.can_disable_reasoning ?? undefined}
+-        contextControl={contextControl}
+-        daybreak={daybreak}
+-        defaultEffort={defaultEffort}
+-        effort={effEffort}
+-        effortLevels={((activeId && provider.capabilities?.[activeId]) || caps)?.reasoning_efforts}
+-        effortWire={isCurrent ? current.effortWire : undefined}
+-        fastControl={fastControl}
+-        isActive={isCurrent}
+-        model={family.id}
+-        onSelectModel={nextModel => controller.select(nextModel, provider.slug)}
+-        onSetOptions={patch =>
+-          controller.setOptions(patch, { isActive: isCurrent, model: family.id, provider: provider.slug })
+-        }
+-        persistentSupported={persistentReasoningOffered(provider.capabilities, activeId || family.id)}
+-        provider={provider.slug}
+-        reasoning={caps?.reasoning ?? true}
+-        serviceTier={effTier}
+-        ultrafastSupported={controller.allowSpeed !== false && (caps?.ultrafast ?? false)}
+-      />
+->>>>>>> theirs
+@@ -1599,7 +1576,0 @@ function groupModels(
+-<<<<<<< ours
+-    const matches = (family: ModelFamily) =>
+-      foldIncludes(
+-        `${familyModelIds(family).join(' ')} ${provider.name} ${provider.slug} ${displayModelName(family.id, provider.models)}`,
+-        q
+-      )
+-=======
+@@ -1607 +1578 @@ function groupModels(
+-      const text = `${familyModelIds(family).join(' ')} ${provider.name} ${provider.slug} ${displayModelName(family.id)}`
++      const text = `${familyModelIds(family).join(' ')} ${provider.name} ${provider.slug} ${displayModelName(family.id, provider.models)}`
+@@ -1613 +1584 @@ function groupModels(
+-      const source = routeLabel(routes.get(provider.slug), family.id)
++      const source = routeLabel(routes.get(provider.slug), family.id, provider.models)
+@@ -1619 +1590 @@ function groupModels(
+-      const { name } = modelDisplayParts(family.id)
++      const { name } = modelDisplayParts(family.id, provider.models)
+@@ -1623 +1593,0 @@ function groupModels(
+->>>>>>> theirs
+diff --git a/apps/desktop/src/lib/model-route-labels.ts b/apps/desktop/src/lib/model-route-labels.ts
+index 7b45ca5890a5d6469342e8c04f9ec9d128b76570..f82ce5dddb61042f92223ef4897f27a3947a514b 100644
+--- a/apps/desktop/src/lib/model-route-labels.ts
++++ b/apps/desktop/src/lib/model-route-labels.ts
+@@ -6 +6 @@ import { catalogProviderMatches } from './model-options'
+-import { modelDisplayParts } from './model-status-label'
++import { displayModelName, modelDisplayParts } from './model-status-label'
+@@ -22,0 +23,6 @@ function familyName(id: string): string {
++/** The endpoint's own list already names this row after one half of its id and tags it with the other
++ *  (`<model>/<account>`), so the slash is no route and a label would repeat the tag. */
++function taggedByCatalog(id: string, listed: readonly string[] | undefined): boolean {
++  return displayModelName(id, listed) !== displayModelName(id)
++}
++
+@@ -26,2 +32,6 @@ function familyName(id: string): string {
+-export function routeLabel(route: RouteCatalog | undefined, id: string): string | undefined {
+-  if (!route) {
++export function routeLabel(
++  route: RouteCatalog | undefined,
++  id: string,
++  listed?: readonly string[]
++): string | undefined {
++  if (!route || taggedByCatalog(id, listed)) {
+@@ -71 +81,3 @@ export function routeCatalogs(
+-    const paths = new Set(models.map(id => id.slice(0, id.lastIndexOf('/') + 1)))
++    const paths = new Set(
++      models.map(id => (taggedByCatalog(id, provider.models) ? '' : id.slice(0, id.lastIndexOf('/') + 1)))
++    )
+@@ -122 +134 @@ function byModelVersion(rows: CatalogRow[]): CatalogRow[] {
+-    const { name } = modelDisplayParts(id)
++    const { name } = modelDisplayParts(id, row.provider.models)

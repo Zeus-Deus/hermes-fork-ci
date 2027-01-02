@@ -1,0 +1,42 @@
+diff --git a/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx b/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
+index 26f6071d451b22d0c7fb096fdbe468ded9c91190..fee5007ad10296cf454a9f75ce870dc62a4e1840 100644
+--- a/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
++++ b/apps/desktop/src/app/capabilities/plugins/plugins-tab.tsx
+@@ -1424,31 +1423,0 @@ export const PluginsTab = memo(function PluginsTab({
+-<<<<<<< ours
+-    <CatalogBrowser
+-      agentLayout={agentLayout}
+-      drilldownActive={drilldownActive}
+-      // Installing is the Capabilities page's, which reaches only the open machine's agents: an agent
+-      // on another machine keeps its one way in here.
+-      headerActions={headerActions}
+-      hideFromBrowse={installedOnly ? undefined : isPreinstalled}
+-      installedEntries={installedEntries}
+-      installedFailed={status === 'error'}
+-      // An agent's own Plugins page is its installed plugins and nothing else, like a phone's list
+-      // of installed apps: switch one, or uninstall it. Installing is the Capabilities page's.
+-      installedOnly={installedOnly}
+-      installedPending={status !== 'ready' || !ownsList}
+-      isInstalled={isInstalled}
+-      kind="plugins"
+-      matchInstalled={matchInstalled}
+-      notice={notice}
+-      onDrilldownChange={onDrilldownChange}
+-      // A plugin row's `source` IS its catalog tier (catalog-data.ts::catalogEntry);
+-      // CatalogEntry has no `tier` field, so don't "fix" this to entry.tier.
+-      onInstall={handleInstall}
+-      onQueryChange={onQueryChange}
+-      onUpdateAll={onUpdateAll}
+-      query={query}
+-      renderInstalledAction={renderInstalledAction}
+-      renderInstalledDetail={renderInstalledDetail}
+-      selectedEntryId={selectedEntryId}
+-      updateAllRunning={updateAllRunning}
+-    />
+-=======
+@@ -1461,0 +1431 @@ export const PluginsTab = memo(function PluginsTab({
++        hideFromBrowse={installedOnly ? undefined : isPreinstalled}
+@@ -1469 +1438,0 @@ export const PluginsTab = memo(function PluginsTab({
+-        isSuperseded={installedOnly ? undefined : isPreinstalled}
+@@ -1493 +1461,0 @@ export const PluginsTab = memo(function PluginsTab({
+->>>>>>> theirs

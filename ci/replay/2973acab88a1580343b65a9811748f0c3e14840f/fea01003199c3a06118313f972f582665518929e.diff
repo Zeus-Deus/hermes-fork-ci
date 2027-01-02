@@ -1,0 +1,15 @@
+diff --git a/agent/codex_persistent_turn.py b/agent/codex_persistent_turn.py
+index f851e4d74df16a5cd674e4314a6d03898a7c3bbc..fb55dc16aa69fa3842317cc84eb1e6d724a796ba 100644
+--- a/agent/codex_persistent_turn.py
++++ b/agent/codex_persistent_turn.py
+@@ -305,5 +304,0 @@ def _resolve_catalog(agent: Any, model: str, state: PersistentTurnState) -> None
+-<<<<<<< ours
+-=======
+-        if found is None and not (state.catalog and isinstance(state.catalog[0], str) and state.catalog[0].strip()):
+-            return "", None
+->>>>>>> theirs
+@@ -529,2 +524,2 @@ def _advance(state: PersistentTurnState, base: list[Any], api_kwargs: dict[str,
+-        if state.catalog is None and getattr(agent, "provider", None) != "openai-codex":
+-            catalog_instructions = ""  # a custom endpoint's own texts or none, never the bundle
++        if getattr(agent, "provider", None) != "openai-codex" and not str(catalog_instructions or "").strip():
++            catalog_instructions, catalog_budget = "", None  # a custom endpoint's own texts or none, never the bundle

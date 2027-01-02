@@ -1,0 +1,77 @@
+diff --git a/agent/model_metadata.py b/agent/model_metadata.py
+index 485c746c434833c09dfc8ecc949628c8a8bbfea1..5bc8cd76c4b1a2342be4c606ec7aac2dcc7202e7 100644
+--- a/agent/model_metadata.py
++++ b/agent/model_metadata.py
+@@ -2000,12 +1999,0 @@ def _resolve_custom_codex_route_context_length(model: str, base_url: str, api_ke
+-<<<<<<< ours
+-    """Step 2 for a custom ``api_mode: codex_responses`` route — a Codex proxy on a generic URL.
+-    The Codex OAuth table (with the opted-in ``-900k`` bump) answers first: the proxy's own /models and the
+-    direct-API catalog advertise the 1.05M direct window Codex does not honour. Only a ``-900k`` variant asks
+-    the route's own catalog, for its max_context_window cap. Unknown slugs take the ordinary endpoint probes."""
+-    ctx, _source = _resolve_codex_oauth_context_length_with_source(model)
+-    if ctx and model_metadata_http.is_offline() and is_codex_context_variant(model):
+-        mark_context_unconfirmed(defaulted=True)  # that cap was not asked for
+-    if ctx and api_key and is_codex_context_variant(model):
+-        # The -900k bump is an account-level assumption; a gateway whose own catalog publishes a
+-        # Codex-shaped max_context_window caps it, as the native provider's live catalog does.
+-=======
+@@ -2019,0 +2008,2 @@ def _resolve_custom_codex_route_context_length(model: str, base_url: str, api_ke
++    if ctx and model_metadata_http.is_offline() and strip_codex_context_variant_suffix(model) != model.strip():
++        mark_context_unconfirmed(defaulted=True)  # neither the larger window nor its cap was asked for
+@@ -2021 +2010,0 @@ def _resolve_custom_codex_route_context_length(model: str, base_url: str, api_ke
+->>>>>>> theirs
+diff --git a/hermes_cli/inventory.py b/hermes_cli/inventory.py
+index 9f5ddbac6576ede57af97257507cc150759de39a..3faa975340670b15f13cd9473608c0c00e9e814a 100644
+--- a/hermes_cli/inventory.py
++++ b/hermes_cli/inventory.py
+@@ -773,4 +772,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-<<<<<<< ours
+-    from hermes_cli.models import model_supports_ultrafast, normalize_provider, resolve_fast_mode_overrides
+-    from hermes_constants import resolve_per_model_reasoning_effort
+-=======
+@@ -778 +774 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+->>>>>>> theirs
++    from hermes_constants import resolve_per_model_reasoning_effort
+@@ -802 +797,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-<<<<<<< ours
+@@ -805,2 +799,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-    speed_config = remember_route_lookups(metadata_config)  # a custom route's entries, read once per row too
+-=======
+@@ -808 +800,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+->>>>>>> theirs
+diff --git a/hermes_cli/model_switch_providers.py b/hermes_cli/model_switch_providers.py
+index 909d5334937af2e8f7a85b4ec42ed15125b7ac6e..9f3962af129a6f29505226e5e0c4dba8420c6a38 100644
+--- a/hermes_cli/model_switch_providers.py
++++ b/hermes_cli/model_switch_providers.py
+@@ -1534,6 +1533,0 @@ def list_authenticated_providers(
+-<<<<<<< ours
+-    return _finalize_picker_rows(b.results, user_providers, current_model, current_base_url)
+-
+-
+-def _finalize_picker_rows(results: list, user_providers, current_model: str, current_base_url: str = "") -> list:
+-=======
+@@ -1543 +1537 @@ def _finalize_picker_rows(results: list, user_providers, current_model: str, cur
+-    return _finalize_picker_rows(b.results, user_providers, current_model)
++    return _finalize_picker_rows(b.results, user_providers, current_model, current_base_url)
+@@ -1559,2 +1553 @@ def add_route_context_variants(rows: list[dict], *, fetch: bool = False, config:
+-def _finalize_picker_rows(results: list, user_providers, current_model: str) -> list:
+->>>>>>> theirs
++def _finalize_picker_rows(results: list, user_providers, current_model: str, current_base_url: str = "") -> list:
+diff --git a/hermes_cli/models_validate.py b/hermes_cli/models_validate.py
+index cbee4f41ce6e7e6b18ba3b1df3096dffc3ade374..c3d0468acd723775277697401dca74cb1b13197e 100644
+--- a/hermes_cli/models_validate.py
++++ b/hermes_cli/models_validate.py
+@@ -442,6 +441,0 @@ def _validate_custom(req: _Request) -> dict[str, Any]:
+-<<<<<<< ours
+-    # Probe with the auth shape the api_mode expects. The user is validating an explicit
+-    # add-model entry, so give the slowest live catalogs the full discovery budget instead of
+-    # inheriting probe_api_models' snappier default: an entitlement gateway answering in ~8s TTFB
+-    # was reported unreachable on every attempt (#134735).
+-=======
+@@ -452,2 +446,4 @@ def _validate_custom(req: _Request) -> dict[str, Any]:
+-    # Probe with the auth shape the api_mode expects.
+->>>>>>> theirs
++    # Probe with the auth shape the api_mode expects. The user is validating an explicit
++    # add-model entry, so give the slowest live catalogs the full discovery budget instead of
++    # inheriting probe_api_models' snappier default: an entitlement gateway answering in ~8s TTFB
++    # was reported unreachable on every attempt (#134735).

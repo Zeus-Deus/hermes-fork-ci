@@ -1,0 +1,24 @@
+perf(search): find chats by what was said before what tools printed
+
+Session search ranked every stored row together. Tool output is most of the
+text in a long-lived store, so it buried the chat being looked for.
+
+- After session id matches, search lists the chats where something was said,
+  then title matches, then tool output for the slots that are left. Subagent
+  runs come after the chats unless the session list shows them or the caller
+  names sources.
+- search_messages(conversation_text=True) searches user and assistant text only.
+- Session id and title search walks only the compression chains that contain a
+  match instead of every chain in the store.
+
+Left out: the branch's separate chat index in state.db, with its triggers and
+background fill. The official release does not know those objects, and a build
+stores only what official stores too. The same search runs on the existing word
+index, so the order of hits can differ from the branch's.
+
+Changed from the branch: while the word index is detached or rebuilding, a chat
+with only one of the searched words no longer takes the place of an exact match.
+
+Fork-Patch: chat-only-session-search
+Fork-Source: Zeus-Deus:perf/chat-only-session-search c3c46de72fba531eeeb00b09434a179e972cadb1
+Fork-Test: red

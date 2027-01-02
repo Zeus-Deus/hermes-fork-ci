@@ -1,0 +1,18 @@
+diff --git a/apps/desktop/src/store/layout.ts b/apps/desktop/src/store/layout.ts
+index fc54cd1ee587cc9db49f67c14a3fb5723d9eda8a..04219d75acc33b82940faf451986c0a1af69d842 100644
+--- a/apps/desktop/src/store/layout.ts
++++ b/apps/desktop/src/store/layout.ts
+@@ -285,5 +285 @@ export type SidebarSortKey = Exclude<SidebarOrdering, 'manual'>
+-<<<<<<< ours
+-export type SidebarRowMeta = 'pr' | 'preview' | 'profile' | 'tokens' | 'updated'
+-=======
+-export type SidebarRowMeta = 'activity' | 'cost' | 'pr' | 'preview' | 'profile' | 'tokens' | 'updated'
+->>>>>>> theirs
++export type SidebarRowMeta = 'activity' | 'pr' | 'preview' | 'profile' | 'tokens' | 'updated'
+@@ -312,5 +308 @@ function listOf<T extends string>(values: readonly T[], retired: T[] = []): Code
+-<<<<<<< ours
+-const ROW_META: readonly SidebarRowMeta[] = ['pr', 'preview', 'profile', 'tokens', 'updated']
+-=======
+-const ROW_META: readonly SidebarRowMeta[] = ['activity', 'cost', 'pr', 'preview', 'profile', 'tokens', 'updated']
+->>>>>>> theirs
++const ROW_META: readonly SidebarRowMeta[] = ['activity', 'pr', 'preview', 'profile', 'tokens', 'updated']

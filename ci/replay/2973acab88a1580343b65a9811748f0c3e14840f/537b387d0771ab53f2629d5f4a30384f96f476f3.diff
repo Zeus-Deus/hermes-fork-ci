@@ -1,0 +1,121 @@
+diff --git a/apps/docs/content/en/reference/settings.md b/apps/docs/content/en/reference/settings.md
+index 2db6446f5abd74f54ceea77d3720bc8057f1e3c5..09364a891c4e66932fddc19d240f109129ba2d0f 100644
+--- a/apps/docs/content/en/reference/settings.md
++++ b/apps/docs/content/en/reference/settings.md
+@@ -634,0 +635 @@ A flag lasts for one launch. API keys and other secrets are variables, not setti
++| `display.cli_reasoning_style` | `"full"` |  |  | [Hermes Agent Configuration](../user-guide/configuration.mdx) |
+@@ -685,0 +687 @@ A flag lasts for one launch. API keys and other secrets are variables, not setti
++| `display.tool_output_preview` | `3` |  |  | [Hermes Agent Configuration](../user-guide/configuration.mdx) |
+diff --git a/hermes_cli/cli_chat_turn_mixin.py b/hermes_cli/cli_chat_turn_mixin.py
+index ace38f16c0bef41be01583357d3c8a39736f4d4c..6f16980a647671320698f4d3cb70c2147318df15 100644
+--- a/hermes_cli/cli_chat_turn_mixin.py
++++ b/hermes_cli/cli_chat_turn_mixin.py
+@@ -1098 +1097,0 @@ def print_reply_box(cli, response, *, mode=None):
+-<<<<<<< ours
+@@ -1101,3 +1099,0 @@ def print_reply_box(cli, response, *, mode=None):
+-            _strip = mode == "strip"
+-            _text = "\n".join(wrap_answer_rows(mark_line_breaks(math_as_unicode(response)) if _strip else response, _terminal_width_for_streaming(), strip=_strip))
+-=======
+@@ -1106,2 +1102 @@ def print_reply_box(cli, response, *, mode=None):
+-            _text = "\n".join(wrap_answer_rows(response, _width, strip=_strip))
+->>>>>>> theirs
++            _text = "\n".join(wrap_answer_rows(mark_line_breaks(math_as_unicode(response)) if _strip else response, _width, strip=_strip))
+diff --git a/hermes_cli/cli_modal_mixin.py b/hermes_cli/cli_modal_mixin.py
+index 13f82b99207e10c3d5362eb187cce89b8d4e51b6..970c11f4fdf62d352a1f92bd4753f2512790ea77 100644
+--- a/hermes_cli/cli_modal_mixin.py
++++ b/hermes_cli/cli_modal_mixin.py
+@@ -1266,3 +1265,0 @@ class CLIModalMixin:
+-<<<<<<< ours
+-        from agent.redact_approval_display import sanitize_command_for_display
+-=======
+@@ -1270 +1267 @@ class CLIModalMixin:
+->>>>>>> theirs
++        from agent.redact_approval_display import sanitize_command_for_display
+diff --git a/hermes_cli/cli_render.py b/hermes_cli/cli_render.py
+index 3039d763413d8378656f7eb804d95258b79bd877..a97af0dea672db6d09e1822fbe9834deb9ca2202 100644
+--- a/hermes_cli/cli_render.py
++++ b/hermes_cli/cli_render.py
+@@ -950,2 +950,3 @@ class ChatConsole:
+-<<<<<<< ours
+-    def print(self, *args, **kwargs):
++    def print(self, *args, line_prefixes: tuple[str, str] | None = None, **kwargs):
++        """``line_prefixes=(first, rest)`` leads the first printed line with ``first`` and the others
++        with ``rest`` (the glyph layout's answer block); both are 2 cells wide."""
+@@ -956,6 +956,0 @@ class ChatConsole:
+-=======
+-    def print(self, *args, line_prefixes: tuple[str, str] | None = None, **kwargs):
+-        """``line_prefixes=(first, rest)`` leads the first printed line with ``first`` and the others
+-        with ``rest`` (the glyph layout's answer block); both are 2 cells wide."""
+-        from cli import _OSC_ESCAPE_RE, _cprint
+->>>>>>> theirs
+@@ -966,5 +961 @@ class ChatConsole:
+-<<<<<<< ours
+-        for line in CONTROL_STRING_RE.sub("", self._buffer.getvalue()).rstrip("\n").split("\n"):
+-            _cprint(line)
+-=======
+-        for index, line in enumerate(_OSC_ESCAPE_RE.sub("", self._buffer.getvalue()).rstrip("\n").split("\n")):
++        for index, line in enumerate(CONTROL_STRING_RE.sub("", self._buffer.getvalue()).rstrip("\n").split("\n")):
+@@ -972 +962,0 @@ class ChatConsole:
+->>>>>>> theirs
+diff --git a/hermes_cli/cli_stream_mixin.py b/hermes_cli/cli_stream_mixin.py
+index e4d37f01a0a6b3369134358807bd76aa57c65db4..d6d8c9e44ac7805cb5fb5b93e80df3c30fadc039 100644
+--- a/hermes_cli/cli_stream_mixin.py
++++ b/hermes_cli/cli_stream_mixin.py
+@@ -786,4 +785,0 @@ class CLIStreamMixin:
+-<<<<<<< ours
+-        from cli import _ACCENT, _RST, _cprint
+-=======
+-        from cli import _strip_markdown_syntax
+@@ -791 +786,0 @@ class CLIStreamMixin:
+->>>>>>> theirs
+diff --git a/hermes_cli/cli_transcript.py b/hermes_cli/cli_transcript.py
+index 09925660af6d8b4610eb2e8e4f9149866c49d1f8..8293171f5e34c0a211feb8be9707cd7b6cd306b1 100644
+--- a/hermes_cli/cli_transcript.py
++++ b/hermes_cli/cli_transcript.py
+@@ -184,0 +185,5 @@ def receipt_extras(agent: Any, token_baseline: int, cost_baseline: float | None)
++def _would_run_as_command(text: str) -> bool:
++    """Queued as a message (``SubmittedPrompt.literal``), but sent again from the composer it would run."""
++    return getattr(text, "literal", False) is True and text.lstrip().startswith(("/", "!"))
++
++
+@@ -189,0 +195 @@ def editable_payload(item: Any) -> tuple[str, list] | None:
++    A message that looks like a command stays queued too; ``/queue edit`` changes it in place.
+@@ -193 +199 @@ def editable_payload(item: Any) -> tuple[str, list] | None:
+-        return item[0], list(item[1] or [])
++        return None if _would_run_as_command(item[0]) else (str(item[0]), list(item[1] or []))
+@@ -195 +201 @@ def editable_payload(item: Any) -> tuple[str, list] | None:
+-        return str(item), []
++        return None if _would_run_as_command(item) else (str(item), [])
+diff --git a/tests/agent/test_turn_summary.py b/tests/agent/test_turn_summary.py
+index 436af757fb0f0326675766af116ccc94590ddd21..2270ffc8b1e6a5b3af1577f0fdb2686a22e6eb43 100644
+--- a/tests/agent/test_turn_summary.py
++++ b/tests/agent/test_turn_summary.py
+@@ -29,5 +29 @@ from agent.turn_summary import (
+-<<<<<<< ours
+-        (59.97, "1m00s"),
+-        (60.0, "1m00s"),
+-        (125.0, "2m05s"),
+-=======
++        (59.97, "1m 0s"),
+@@ -37 +32,0 @@ from agent.turn_summary import (
+->>>>>>> theirs
+diff --git a/tests/hermes_cli/test_cli_transcript_chrome.py b/tests/hermes_cli/test_cli_transcript_chrome.py
+index 6a4b49094ddcb36fc269df851efe830723cd2fc9..d4d15cb33fd976e66a26103e9380b718394c3129 100644
+--- a/tests/hermes_cli/test_cli_transcript_chrome.py
++++ b/tests/hermes_cli/test_cli_transcript_chrome.py
+@@ -231,0 +232,15 @@ def test_recall_moves_the_newest_typed_prompt_into_an_empty_composer():
++@pytest.mark.parametrize("text, literal, lifted", [
++    ("/stop here", True, False), ("!important", True, False), ("  /stop here", True, False),
++    ("plain words", True, True), ("/stop", False, True)])
++@pytest.mark.parametrize("images", [None, ["/tmp/a.png"]])
++def test_a_queued_message_that_looks_like_a_command_is_never_lifted(text, literal, lifted, images):
++    from hermes_cli.cli_loops_mixin import SubmittedPrompt
++    prompt = SubmittedPrompt(text, literal=literal)
++    item = (prompt, images) if images else prompt
++    stub, composer = _queue_cli([item]), _Composer(text="", cursor_position=0)
++    assert ct.has_editable_queued(stub) is lifted
++    assert ct.recall_last_queued(stub, composer) is lifted
++    assert composer.text == (text if lifted else "")
++    assert list(stub._pending_input.queue) == ([] if lifted else [item])
++
++

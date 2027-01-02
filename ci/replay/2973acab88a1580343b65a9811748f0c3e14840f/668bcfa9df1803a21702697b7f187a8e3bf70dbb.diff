@@ -1,0 +1,472 @@
+diff --git a/apps/desktop/src/app/shell/approval-mode-menu.test.tsx b/apps/desktop/src/app/shell/approval-mode-menu.test.tsx
+index c71ac210e2f3a6100d76d8429802439088f9160f..15e4352dda93879913ac8298608810d38f87b3db 100644
+--- a/apps/desktop/src/app/shell/approval-mode-menu.test.tsx
++++ b/apps/desktop/src/app/shell/approval-mode-menu.test.tsx
+@@ -8 +8 @@ import { MemoryRouter } from 'react-router'
+-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
++import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+@@ -53 +52,0 @@ afterEach(() => {
+-<<<<<<< ours
+@@ -56,3 +54,0 @@ afterEach(() => {
+-=======
+-  $statusbarHiddenIds.set([...STATUSBAR_HIDDEN_BY_DEFAULT])
+->>>>>>> theirs
+@@ -62,0 +59 @@ function Harness({
++  onSessionYolo,
+@@ -65 +62 @@ function Harness({
+-  sessionYolo
++  toggleLabel
+@@ -67,0 +65 @@ function Harness({
++  onSessionYolo?: (enabled: boolean) => Promise<unknown>
+@@ -70 +68 @@ function Harness({
+-  sessionYolo?: { active: boolean; onToggle: (enabled: boolean) => void }
++  toggleLabel?: string
+@@ -73 +71 @@ function Harness({
+-  const item = useApprovalModeStatusbarItem({ connectionId: 'local', profile }, gatewayState, undefined, sessionYolo)
++  const item = useApprovalModeStatusbarItem({ connectionId: 'local', profile }, gatewayState, undefined, onSessionYolo)
+@@ -75,2 +72,0 @@ function Harness({
+-  // The bar spreads this item with a `toggleLabel` (use-statusbar-items), which
+-  // is what makes it hideable via the context menu — mirror that shape.
+@@ -79 +75 @@ function Harness({
+-      <StatusbarControls items={[{ ...item, toggleLabel: 'Approval mode' }]} />
++      <StatusbarControls items={[{ ...item, toggleLabel }]} />
+@@ -85 +80,0 @@ describe('approval mode statusbar item', () => {
+-<<<<<<< ours
+@@ -170,96 +164,0 @@ describe('approval mode statusbar item', () => {
+-=======
+-  it('lights the zap and says YOLO when the session bypass is on but the profile mode is not off', async () => {
+-    $statusbarHiddenIds.set([])
+-    const requestGateway = vi.fn(async () => ({ value: 'smart' }))
+-    const onToggle = vi.fn()
+-    const { rerender } = render(<Harness requestGateway={requestGateway} sessionYolo={{ active: false, onToggle }} />)
+-
+-    const before = await screen.findByRole('button', { name: /smart/i })
+-    expect(before.textContent).not.toMatch(/yolo/i)
+-
+-    rerender(<Harness requestGateway={requestGateway} sessionYolo={{ active: true, onToggle }} />)
+-
+-    const trigger = screen.getByRole('button', { name: /yolo/i })
+-    expect(trigger.textContent).not.toMatch(/smart/i)
+-    expect(trigger.className).toContain('bg-(--chrome-action-hover)')
+-    expect(trigger.className).toContain('approval-mode-off')
+-
+-    fireEvent.pointerDown(trigger, { button: 0 })
+-    const row = await screen.findByRole('menuitemcheckbox', { name: /yolo for this chat/i })
+-    expect(row.getAttribute('aria-checked')).toBe('true')
+-    expect(row.getAttribute('aria-disabled')).not.toBe('true')
+-
+-    fireEvent.click(row)
+-    expect(onToggle).toHaveBeenCalledWith(false)
+-  })
+-
+-  it('shows only the profile mode when it is off: no session row, even if the chat reports yolo', async () => {
+-    $statusbarHiddenIds.set([])
+-    const requestGateway = vi.fn(async () => ({ value: 'off' }))
+-    render(<Harness requestGateway={requestGateway} sessionYolo={{ active: true, onToggle: vi.fn() }} />)
+-
+-    const trigger = await screen.findByRole('button', { name: /^off$/i })
+-    expect(trigger.textContent).not.toMatch(/yolo/i)
+-
+-    fireEvent.pointerDown(trigger, { button: 0 })
+-    await screen.findByRole('menuitemradio', { name: /manual/i })
+-    expect(screen.queryByRole('menuitemcheckbox')).toBeNull()
+-  })
+-
+-  it('leaves a pill the user hid hidden while the profile mode is off', async () => {
+-    $statusbarHiddenIds.set(['approval-mode'])
+-    const requestGateway = vi.fn(async () => ({ value: 'off' }))
+-    render(<Harness requestGateway={requestGateway} sessionYolo={{ active: true, onToggle: vi.fn() }} />)
+-
+-    await waitFor(() => expect(requestGateway).toHaveBeenCalled())
+-    await waitFor(() => expect($approvalModes.get()['local::default']).toBe('off'))
+-    expect(screen.queryByRole('button', { name: /off|yolo/i })).toBeNull()
+-  })
+-
+-  it('renders no session row when the surface has no session yolo control', async () => {
+-    $statusbarHiddenIds.set([])
+-    render(<Harness requestGateway={vi.fn(async () => ({ value: 'smart' }))} />)
+-
+-    fireEvent.pointerDown(await screen.findByRole('button', { name: /smart/i }), { button: 0 })
+-    await screen.findByRole('menuitemradio', { name: /manual/i })
+-    expect(screen.queryByRole('menuitemcheckbox')).toBeNull()
+-  })
+-
+-  it('does not replace Unknown or offer a bypass until the focused owner has been read', async () => {
+-    $approvalModes.set({ 'other::default': 'smart' })
+-    const requestGateway = vi.fn(() => new Promise<never>(() => undefined))
+-    render(<Harness requestGateway={requestGateway} sessionYolo={{ active: true, onToggle: vi.fn() }} />)
+-
+-    fireEvent.pointerDown(screen.getByRole('button', { name: /^unknown$/i }), { button: 0 })
+-    await screen.findByRole('menuitemradio', { name: /manual/i })
+-    expect(screen.queryByRole('menuitemcheckbox')).toBeNull()
+-  })
+-
+-  it('drops the session bypass when the owner disconnects, even with its mode cached', async () => {
+-    const requestGateway = vi.fn(async () => ({ value: 'manual' }))
+-    const sessionYolo = { active: true, onToggle: vi.fn() }
+-    const { rerender } = render(<Harness requestGateway={requestGateway} sessionYolo={sessionYolo} />)
+-    await screen.findByRole('button', { name: /^yolo$/i })
+-
+-    gatewayAnswer.open = false
+-    rerender(<Harness requestGateway={requestGateway} sessionYolo={sessionYolo} />)
+-    fireEvent.pointerDown(screen.getByRole('button', { name: /^unknown$/i }), { button: 0 })
+-    await screen.findByRole('menuitemradio', { name: /manual/i })
+-    expect(screen.queryByRole('menuitemcheckbox')).toBeNull()
+-  })
+-
+-  it('surfaces a user-hidden pill while a bypass is active, and hides it again after', async () => {
+-    $statusbarHiddenIds.set(['approval-mode'])
+-    const requestGateway = vi.fn(async () => ({ value: 'smart' }))
+-    const onToggle = vi.fn()
+-    const { rerender } = render(<Harness requestGateway={requestGateway} sessionYolo={{ active: false, onToggle }} />)
+-
+-    await waitFor(() => expect($approvalModes.get()['local::default']).toBe('smart'))
+-    expect(screen.queryByRole('button', { name: /smart/i })).toBeNull()
+-
+-    rerender(<Harness requestGateway={requestGateway} sessionYolo={{ active: true, onToggle }} />)
+-    expect(screen.getByRole('button', { name: /yolo/i })).toBeTruthy()
+-
+-    rerender(<Harness requestGateway={requestGateway} sessionYolo={{ active: false, onToggle }} />)
+-    expect(screen.queryByRole('button', { name: /yolo|smart/i })).toBeNull()
+->>>>>>> theirs
+@@ -357 +255,0 @@ describe('approval mode statusbar item', () => {
+-    $statusbarHiddenIds.set([])
+@@ -598,0 +497,93 @@ describe('approval mode statusbar item', () => {
++describe("the chat's own YOLO in the approval menu", () => {
++  const active = $activeSessionId.get()
++
++  const openMenu = async (name: string) => {
++    fireEvent.pointerDown(await screen.findByRole('button', { name }), { button: 0 })
++    await screen.findByRole('menuitemradio', { name: /manual/i })
++  }
++
++  beforeEach(() => {
++    $activeSessionId.set(null)
++    $yoloActive.set(true)
++  })
++
++  afterEach(() => {
++    cleanup()
++    $yoloActive.set(false)
++    $activeSessionId.set(active)
++    $statusbarHiddenIds.set([...STATUSBAR_HIDDEN_BY_DEFAULT])
++  })
++
++  it.each([
++    [true, 'YOLO'],
++    [false, 'Smart']
++  ])('offers a row that flips a bypass that is %s', async (on, label) => {
++    $yoloActive.set(on)
++    const onSessionYolo = vi.fn(async () => undefined)
++    render(<Harness onSessionYolo={onSessionYolo} requestGateway={async () => ({ value: 'smart' })} />)
++
++    await openMenu(label)
++    const row = screen.getByRole('menuitemcheckbox', { name: /yolo for this chat/i })
++    expect(row.getAttribute('aria-checked')).toBe(String(on))
++
++    fireEvent.click(row)
++    expect(onSessionYolo).toHaveBeenCalledWith(!on)
++  })
++
++  it('offers no row while the profile mode is off, which already covers every chat', async () => {
++    render(<Harness onSessionYolo={vi.fn()} requestGateway={async () => ({ value: 'off' })} />)
++
++    await openMenu('Off')
++    expect(screen.queryByRole('menuitemcheckbox')).toBeNull()
++  })
++
++  it('offers no row without a chat it could act on', async () => {
++    render(<Harness requestGateway={async () => ({ value: 'smart' })} />)
++
++    await openMenu('YOLO')
++    expect(screen.queryByRole('menuitemcheckbox')).toBeNull()
++  })
++
++  it('offers no row until the mode has been read', async () => {
++    render(<Harness onSessionYolo={vi.fn()} requestGateway={() => new Promise<never>(() => undefined)} />)
++
++    await openMenu('Unknown')
++    expect(screen.queryByRole('menuitemcheckbox')).toBeNull()
++  })
++
++  it('drops the row when the owner disconnects', async () => {
++    const onSessionYolo = vi.fn()
++    const requestGateway = vi.fn(async () => ({ value: 'manual' }))
++    const { rerender } = render(<Harness onSessionYolo={onSessionYolo} requestGateway={requestGateway} />)
++    await screen.findByRole('button', { name: 'YOLO' })
++
++    gatewayAnswer.open = false
++    rerender(<Harness onSessionYolo={onSessionYolo} requestGateway={requestGateway} />)
++    await openMenu('Unknown')
++    expect(screen.queryByRole('menuitemcheckbox')).toBeNull()
++  })
++
++  it('shows a pill the user hid only while the bypass is on', async () => {
++    $yoloActive.set(false)
++    $statusbarHiddenIds.set(['approval-mode'])
++    render(<Harness requestGateway={async () => ({ value: 'smart' })} toggleLabel="Approval mode" />)
++
++    await waitFor(() => expect($approvalModes.get()['local::default']).toBe('smart'))
++    expect(screen.queryByRole('button', { name: /smart/i })).toBeNull()
++
++    act(() => $yoloActive.set(true))
++    expect(screen.getByRole('button', { name: 'YOLO' })).toBeTruthy()
++
++    act(() => $yoloActive.set(false))
++    expect(screen.queryByRole('button', { name: /yolo|smart/i })).toBeNull()
++  })
++
++  it('leaves a pill the user hid hidden while the profile mode is off', async () => {
++    $statusbarHiddenIds.set(['approval-mode'])
++    render(<Harness requestGateway={async () => ({ value: 'off' })} toggleLabel="Approval mode" />)
++
++    await waitFor(() => expect($approvalModes.get()['local::default']).toBe('off'))
++    expect(screen.queryByRole('button', { name: /off|yolo/i })).toBeNull()
++  })
++})
++
+diff --git a/apps/desktop/src/app/shell/approval-mode-menu.tsx b/apps/desktop/src/app/shell/approval-mode-menu.tsx
+index 3f3a5700af22323b864a5bae8cf699ea9d768d48..6182bab35bd92118568cb5a5a4917f1699935bb6 100644
+--- a/apps/desktop/src/app/shell/approval-mode-menu.tsx
++++ b/apps/desktop/src/app/shell/approval-mode-menu.tsx
+@@ -42,6 +41,0 @@ const $showsPerProfileWorkspace = computed([$frontContentPane, $registryVersion]
+-export interface SessionYoloOptions {
+-  /** The focused chat's own bypass (`/yolo`, ⌘K), independent of the profile mode. */
+-  active: boolean
+-  onToggle: (enabled: boolean) => Promise<void> | void
+-}
+-
+@@ -55 +49,2 @@ export function useApprovalModeStatusbarItem(
+-  sessionYolo?: SessionYoloOptions
++  // Switches the bypass of the chat in front; absent while there is no chat it could safely act on.
++  onSessionYolo?: (enabled: boolean) => Promise<unknown>
+@@ -105,3 +99,0 @@ export function useApprovalModeStatusbarItem(
+-  // An unread mode defaults to Smart in the cache; never offer a bypass on that
+-  // assumption. Off already covers every chat and can itself set session.info.yolo.
+-  const chatYolo = read && mode !== 'off' ? sessionYolo : undefined
+@@ -128 +120,2 @@ export function useApprovalModeStatusbarItem(
+-      {chatYolo ? (
++      {/* Off already covers every chat, and an unread mode may be Off: neither offers a bypass. */}
++      {onSessionYolo && read && mode !== 'off' ? (
+@@ -132 +125 @@ export function useApprovalModeStatusbarItem(
+-            checked={chatYolo.active}
++            checked={yolo}
+@@ -134,3 +127 @@ export function useApprovalModeStatusbarItem(
+-            onCheckedChange={checked => {
+-              void Promise.resolve(chatYolo.onToggle(checked === true)).catch(() => undefined)
+-            }}
++            onCheckedChange={checked => void onSessionYolo(checked === true).catch(() => undefined)}
+@@ -163 +153,0 @@ export function useApprovalModeStatusbarItem(
+-<<<<<<< ours
+@@ -168,4 +157,0 @@ export function useApprovalModeStatusbarItem(
+-=======
+-  const sessionBypass = chatYolo?.active === true
+-  const bypass = mode === 'off' || sessionBypass
+->>>>>>> theirs
+@@ -176 +161,0 @@ export function useApprovalModeStatusbarItem(
+-<<<<<<< ours
+@@ -180,8 +164,0 @@ export function useApprovalModeStatusbarItem(
+-    menuAlign: 'end',
+-    menuClassName: 'w-72 p-1',
+-    menuContent: menu,
+-    title: showYolo ? `${t.desktop.yoloSystem(true)} · ${title}` : title,
+-=======
+-    icon: bypass ? <ShieldOff className="size-3.5" /> : <Shield className="size-3.5 opacity-70" />,
+-    id: 'approval-mode',
+-    label: sessionBypass ? copy.sessionYolo : labels[mode],
+@@ -189 +166 @@ export function useApprovalModeStatusbarItem(
+-    lockedVisible: sessionBypass,
++    lockedVisible: showYolo,
+@@ -193,2 +170 @@ export function useApprovalModeStatusbarItem(
+-    title: sessionBypass ? copy.sessionYoloAriaLabel(labels[mode]) : copy.ariaLabel(labels[mode]),
+->>>>>>> theirs
++    title: showYolo ? `${t.desktop.yoloSystem(true)} · ${title}` : title,
+diff --git a/apps/desktop/src/app/shell/hooks/use-statusbar-items.tsx b/apps/desktop/src/app/shell/hooks/use-statusbar-items.tsx
+index b8b4556f40dd178897b8912b7a7851b1354baf1c..a175e76cfe7818cacbf0eb59622eb08127f35720 100644
+--- a/apps/desktop/src/app/shell/hooks/use-statusbar-items.tsx
++++ b/apps/desktop/src/app/shell/hooks/use-statusbar-items.tsx
+@@ -54 +54 @@ import { resolveVersionStatus } from '@/lib/version-status'
+-import { setSessionYolo } from '@/lib/yolo-session'
++import { setYoloEnabled } from '@/lib/yolo-session'
+@@ -77,3 +77 @@ import {
+-  $yoloActive,
+-  idsShareLineage,
+-  setYoloActive
++  idsShareLineage
+@@ -342 +339,0 @@ export function useStatusbarItems({
+-  const focusedYolo = useStoreSelector($focusedSessionState, state => state?.yolo)
+@@ -344 +340,0 @@ export function useStatusbarItems({
+-  const primaryYolo = useStore($yoloActive)
+@@ -502,2 +498,2 @@ export function useStatusbarItems({
+-  // A pending switch can still carry the previous runtime. Never combine that
+-  // chat's bypass with the new owner's mode, or arm the primary from a cold tile.
++  // A pending switch can still carry the previous runtime. Never switch that chat's
++  // bypass from the new chat's menu, or arm the primary from a cold tile.
+@@ -516,14 +511,0 @@ export function useStatusbarItems({
+-  const sessionYolo = yoloTarget
+-    ? {
+-        active: primaryFocused ? primaryYolo : focusedYolo === true,
+-        onToggle: async (enabled: boolean) => {
+-          if (activeSessionId) {
+-            await setSessionYolo(requestGateway, activeSessionId, enabled)
+-          } else {
+-            // As with /yolo, session creation applies the draft flag on first send.
+-            setYoloActive(enabled)
+-          }
+-        }
+-      }
+-    : undefined
+-
+@@ -534 +516,6 @@ export function useStatusbarItems({
+-  const approvalModeItem = useApprovalModeStatusbarItem(approvalOwner, gatewayState, activeSocket, sessionYolo)
++  const approvalModeItem = useApprovalModeStatusbarItem(
++    approvalOwner,
++    gatewayState,
++    activeSocket,
++    yoloTarget ? setYoloEnabled : undefined
++  )
+diff --git a/apps/desktop/src/i18n/ar_chrome.ts b/apps/desktop/src/i18n/ar_chrome.ts
+index ca59bf2bb532da41ba6f644937f9639bc01eda6a..3b304f55c66e55c772d458f7610e3d95d5ab4835 100644
+--- a/apps/desktop/src/i18n/ar_chrome.ts
++++ b/apps/desktop/src/i18n/ar_chrome.ts
+@@ -541 +540,0 @@ export const arChrome = {
+-<<<<<<< ours
+@@ -548,4 +547 @@ export const arChrome = {
+-      updateFailed: mode => `يبقى وضع الموافقة على ${mode}`
+-=======
+-      sessionYolo: 'YOLO',
+-      sessionYoloAriaLabel: mode => `وضع الموافقة: ${mode} · YOLO مفعّل لهذه المحادثة`,
++      updateFailed: mode => `يبقى وضع الموافقة على ${mode}`,
+@@ -554 +549,0 @@ export const arChrome = {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/i18n/de.ts b/apps/desktop/src/i18n/de.ts
+index 87363ba2f079049d5216f021cf967969ba03ceb7..3489b229f64fe042a85fbc24ee70d18f4dc883aa 100644
+--- a/apps/desktop/src/i18n/de.ts
++++ b/apps/desktop/src/i18n/de.ts
+@@ -5170 +5169,0 @@ export const deOverrides = {
+-<<<<<<< ours
+@@ -5177,4 +5176 @@ export const deOverrides = {
+-      updateFailed: mode => `Der Genehmigungsmodus bleibt ${mode}`
+-=======
+-      sessionYolo: 'YOLO',
+-      sessionYoloAriaLabel: mode => `Genehmigungsmodus: ${mode} · YOLO für diesen Chat aktiviert`,
++      updateFailed: mode => `Der Genehmigungsmodus bleibt ${mode}`,
+@@ -5183 +5178,0 @@ export const deOverrides = {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/i18n/en.ts b/apps/desktop/src/i18n/en.ts
+index c0234fd10b3f9663778eeaf7a4ebe47b55466317..7a8d2808961b9db963f159d0c5481a867340233c 100644
+--- a/apps/desktop/src/i18n/en.ts
++++ b/apps/desktop/src/i18n/en.ts
+@@ -4644 +4643,0 @@ export const en: Translations = {
+-<<<<<<< ours
+@@ -4651,4 +4650 @@ export const en: Translations = {
+-      updateFailed: mode => `Approval mode remains ${mode}`
+-=======
+-      sessionYolo: 'YOLO',
+-      sessionYoloAriaLabel: mode => `Approval mode: ${mode} · YOLO on for this chat`,
++      updateFailed: mode => `Approval mode remains ${mode}`,
+@@ -4657 +4652,0 @@ export const en: Translations = {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/i18n/es.ts b/apps/desktop/src/i18n/es.ts
+index 96c0480ec01c0106c22c23c0dca0a7cf148370c1..630a35a05d5c977d5b43cb99cf53cc1c2bd51dea 100644
+--- a/apps/desktop/src/i18n/es.ts
++++ b/apps/desktop/src/i18n/es.ts
+@@ -5154 +5153,0 @@ export const esOverrides = {
+-<<<<<<< ours
+@@ -5161,4 +5160 @@ export const esOverrides = {
+-      updateFailed: mode => `El modo de aprobación sigue en ${mode}`
+-=======
+-      sessionYolo: 'YOLO',
+-      sessionYoloAriaLabel: mode => `Modo de aprobación: ${mode} · YOLO activado para este chat`,
++      updateFailed: mode => `El modo de aprobación sigue en ${mode}`,
+@@ -5167 +5162,0 @@ export const esOverrides = {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/i18n/fr.ts b/apps/desktop/src/i18n/fr.ts
+index 8b316da7c871ce61404d8c72be423de70c6f8171..d8f27d073fcb06c867473009d2ed0e1a385de632 100644
+--- a/apps/desktop/src/i18n/fr.ts
++++ b/apps/desktop/src/i18n/fr.ts
+@@ -5178 +5177,0 @@ export const frOverrides = {
+-<<<<<<< ours
+@@ -5185,4 +5184 @@ export const frOverrides = {
+-      updateFailed: mode => `Le mode d'approbation reste ${mode}`
+-=======
+-      sessionYolo: 'YOLO',
+-      sessionYoloAriaLabel: mode => `Mode d’approbation : ${mode} · YOLO activé pour cette conversation`,
++      updateFailed: mode => `Le mode d'approbation reste ${mode}`,
+@@ -5191 +5186,0 @@ export const frOverrides = {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/i18n/ja.ts b/apps/desktop/src/i18n/ja.ts
+index 116016372efc5e26ec1a35a3e5c0320244e29ed5..7f4d4a7330cebcda5cee6ceeaa3a8bbc7aa936d7 100644
+--- a/apps/desktop/src/i18n/ja.ts
++++ b/apps/desktop/src/i18n/ja.ts
+@@ -3638 +3637,0 @@ export const jaOverrides = {
+-<<<<<<< ours
+@@ -3645,4 +3644 @@ export const jaOverrides = {
+-      updateFailed: mode => `承認モードは${mode}のままです`
+-=======
+-      sessionYolo: 'YOLO',
+-      sessionYoloAriaLabel: mode => `承認モード: ${mode} · このチャットで YOLO オン`,
++      updateFailed: mode => `承認モードは${mode}のままです`,
+@@ -3651 +3646,0 @@ export const jaOverrides = {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/i18n/ru.ts b/apps/desktop/src/i18n/ru.ts
+index 3f3151c3a3222549d69d7f6bd647f6b6647fc263..1b87a087d05d640d47cfd7400fbb6b5e6e02ec0b 100644
+--- a/apps/desktop/src/i18n/ru.ts
++++ b/apps/desktop/src/i18n/ru.ts
+@@ -3854 +3853,0 @@ export const ruOverrides = {
+-<<<<<<< ours
+@@ -3861,4 +3860 @@ export const ruOverrides = {
+-      updateFailed: mode => `Режим подтверждения остаётся «${mode}»`
+-=======
+-      sessionYolo: 'YOLO',
+-      sessionYoloAriaLabel: mode => `Режим подтверждения: ${mode} · YOLO включён для этого чата`,
++      updateFailed: mode => `Режим подтверждения остаётся «${mode}»`,
+@@ -3867 +3862,0 @@ export const ruOverrides = {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/i18n/types.ts b/apps/desktop/src/i18n/types.ts
+index 6c52fc3d994b6d31a864e03495819b438b48049a..b247a3c2ecfe79a97406c4af0a3e2e01a216ee3f 100644
+--- a/apps/desktop/src/i18n/types.ts
++++ b/apps/desktop/src/i18n/types.ts
+@@ -4060 +4059,0 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
+-<<<<<<< ours
+@@ -4067,3 +4065,0 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
+-=======
+-      sessionYolo: string
+-      sessionYoloAriaLabel: (mode: string) => string
+@@ -4072 +4067,0 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/i18n/zh-hant_chrome.ts b/apps/desktop/src/i18n/zh-hant_chrome.ts
+index da527ac2376b6d2c11854e3954f3463784e20dce..54f8c023305fe0edc18e10c13501a1408e69c988 100644
+--- a/apps/desktop/src/i18n/zh-hant_chrome.ts
++++ b/apps/desktop/src/i18n/zh-hant_chrome.ts
+@@ -432 +431,0 @@ export const zhHantChrome = {
+-<<<<<<< ours
+@@ -439,4 +438 @@ export const zhHantChrome = {
+-      updateFailed: mode => `核准模式仍為${mode}`
+-=======
+-      sessionYolo: 'YOLO',
+-      sessionYoloAriaLabel: mode => `核准模式：${mode} · 此聊天已開啟 YOLO`,
++      updateFailed: mode => `核准模式仍為${mode}`,
+@@ -445 +440,0 @@ export const zhHantChrome = {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/i18n/zh.ts b/apps/desktop/src/i18n/zh.ts
+index 9317fa919c5c34ab68a92a4b4291379c51141e3c..2198367c059116aad4db8b1f708156ae132a6d28 100644
+--- a/apps/desktop/src/i18n/zh.ts
++++ b/apps/desktop/src/i18n/zh.ts
+@@ -4566 +4565,0 @@ export const zhOverrides = {
+-<<<<<<< ours
+@@ -4573,4 +4572 @@ export const zhOverrides = {
+-      updateFailed: mode => `审批模式仍为${mode}`
+-=======
+-      sessionYolo: 'YOLO',
+-      sessionYoloAriaLabel: mode => `审批模式：${mode} · 此对话已开启 YOLO`,
++      updateFailed: mode => `审批模式仍为${mode}`,
+@@ -4579 +4574,0 @@ export const zhOverrides = {
+->>>>>>> theirs
+diff --git a/locales/_keys.desktop.json b/locales/_keys.desktop.json
+index 4e8734907d22af952d56ad76ab49b854f2980e74..7af32c59a037d282dd00ebde71e3e83e268943bd 100644
+--- a/locales/_keys.desktop.json
++++ b/locales/_keys.desktop.json
+@@ -7347,2 +7346,0 @@
+-    "shell.approvalMode.sessionYolo",
+-    "shell.approvalMode.sessionYoloAriaLabel",

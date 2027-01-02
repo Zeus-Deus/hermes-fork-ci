@@ -1,0 +1,28 @@
+diff --git a/apps/docs/content/en/reference/settings.md b/apps/docs/content/en/reference/settings.md
+index 754af640ade8e164644630391df4a08b79ab7988..4031b210b99dbb4573265106572098938b023f1d 100644
+--- a/apps/docs/content/en/reference/settings.md
++++ b/apps/docs/content/en/reference/settings.md
+@@ -567,0 +568,2 @@ A flag lasts for one launch. API keys and other secrets are variables, not setti
++| `desktop.quota_resume.enabled` | `true` |  |  | [Hermes Agent Configuration](../user-guide/configuration.mdx) |
++| `desktop.quota_resume.max_attempts` | `2` |  |  | [Hermes Agent Configuration](../user-guide/configuration.mdx) |
+diff --git a/tests/tui_gateway/test_quota_resume_e2e.py b/tests/tui_gateway/test_quota_resume_e2e.py
+index c5cd492d8bf46f509e1e27ab10298b2d2b17ba61..63718b1605b7d1393f6a4acff0398af6cb34c1eb 100644
+--- a/tests/tui_gateway/test_quota_resume_e2e.py
++++ b/tests/tui_gateway/test_quota_resume_e2e.py
+@@ -123,0 +124 @@ def _agent(**over):
++    from agent.compaction.context_compressor import ContextCompressor
+@@ -130 +131 @@ def _agent(**over):
+-        _persist_user_message_idx=0, context_compressor=SimpleNamespace(compression_count=0),
++        _persist_user_message_idx=0, context_compressor=ContextCompressor(model="gpt-4o", config_context_length=128_000, quiet_mode=True),
+diff --git a/tui_gateway/session_quota_resume.py b/tui_gateway/session_quota_resume.py
+index 5b9c0c1d76f71dbfe2e3acf5aaa5ce2788420489..4725aec2ef6f01ac1113ffa7c360b5ed21ed35d1 100644
+--- a/tui_gateway/session_quota_resume.py
++++ b/tui_gateway/session_quota_resume.py
+@@ -99 +98,0 @@ def _quota_resume_turn_guard(st) -> dict | None:
+-    compressions = getattr(getattr(agent, "context_compressor", None), "compression_count", None)
+@@ -101 +100 @@ def _quota_resume_turn_guard(st) -> dict | None:
+-            or type(st.compression_count) is not int or st.compression_count != compressions):
++            or type(st.compression_count) is not int or st.compression_count != _compression_count(agent)):
+@@ -248 +247 @@ def _maybe_fire_quota_resume(sid: str, session: dict) -> None:
+-    claim = session.get("_notif_turn_claim")
++    claim = session.get("_turn_claim")

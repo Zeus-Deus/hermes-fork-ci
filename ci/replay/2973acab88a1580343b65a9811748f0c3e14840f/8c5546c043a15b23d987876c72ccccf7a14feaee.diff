@@ -1,0 +1,38 @@
+diff --git a/apps/docs/content/en/developer-guide/gateway-command-parity.md b/apps/docs/content/en/developer-guide/gateway-command-parity.md
+index f8f7661c4b423f5f2523ab0118b2e74b7261a6e8..0a42dbb1bdd2f6d302db94ba928f83b79ba3a034 100644
+--- a/apps/docs/content/en/developer-guide/gateway-command-parity.md
++++ b/apps/docs/content/en/developer-guide/gateway-command-parity.md
+@@ -29 +29 @@ handler does; `client-local (cli_only)` commands are terminal/UI features of a c
+-92 registry commands: 26 control, 18 read, 48 refused.
++93 registry commands: 26 control, 18 read, 49 refused.
+diff --git a/apps/docs/content/en/reference/settings.md b/apps/docs/content/en/reference/settings.md
+index 4031b210b99dbb4573265106572098938b023f1d..2db6446f5abd74f54ceea77d3720bc8057f1e3c5 100644
+--- a/apps/docs/content/en/reference/settings.md
++++ b/apps/docs/content/en/reference/settings.md
+@@ -630,0 +631 @@ A flag lasts for one launch. API keys and other secrets are variables, not setti
++| `display.cli_footer_tips` | `true` |  |  | [Hermes Agent Configuration](../user-guide/configuration.mdx) |
+@@ -631,0 +633 @@ A flag lasts for one launch. API keys and other secrets are variables, not setti
++| `display.cli_mouse` | `false` |  |  | [Slash Commands Reference](./slash-commands.md) |
+diff --git a/gateway/session_ancillary.py b/gateway/session_ancillary.py
+index 8ea5e9175138422d0ed2a219707d71c4800aa0af..eeff69bfe83d93c87aeb31d3f13031d0b05f3f06 100644
+--- a/gateway/session_ancillary.py
++++ b/gateway/session_ancillary.py
+@@ -859,3 +858,0 @@ def process_snapshot(authority, ref, agent, records, lineage):
+-<<<<<<< ours
+-                 'output_tail': p.output_buffer[-_PROCESS_TAIL_CHARS:]} for p in _owned_locked(registry, keys, owners, home)]
+-=======
+@@ -866,2 +863 @@ def process_snapshot(authority, ref, agent, records, lineage):
+-                for p in _owned_locked(registry, keys, owners)]
+->>>>>>> theirs
++                for p in _owned_locked(registry, keys, owners, home)]
+diff --git a/tests/gateway/test_process_snapshot_contract_fields.py b/tests/gateway/test_process_snapshot_contract_fields.py
+index d33807e77476647b4dda1efa803ea268ad95f134..1e6ab51bec170f9851bda9355bf29c33820b6179 100644
+--- a/tests/gateway/test_process_snapshot_contract_fields.py
++++ b/tests/gateway/test_process_snapshot_contract_fields.py
+@@ -15 +15 @@ def _proc(**overrides):
+-def test_rows_carry_watch_patterns_only_when_set_and_only_declared_fields(monkeypatch):
++def test_rows_carry_watch_patterns_only_when_set_and_only_declared_fields(monkeypatch, tmp_path):
+@@ -23 +23,2 @@ def test_rows_carry_watch_patterns_only_when_set_and_only_declared_fields(monkey
+-    watching, plain = session_ancillary.process_snapshot(None, None, None, [], set())
++    authority = SimpleNamespace(profile_id=str(tmp_path))
++    watching, plain = session_ancillary.process_snapshot(authority, None, None, [], set())

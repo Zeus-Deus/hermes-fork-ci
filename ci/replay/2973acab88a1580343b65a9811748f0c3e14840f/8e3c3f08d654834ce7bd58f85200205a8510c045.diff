@@ -1,0 +1,22 @@
+diff --git a/agent/auxiliary_client.py b/agent/auxiliary_client.py
+index 8d6ae3eddcf10137e71e47a5e4ae4c0916d25bac..40d0205e08e679cdecb1257f09aeae61bf8304c9 100644
+--- a/agent/auxiliary_client.py
++++ b/agent/auxiliary_client.py
+@@ -1447 +1446,0 @@ class _CodexCompletionsAdapter:
+-<<<<<<< ours
+@@ -1452,3 +1450,0 @@ class _CodexCompletionsAdapter:
+-=======
+-            from agent.transports.codex import _cache_scope_from_session_id, _content_cache_key, _default_prompt_cache_retention_for_request
+->>>>>>> theirs
+diff --git a/tests/agent/test_codex_responses_adapter.py b/tests/agent/test_codex_responses_adapter.py
+index 688f2b9e620e8b87c8f206bf5f8d3746260da40f..ac5acceda27dd48a56ae394bb498ef405ae60889 100644
+--- a/tests/agent/test_codex_responses_adapter.py
++++ b/tests/agent/test_codex_responses_adapter.py
+@@ -1200 +1199,0 @@ def test_preflight_accepts_developer_role_and_omitted_instructions():
+-<<<<<<< ours
+@@ -1269 +1268,2 @@ def test_codex_commentary_reaches_the_display_as_it_is_stored(streamed):
+-=======
++
++
+@@ -1319 +1318,0 @@ def test_auxiliary_adapter_top_level_effort_respects_route_vocabulary(base_url,
+->>>>>>> theirs

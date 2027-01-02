@@ -1,0 +1,28 @@
+diff --git a/hermes_cli/inventory.py b/hermes_cli/inventory.py
+index f1dbe3c9587aa332c43bf98324b744023f2c27fc..320b0eff5bca2ac542cfc44f0521fe6874e89b12 100644
+--- a/hermes_cli/inventory.py
++++ b/hermes_cli/inventory.py
+@@ -308 +307,0 @@ def build_model_options_payload(
+-<<<<<<< ours
+@@ -317 +316 @@ def build_model_options_payload(
+-            non_blocking_catalogs=not refresh,
++            non_blocking_catalogs=not refresh, relay_daybreak=relay_daybreak,
+@@ -321,11 +319,0 @@ def build_model_options_payload(
+-=======
+-    payload = build_models_payload(
+-        ctx, explicit_only=bool(explicit_only), include_unconfigured=bool(include_unconfigured),
+-        picker_hints=True, canonical_order=True, pricing=True, pricing_cache_only=not refresh,
+-        capabilities=True, featured=True, for_picker=True, fast_custom_probe=False,
+-        refresh=refresh, probe_custom_providers=refresh, probe_current_custom_provider=not refresh,
+-        non_blocking_catalogs=not refresh, relay_daybreak=relay_daybreak,
+-    )
+-    _apply_limits(payload["providers"])
+-    _apply_usage(payload["providers"], context=ctx)
+->>>>>>> theirs
+@@ -773,3 +761 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-<<<<<<< ours
+-    ``configured_effort`` is the user's ``agent.reasoning_overrides`` level for the model, present only then."""
+-=======
++    ``configured_effort`` is the user's ``agent.reasoning_overrides`` level for the model, present only then.
+@@ -778 +763,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+->>>>>>> theirs

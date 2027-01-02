@@ -83,6 +83,9 @@ RETIRED = {
      '81937069d841f75b512440ac3e314a023301fec8'): 'official keeps side requests out of Persistent',
     ('d8778557d325ba4ad5c7da02ec9717c7e7b72e66', 'c1def060b9024535d38b31a796a7678b2b2dfff9',
      '58438d751a9944c04f41737d53d08b42f18dc1b5'): 'official sends the ordinary effort where Persistent is not offered',
+    # v1.1.3 does the work of these patches itself.
+    ('2973acab88a1580343b65a9811748f0c3e14840f', '7c9cee81aa86ecc823d7f1d9a55830ac9f09da27',
+     '79ca204a3f4a663ae1b252b09f2b9e5b53a2e594'): 'official opens the task list folded on the running task',
 }
 
 

@@ -1,0 +1,1275 @@
+diff --git a/apps/desktop/src/app/chat/composer/floating-target-tabs.test.ts b/apps/desktop/src/app/chat/composer/floating-target-tabs.test.ts
+index 415652a6c2fbf8afcdc1f0ed042d12174e90ead6..60467c760d05aff747ed3240202b09159a564db4 100644
+--- a/apps/desktop/src/app/chat/composer/floating-target-tabs.test.ts
++++ b/apps/desktop/src/app/chat/composer/floating-target-tabs.test.ts
+@@ -91,2 +90,0 @@ describe('session tab keyboard focus ownership', () => {
+-<<<<<<< ours
+-=======
+@@ -121,44 +118,0 @@ describe('session tab keyboard focus ownership', () => {
+-
+-  it('ignores immediate tiny pointermove bounce-back caused by a layout shift, while allowing clicks and deliberate moves', () => {
+-    const mountSurface = (id: string, target: string) => {
+-      const zone = document.createElement('div')
+-      zone.dataset.treeGroup = id
+-      const transcript = document.createElement('div')
+-      transcript.dataset.chatSurface = ''
+-      transcript.dataset.composerSurfaceId = id
+-      const host = document.createElement('div')
+-      host.dataset.composerOwner = id
+-      const editor = document.createElement('div')
+-      editor.dataset.slot = 'composer-rich-input'
+-      editor.tabIndex = -1
+-      host.appendChild(editor)
+-      zone.append(transcript, host)
+-      document.body.appendChild(zone)
+-      unregister.push(registerFloatingComposer(id, { groupId: id, target }))
+-
+-      return { editor, transcript }
+-    }
+-
+-    const left = mountSurface('left', 'main')
+-    const right = mountSurface('right', 'tile:right')
+-
+-    // Initial hover into left, then glide right into right pane.
+-    left.transcript.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 0, clientX: 60, clientY: 100 }))
+-    expect(getActiveComposer('focus')).toBe('main')
+-
+-    right.transcript.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 0, clientX: 120, clientY: 100 }))
+-    expect(getActiveComposer('focus')).toBe('tile:right')
+-
+-    // Simulate a layout shift moving `left` back under the pointer: a 2px tremor must NOT ping-pong back to `left`.
+-    left.transcript.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 0, clientX: 118, clientY: 100 }))
+-    expect(getActiveComposer('focus')).toBe('tile:right')
+-
+-    // Deliberate travel (>= 24px) into `left` switches immediately.
+-    left.transcript.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 0, clientX: 80, clientY: 100 }))
+-    expect(getActiveComposer('focus')).toBe('main')
+-
+-    // A click (`pointerdown`) always switches immediately regardless of distance.
+-    right.transcript.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, buttons: 1, clientX: 82, clientY: 100 }))
+-    expect(getActiveComposer('focus')).toBe('tile:right')
+-  })
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/composer/hooks/use-composer-draft.test.tsx b/apps/desktop/src/app/chat/composer/hooks/use-composer-draft.test.tsx
+index fa7e9c84d80bf2f1aabbe57650beb05892f48bce..edafc32e8ca814fc2a888aae8d92f15137cf584c 100644
+--- a/apps/desktop/src/app/chat/composer/hooks/use-composer-draft.test.tsx
++++ b/apps/desktop/src/app/chat/composer/hooks/use-composer-draft.test.tsx
+@@ -94 +93,0 @@ describe('useComposerDraft — attachment scope stays coherent with the committe
+-<<<<<<< ours
+@@ -139 +138,2 @@ describe('useComposerDraft — attachment scope stays coherent with the committe
+-=======
++  })
++
+@@ -157 +156,0 @@ describe('useComposerDraft — attachment scope stays coherent with the committe
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/composer/status-stack/index.tsx b/apps/desktop/src/app/chat/composer/status-stack/index.tsx
+index bda8cf1ec290e58e557b3f8d51ee7dbdef6ac3b6..669fa4e12a107130abe3f7898aef61cedf40df2c 100644
+--- a/apps/desktop/src/app/chat/composer/status-stack/index.tsx
++++ b/apps/desktop/src/app/chat/composer/status-stack/index.tsx
+@@ -289 +289 @@ export function ComposerStatusStack({ onSubmit, queue, sessionId: runtimeId }: C
+-        interactive={Boolean(actionSessionId)}
++        interactive={Boolean(sessionId)}
+@@ -313 +312,0 @@ export function ComposerStatusStack({ onSubmit, queue, sessionId: runtimeId }: C
+-<<<<<<< ours
+@@ -315,12 +313,0 @@ export function ComposerStatusStack({ onSubmit, queue, sessionId: runtimeId }: C
+-=======
+-          {group.items.map(item => (
+-            <StatusItemRow
+-              interactive={Boolean(sessionId)}
+-              item={item}
+-              key={item.id}
+-              onDismiss={onDismissStatus}
+-              onOpen={() => openSubagent(item)}
+-              onStop={onStopStatus}
+-            />
+-          ))}
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/index.tsx b/apps/desktop/src/app/chat/index.tsx
+index 14c2badd28afab7516043a206967e59fbaf65676..bd2930c49aeb5e89a7f56393340871d51090042e 100644
+--- a/apps/desktop/src/app/chat/index.tsx
++++ b/apps/desktop/src/app/chat/index.tsx
+@@ -332 +331,0 @@ export function ChatRuntimeBoundary({
+-<<<<<<< ours
+@@ -334,25 +332,0 @@ export function ChatRuntimeBoundary({
+-  const connection = useStore($connection)
+-  const activeProfile = useStore($activeGatewayProfile)
+-  const connectionId = connection?.connectionId || (connection?.mode === 'local' ? 'local' : '')
+-
+-  const hintedOwner = storedId
+-    ? getSessionOwnerHint(storedId, connectionId ? { connectionId, profile: activeProfile } : undefined)
+-    : undefined
+-
+-  // The route is the user's own navigation: when it names the session this
+-  // surface is mounting, its owner outranks list rows and hints. A chat opened
+-  // from another profile keeps the active gateway profile, and its row may not
+-  // be in the loaded page yet (or at all, for a hidden chat), so without this
+-  // the composer would keep naming the previously selected profile.
+-  const { connectionId: ownerConnection, profile: ownerProfile } = chatOwnerRoute(routeOwner, hintedOwner)
+-
+-  const tailProfile = useMemo(
+-    () => (ownerProfile ? { connectionId: ownerConnection, profile: ownerProfile } : undefined),
+-    [ownerConnection, ownerProfile]
+-  )
+-
+-  // A main-pane chat can keep the active profile while belonging to another
+-  // agent. Publish that chat's owner as a matched pair for naming and voice
+-  // playback; a tile's scope already names its owner and is kept as is.
+-  const parentScope = useComposerScope()
+-  const resumedOwner = useResumedChatOwner(runtimeId, storedId)
+@@ -360,2 +333,0 @@ export function ChatRuntimeBoundary({
+-  const chatScope = useChatAgentScope(
+-=======
+@@ -364 +335,0 @@ export function ChatRuntimeBoundary({
+->>>>>>> theirs
+@@ -650 +620,0 @@ function sessionHasHistory(sessions: ReturnType<typeof $sessions.get>, id: null
+-<<<<<<< ours
+@@ -656 +626 @@ const surfaceAttention = (groupId: null | string, focused: boolean, hovered: boo
+-=======
++
+@@ -681 +650,0 @@ function PrimarySwitchIndicator() {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/session-tile.tsx b/apps/desktop/src/app/chat/session-tile.tsx
+index 19aae5e975749b61ff76e281ddf5ab66463fb67a..4091bdb166308c362a995a6058bc2afef966bfa0 100644
+--- a/apps/desktop/src/app/chat/session-tile.tsx
++++ b/apps/desktop/src/app/chat/session-tile.tsx
+@@ -78 +78 @@ import { requestForSessionProfile, type SessionOwnerRoute } from '@/store/sessio
+-import { sessionRowForOwner, sessionRowMatchesOwner } from '@/store/session-row-owner'
++import { sessionRowMatchesOwner } from '@/store/session-row-owner'
+@@ -967,2 +967,3 @@ export function SessionTilePane({ storedSessionId }: { storedSessionId: string }
+-// slices. Index once per change, preserving the first match (including a
+-// lineage alias) and the existing recents → cron → messaging → stub priority.
++// slices. Index once per change, keeping every row an id names (a lineage alias
++// and another owner's copy included) in the existing recents → cron → messaging
++// → stub order.
+@@ -970 +971 @@ function indexTileRows(rows: readonly SessionInfo[]) {
+-  const index = new Map<string, SessionInfo>()
++  const index = new Map<string, SessionInfo[]>()
+@@ -973,3 +974,11 @@ function indexTileRows(rows: readonly SessionInfo[]) {
+-    for (const id of [row.id, row._lineage_root_id, ...(row._lineage_ids ?? [])]) {
+-      if (id && !index.has(id)) {
+-        index.set(id, row)
++    for (const id of new Set([row.id, row._lineage_root_id, ...(row._lineage_ids ?? [])])) {
++      if (!id) {
++        continue
++      }
++
++      const named = index.get(id)
++
++      if (named) {
++        named.push(row)
++      } else {
++        index.set(id, [row])
+@@ -1023,3 +1032,3 @@ export function tileStoredRow(storedSessionId: string): SessionInfo | undefined
+-<<<<<<< ours
+-  const match = (s: SessionInfo) => sessionMatchesStoredId(s, storedSessionId)
+-  const rows = ownerLookupSessionRows()
++  const rows = $sidebarTileRows.get().get(storedSessionId) ?? []
++  const projectRows = () => $projectTileRows.get().get(storedSessionId) ?? []
++  const tile = $tilesById.get().get(storedSessionId)
+@@ -1028,13 +1037 @@ export function tileStoredRow(storedSessionId: string): SessionInfo | undefined
+-  const owner = tileOwnerRoute($sessionTiles.get(), rows, storedSessionId)
+-  const projectRows = $projectTree
+-    .get()
+-    .flatMap(p => [
+-      ...p.repos.flatMap(r => r.groups.flatMap(g => g.sessions)),
+-      ...(p.previewSessions ?? []),
+-      ...(p.shelfSessions ?? [])
+-    ])
+-  const owned = sessionRowForOwner(storedSessionId, owner)
+-
+-  if (owned) {
+-    return owned
+-  }
++  const owner = tileOwnerRoute(tile ? [tile] : [], rows, storedSessionId)
+@@ -1045 +1042,3 @@ export function tileStoredRow(storedSessionId: string): SessionInfo | undefined
+-    return projectRows.find(candidate => match(candidate) && sessionRowMatchesOwner(candidate, owner))
++    const owned = (row: SessionInfo) => sessionRowMatchesOwner(row, owner)
++
++    return rows.find(owned) ?? projectRows().find(owned)
+@@ -1048,4 +1047 @@ export function tileStoredRow(storedSessionId: string): SessionInfo | undefined
+-  return rows.find(match) ?? projectRows.find(match)
+-=======
+-  return $sidebarTileRows.get().get(storedSessionId) ?? $projectTileRows.get().get(storedSessionId)
+->>>>>>> theirs
++  return rows[0] ?? projectRows()[0]
+@@ -1171 +1166,0 @@ export function startTileBackendIdentityGuard(activeConnection = () => $connecti
+-<<<<<<< ours
+@@ -1173,4 +1167,0 @@ export function tileTitle(storedSessionId: string, stored = tileStoredRow(stored
+-  const explicit = $sessionTiles.get().find(tile => tile.storedSessionId === storedSessionId)?.workspaceTabTitle
+-=======
+-export function tileTitle(storedSessionId: string): string {
+-  const stored = tileStoredRow(storedSessionId)
+@@ -1178 +1168,0 @@ export function tileTitle(storedSessionId: string): string {
+->>>>>>> theirs
+@@ -1223,9 +1213 @@ function tileCaption(storedSessionId: string): string {
+-<<<<<<< ours
+-  return workspaceOwnerTitle(
+-    tileTitle(storedSessionId),
+-    $sessionTiles.get().find(tile => tile.storedSessionId === storedSessionId),
+-    storedSessionId
+-  )
+-=======
+-  return workspaceOwnerTitle(tileTitle(storedSessionId), $tilesById.get().get(storedSessionId))
+->>>>>>> theirs
++  return workspaceOwnerTitle(tileTitle(storedSessionId), $tilesById.get().get(storedSessionId), storedSessionId)
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.test.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.test.tsx
+index 3e2cacf17a2884825cd2e1fca61f2b3f68d2f66e..900896810b4f1114e5b5f0221324394077b1b9bb 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.test.tsx
+@@ -38,3 +38,3 @@ function Sidebar({ selected }: { selected: boolean }) {
+-function mount(rowTop: number) {
+-  // The shared jsdom observer is inert. Deliver the initial layout explicitly,
+-  // and stop delivering it as soon as the reader takes over scrolling.
++/** The shared jsdom observer is inert. Deliver the list's initial layout explicitly,
++ *  and stop delivering it as soon as the reader takes over scrolling. */
++function stubLayout() {
+@@ -48 +48 @@ function mount(rowTop: number) {
+-        if (target === list) {
++        if (target.matches('.portal-section-scroll')) {
+@@ -57,0 +58,6 @@ function mount(rowTop: number) {
++
++  return () => resize?.()
++}
++
++function mount(rowTop: number) {
++  const layout = stubLayout()
+@@ -63 +69 @@ function mount(rowTop: number) {
+-    layout: () => resize?.(),
++    layout,
+@@ -91 +97,19 @@ it('leaves the list where it is when the selected row is already visible', () =>
+-<<<<<<< ours
++it('waits for the sidebar layout rather than flushing the incoming transcript on agent selection', () => {
++  const { layout, list, outer, select } = mount(500)
++  const style = vi.spyOn(window, 'getComputedStyle')
++  const measure = vi.spyOn(list, 'getBoundingClientRect')
++
++  select()
++  expect(style).not.toHaveBeenCalledWith(list)
++  expect(measure).not.toHaveBeenCalled()
++
++  layout()
++  expect(list.scrollTop).toBe(370)
++  expect(outer.scrollTop).toBe(0)
++
++  list.dispatchEvent(new Event('wheel'))
++  list.scrollTop = 90
++  layout()
++  expect(list.scrollTop).toBe(90)
++})
++
+@@ -96 +120 @@ function mountAgentWithChat(chatTop: number, scrolledTo: number) {
+-      <div data-testid="list" style={{ overflowY: 'auto' }}>
++      <div className="portal-section-scroll" data-testid="list" style={{ overflowY: 'auto' }}>
+@@ -106,0 +131 @@ function mountAgentWithChat(chatTop: number, scrolledTo: number) {
++  const layout = stubLayout()
+@@ -113 +138,7 @@ function mountAgentWithChat(chatTop: number, scrolledTo: number) {
+-  return { list, openChat: () => view.rerender(<Card open />) }
++  return {
++    list,
++    openChat: () => {
++      view.rerender(<Card open />)
++      layout()
++    }
++  }
+@@ -134,19 +164,0 @@ it('goes to the opened chat, not the agent row, when it was opened from elsewher
+-=======
+-it('waits for the sidebar layout rather than flushing the incoming transcript on agent selection', () => {
+-  const { layout, list, outer, select } = mount(500)
+-  const style = vi.spyOn(window, 'getComputedStyle')
+-  const measure = vi.spyOn(list, 'getBoundingClientRect')
+-
+-  select()
+-  expect(style).not.toHaveBeenCalledWith(list)
+-  expect(measure).not.toHaveBeenCalled()
+-
+-  layout()
+-  expect(list.scrollTop).toBe(370)
+-  expect(outer.scrollTop).toBe(0)
+-
+-  list.dispatchEvent(new Event('wheel'))
+-  list.scrollTop = 90
+-  layout()
+-  expect(list.scrollTop).toBe(90)
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
+index abf57c04b1f0400ad67f8b07f757d7f4cdc11107..b674893e37d06f4fcfd5b0351b8b2c0aca6e9cc7 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
+@@ -59 +58,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+-<<<<<<< ours
+@@ -62,4 +60,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+-    reveal()
+-
+-=======
+->>>>>>> theirs
+@@ -67 +62 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+-      revealInScroller(el, scroller)
++      reveal()
+@@ -72,3 +66,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+-<<<<<<< ours
+-    const follow = new ResizeObserver(reveal)
+-=======
+@@ -77,2 +69 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+-    const follow = new ResizeObserver(() => revealInScroller(el, scroller))
+->>>>>>> theirs
++    const follow = new ResizeObserver(reveal)
+diff --git a/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx b/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
+index 44d93a518ec3d44549dc92e2efce0de5f0ed3fad..606d36cc2512e112b28543cc085ee997d1922396 100644
+--- a/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
++++ b/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
+@@ -7,0 +8 @@ import {
++  type RefObject,
+@@ -15 +16 @@ import {
+-import { useLocation, useNavigate } from 'react-router'
++import { type NavigateFunction, useLocation } from 'react-router'
+@@ -64 +64,0 @@ import {
+-<<<<<<< ours
+@@ -66 +65,0 @@ import {
+-=======
+@@ -68 +66,0 @@ import {
+->>>>>>> theirs
+@@ -87,0 +86 @@ import { $openSheet } from '../../shell/shell-sheet'
++import { useStableNavigateSource } from '../../stable-navigate'
+@@ -844,0 +844,3 @@ interface NavigationRailProps extends SimplifiedGlobalNavProps {
++  /** The route shows a chat, whatever the highlight says. */
++  chatRoute: boolean
++  navigate: NavigateFunction
+@@ -846,0 +849 @@ interface NavigationRailProps extends SimplifiedGlobalNavProps {
++  returnToChat: RefObject<ChatReturn | null>
+@@ -857 +860,3 @@ export function SimplifiedGlobalNav(props: SimplifiedGlobalNavProps) {
+-  const { pathname, search } = useLocation()
++  const { pathname, search, hash } = useLocation()
++  const navigate = useStableNavigateSource()
++  const returnToChat = useRef<ChatReturn | null>(null)
+@@ -869 +874,23 @@ export function SimplifiedGlobalNav(props: SimplifiedGlobalNavProps) {
+-  return <NavigationRail {...props} pluginPages={pluginPages} pluginPath={pluginPath} view={view} />
++  // Remember the chat the chat route names; a page fronts the workspace without changing it, so
++  // leaving the route is not when the chat should be captured.
++  useLayoutEffect(() => {
++    if (routeView === 'chat') {
++      returnToChat.current = rememberChat(pathname, search, hash)
++    }
++  }, [routeView, pathname, search, hash])
++
++  // What is in front can move without this component rendering (a sidebar click, a split drag), and
++  // a deep link can open a page before any main chat was shown: follow the stores, not renders.
++  useEffect(() => trackChatReturn(returnToChat), [])
++
++  return (
++    <NavigationRail
++      {...props}
++      chatRoute={routeView === 'chat'}
++      navigate={navigate}
++      pluginPages={pluginPages}
++      pluginPath={pluginPath}
++      returnToChat={returnToChat}
++      view={view}
++    />
++  )
+@@ -875,0 +903 @@ const NavigationRail = memo(function NavigationRail({
++  chatRoute,
+@@ -877,0 +906 @@ const NavigationRail = memo(function NavigationRail({
++  navigate,
+@@ -879,0 +909 @@ const NavigationRail = memo(function NavigationRail({
++  returnToChat,
+@@ -883,10 +912,0 @@ const NavigationRail = memo(function NavigationRail({
+-<<<<<<< ours
+-  const { pathname, search, hash } = useLocation()
+-  const navigate = useNavigate()
+-  const returnToChat = useRef<null | ChatReturn>(null)
+-  const focusedSessionIsTile = useStore($focusedSessionIsTile)
+-  // Chats goes to the main chat's route, never a tile's: the route names the main chat, so a focused
+-  // tile returns to the layout it sits in instead of being pulled into the main pane.
+-  const sessionId = useStore($selectedStoredSessionId)
+-=======
+->>>>>>> theirs
+@@ -1060,12 +1079,0 @@ const NavigationRail = memo(function NavigationRail({
+-  // Remember the chat the chat route names; a page fronts the workspace without changing it, so
+-  // leaving the route is not when the chat should be captured.
+-  useLayoutEffect(() => {
+-    if (routeView === 'chat') {
+-      returnToChat.current = rememberChat(pathname, search, hash)
+-    }
+-  }, [routeView, pathname, search, hash])
+-
+-  // What is in front can move without this component rendering (a sidebar click, a split drag), and
+-  // a deep link can open a page before any main chat was shown: follow the stores, not renders.
+-  useEffect(() => trackChatReturn(returnToChat), [])
+-
+@@ -1083 +1090,0 @@ const NavigationRail = memo(function NavigationRail({
+-<<<<<<< ours
+@@ -1087 +1094,5 @@ const NavigationRail = memo(function NavigationRail({
+-          const route = back.route ?? item.route
++          // Else the main chat's route, never a tile's: the route names the main chat, so a focused
++          // tile returns to the layout it sits in instead of being pulled into the main pane. Its id
++          // matters only on activation, not on every selection change.
++          const sessionId = $selectedStoredSessionId.get()
++          const route = back.route ?? (sessionId ? sessionRoute(sessionId) : item.route)
+@@ -1109,6 +1119,0 @@ const NavigationRail = memo(function NavigationRail({
+-=======
+-        // Chats returns to the main route, never a focused tile's. Its id
+-        // matters only on activation, not on every selection change.
+-        const sessionId = item.area === 'chat' && $selectedStoredSessionId.get()
+-        onNavigate(sessionId ? { ...item, route: sessionRoute(sessionId) } : item)
+->>>>>>> theirs
+@@ -1118 +1123 @@ const NavigationRail = memo(function NavigationRail({
+-      panel={panelFor(item.area, item.area === 'chat' ? routeView === 'chat' : item.active)}
++      panel={panelFor(item.area, item.area === 'chat' ? chatRoute : item.active)}
+diff --git a/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx b/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
+index 9d8d869d77b7ca45c707a6851b6e493eedad8391..48b929f7ba71b820c358e22796767e564b58b372 100644
+--- a/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
++++ b/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
+@@ -912,6 +911,0 @@ function StoredSessionRow({
+-<<<<<<< ours
+-  // The Pinned section never lists an archived chat, so only its own flag tells it is pinned.
+-  const pinned = props.pinnedIds.has(sessionRowKey(row)) || Boolean(row.archived && row.pinned)
+-  const ambiguous = props.ambiguousIds.has(row.id)
+-=======
+->>>>>>> theirs
+@@ -1407,0 +1402,2 @@ export function SimplifiedSessionList({
++  // The Pinned section never lists an archived chat, so only its own flag tells it is pinned.
++  const showsPinned = (row: SessionInfo) => isPinned(row) || Boolean(row.archived && row.pinned)
+@@ -1591 +1586,0 @@ export function SimplifiedSessionList({
+-<<<<<<< ours
+@@ -1593,4 +1588 @@ export function SimplifiedSessionList({
+-=======
+-          onMove={rowSortable ? moveRow : undefined}
+-          pinned={isPinned(cluster.parent)}
+->>>>>>> theirs
++          pinned={showsPinned(cluster.parent)}
+@@ -1622 +1614 @@ export function SimplifiedSessionList({
+-                pinned={isPinned(branch)}
++                pinned={showsPinned(branch)}
+diff --git a/apps/desktop/src/app/redesign/portal-conversation-header.tsx b/apps/desktop/src/app/redesign/portal-conversation-header.tsx
+index ebffc59f868c6ab0c95ca9ba4cdb9c2731378018..284fad2f0ed6b975e03b1c67323695354cbc9411 100644
+--- a/apps/desktop/src/app/redesign/portal-conversation-header.tsx
++++ b/apps/desktop/src/app/redesign/portal-conversation-header.tsx
+@@ -2 +1,0 @@ import { useStore } from '@nanostores/react'
+-<<<<<<< ours
+@@ -8 +7 @@ import { toggleTerminalPane } from '@/app/right-sidebar/terminal/reveal-focus'
+-import { $workspaceIsPage, appViewForPath, isOverlayView } from '@/app/routes'
++import { $workspaceIsPage } from '@/app/routes'
+@@ -10,8 +8,0 @@ import { settingsEntryRoute } from '@/app/settings/last-page'
+-=======
+-import { useCallback } from 'react'
+-import { useNavigate } from 'react-router'
+-
+-import { hudTargetSessionId } from '@/app/hud/handoff'
+-import { toggleTerminalPane } from '@/app/right-sidebar/terminal/reveal-focus'
+-import { $workspaceIsPage, SETTINGS_ROUTE } from '@/app/routes'
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/redesign/portal-shell.css b/apps/desktop/src/app/redesign/portal-shell.css
+index 42279f2ef4da6e8a4a2780ce04e286fab04ddd2b..7bf93e5ba663c5391939e6ae78491cf3b87fef17 100644
+--- a/apps/desktop/src/app/redesign/portal-shell.css
++++ b/apps/desktop/src/app/redesign/portal-shell.css
+@@ -1491 +1490,0 @@ html[data-hermes-desktop-host='browser']:root[data-shell='portal'] [data-slot='g
+-<<<<<<< ours
+@@ -1499,8 +1497,0 @@ html[data-hermes-desktop-host='browser']:root[data-shell='portal'] [data-slot='g
+-=======
+-/* A session tile uses the same track as the primary chat. Otherwise selecting
+-   the first tile resizes every tab to its title and moves the next hit target. */
+-:root[data-shell='portal']
+-  [data-tree-group]:is([data-zone-kind='workspace'], [data-zone-kind='session-tile'])
+-  > [data-panel-header]
+-  [role='tab'] {
+->>>>>>> theirs
+@@ -1515 +1506 @@ html[data-hermes-desktop-host='browser']:root[data-shell='portal'] [data-slot='g
+-  [data-tree-group]:is([data-zone-kind='workspace'], [data-zone-kind='session-tile'])
++  [data-tree-group][data-workspace-tabs]
+diff --git a/apps/desktop/src/app/session/hooks/use-route-resume.ts b/apps/desktop/src/app/session/hooks/use-route-resume.ts
+index 24ec911dca49bd19c0ccfda7bc8365fca8501b60..c007267697effb8fd03c84b9a497f288c46dfafe 100644
+--- a/apps/desktop/src/app/session/hooks/use-route-resume.ts
++++ b/apps/desktop/src/app/session/hooks/use-route-resume.ts
+@@ -205,3 +205 @@ function reconcileResumeVisit(
+-<<<<<<< ours
+-  returning: boolean
+-=======
++  returning: boolean,
+@@ -209 +206,0 @@ function reconcileResumeVisit(
+->>>>>>> theirs
+@@ -698,3 +695 @@ export function useRouteResume({
+-<<<<<<< ours
+-      returnsToChat(lastChatRef, `${locationPathname}\0${currentRouteOwnerKey}`, historyTraversal)
+-=======
++      returnsToChat(lastChatRef, `${locationPathname}\0${currentRouteOwnerKey}`, historyTraversal),
+@@ -702 +696,0 @@ export function useRouteResume({
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+index 309c75cdcd45cce7fdb99d2adaaf561dd139ef8a..1d388f5f7575d490db0372d56754f36435949dfc 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+@@ -254 +253,0 @@ import {
+-<<<<<<< ours
+@@ -256,3 +254,0 @@ import { applyWarmEntryMessages, bindableAtEntry, resolveWarmPaintMessages, show
+-=======
+-import { applyWarmEntryMessages, readyLiveResumeRow, resolveWarmPaintMessages } from './warm-resume'
+->>>>>>> theirs
+@@ -1295 +1290,0 @@ export function useSessionActions({
+-<<<<<<< ours
+@@ -1305,26 +1299,0 @@ export function useSessionActions({
+-=======
+-      const ready = readyLiveResumeRow(warmPaintMessages ? warmAtEntry?.state : undefined, capturedOwner, options?.authoritativeSnapshot)
+-      const storedForProfile = ready ?? (await resolveStoredSession(storedSessionId, ownerRoute))
+-      const sessionProfile = storedForProfile?.profile
+-
+-      if (!isCurrentResume()) {
+-        return
+-      }
+-
+-      const { resolvedConnectionId, sessionOwner } = resolveResumeOwner(
+-        ownerRoute,
+-        storedForProfile,
+-        ambientConnectionId
+-      )
+-
+-      rememberResolvedResumeOwner(storedSessionId, ownerRoute, storedForProfile, sessionOwner)
+-
+-      const sessionRestScope = transcriptRestScope(ownerRoute, storedForProfile, ambientConnectionId)
+-      provisional.paint(sessionRestScope)
+-
+-      if (ready) {
+-        closeEarlyReadPaint()
+-      } else {
+-        await openResumeGateway(resolvedConnectionId, ownerRoute, sessionProfile).finally(closeEarlyReadPaint)
+-      }
+->>>>>>> theirs
+@@ -1733,2 +1702,2 @@ export function useSessionActions({
+-                  // Only the latest cache can establish coverage of live tool
+-                  // calls. Do not retry against the older activation snapshot.
++                  // `null` does not depend on `previous`; retrying the live-turn
++                  // reconcile inside the fallback would return `null` again.
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/live-turn-remainder.test.ts b/apps/desktop/src/app/session/hooks/use-session-actions/live-turn-remainder.test.ts
+index eb0dc77b1aa87552bcabb91b709626c9ad7a17d1..ff314b29ecb8ea2cc4f3faff38c41eeebf9f51f3 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/live-turn-remainder.test.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/live-turn-remainder.test.ts
+@@ -4 +3,0 @@ import { type ChatMessage, chatMessageText, toChatMessages } from '@/lib/chat-me
+-import { upsertToolPart } from '@/lib/chat-messages/tool-parts'
+@@ -9 +7,0 @@ import { reconcilePersistedLiveTurn } from './persisted-live-turn'
+-import { reconcileAuthoritativeMessages } from './resume-reconcile'
+@@ -38,72 +35,0 @@ it('publishes a newly hydrated edit preview, but reuses an unchanged preview on
+-it('keeps only the live suffix when a warm resume omits inflight but history already has both edits', () => {
+-  const prompt = 'Update the files'
+-  const ids = ['edit-a', 'edit-b']
+-  const pending = { id: 'publish', content: 'Publish', status: 'pending' }
+-  const active = { id: 'check', content: 'Check the files', status: 'in_progress' }
+-  // The gateway moves an active task ahead of a pending placeholder in its
+-  // result, not in the tool arguments saved with this assistant occurrence.
+-  const args = { todos: [pending, active] }
+-  const todos = [active, pending]
+-  const rows: SessionMessage[] = [
+-    { id: 1, role: 'user', content: prompt },
+-    {
+-      id: 2,
+-      role: 'assistant',
+-      content: '',
+-      tool_calls: [{ id: 'plan', type: 'function', function: { name: 'todo_list', arguments: JSON.stringify(args) } }]
+-    },
+-    { id: 3, role: 'tool', tool_call_id: 'plan', name: 'todo_list', content: JSON.stringify({ todos }) },
+-    {
+-      id: 4,
+-      role: 'assistant',
+-      content: 'Editing.',
+-      tool_calls: ids.map(id => ({ id, type: 'function', function: { name: 'write_file', arguments: '{}' } }))
+-    },
+-    ...ids.map((id, i) => ({
+-      id: 5 + i,
+-      role: 'tool' as const,
+-      tool_call_id: id,
+-      name: 'write_file',
+-      content: '{}',
+-      display_metadata: { tool_result_metadata: { inline_diff: `+${id}` } }
+-    }))
+-  ]
+-  const edits = ids.map(toolCallId => ({
+-    type: 'tool-call' as const,
+-    toolCallId,
+-    toolName: 'write_file',
+-    args: {},
+-    argsText: '{}',
+-    result: '{}'
+-  }))
+-  const tail = assistant('assistant-stream-live', '', {
+-    pending: true,
+-    parts: [...edits, { type: 'text', text: 'Still running.' }]
+-  })
+-  const user: ChatMessage = { id: 'user-local', role: 'user', parts: [{ type: 'text', text: prompt }] }
+-  const plan = upsertToolPart(
+-    [],
+-    { name: 'todo_list', tool_id: 'plan', args, context: 'Tasks', todos, result: JSON.stringify({ todos }) },
+-    'complete'
+-  )
+-  const previous = [user, assistant('plan', '', { parts: plan }), assistant('assistant-interim', 'Editing.'), tail]
+-  let next = previous
+-
+-  for (let visit = 0; visit < 3; visit++) {
+-    next = reconcileAuthoritativeMessages(rows, next, { session_id: 'runtime' })
+-    const calls = next.flatMap(message => message.parts.filter(part => part.type === 'tool-call'))
+-    expect(calls.map(call => call.toolCallId)).toEqual(['plan', ...ids])
+-    expect(calls.slice(1).map(call => call.toolResultMetadata?.inline_diff)).toEqual(['+edit-a', '+edit-b'])
+-    expect(next.at(-1)).toMatchObject({ id: tail.id, pending: true, parts: [{ type: 'text', text: 'Still running.' }] })
+-  }
+-
+-  // Matching prose and even matching tool ids can belong to a newer turn.
+-  const newer = [{ ...user, rowId: 10 }, ...previous.slice(1)]
+-  expect(reconcilePersistedLiveTurn(toChatMessages(rows), newer, rows, { session_id: 'runtime' })).toBeNull()
+-
+-  // An optimistic prompt does not yet have a row id to disambiguate a retry.
+-  const otherEdit = { ...edits[0], args: { path: 'other.py' }, argsText: '{"path":"other.py"}' }
+-  const retry = [...previous.slice(0, -1), { ...tail, parts: [otherEdit, ...tail.parts.slice(1)] }]
+-  expect(reconcilePersistedLiveTurn(toChatMessages(rows), retry, rows, { session_id: 'runtime' })).toBeNull()
+-})
+-
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/persisted-live-turn.ts b/apps/desktop/src/app/session/hooks/use-session-actions/persisted-live-turn.ts
+index 4ec3aeedbae7e24e4a5d443a37b4c37c131b76e3..46d39afd7651c1c70bb1ec7090eca5e1cdb701e8 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/persisted-live-turn.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/persisted-live-turn.ts
+@@ -13 +12,0 @@ import { withoutCoveredAssistantPrefix } from '@/lib/chat-messages/coverage'
+-import { matchesCallArguments } from '@/lib/chat-messages/tool-parts'
+@@ -298 +296,0 @@ function snapshotIntervals(inflight: NonNullable<SessionResumeResult['inflight']
+-<<<<<<< ours
+@@ -402,116 +399,0 @@ function reconcileTruncatedTurn(
+-=======
+-/** A reused runtime can return no inflight projection. The REST page folds
+- * completed calls into one row, but the latest live bubble starts with those
+- * same calls followed by the still-streaming answer. Subtract only a proven
+- * prefix of that occurrence, never an id found elsewhere in the history. */
+-function reconcileUnprojectedTurn(messages: ChatMessage[], previous: ChatMessage[], rows: SessionMessage[]) {
+-  const live = previous.at(-1)
+-
+-  if (!live?.pending || live.role !== 'assistant' || live.interim || live.parts[0]?.type !== 'tool-call') {
+-    return null
+-  }
+-
+-  const start = rows.findLastIndex(row => row.role === 'user')
+-  const localStart = previous.findLastIndex(message => message.role === 'user')
+-  const prompt = previous[localStart]
+-
+-  if (!prompt || start < 0 || rows[start].display_kind === 'steer') {
+-    return null
+-  }
+-
+-  const id = rowId(rows[start])
+-  const matchingPrompt =
+-    prompt.rowId !== undefined
+-      ? prompt.rowId === id
+-      : prompt.id.startsWith('user-') && !previous.some(row => row.rowId === id)
+-
+-  if (!matchingPrompt || userText(chatMessageText(prompt)) !== userText(String(rows[start].content ?? ''))) {
+-    return null
+-  }
+-
+-  const turn = candidateTurn(rows, messages, start, [])
+-  if (!turn) {
+-    return null
+-  }
+-
+-  const local = previous.slice(localStart + 1)
+-  const remainder = withoutCoveredAssistantPrefix(turn.messages, local)
+-  const tail = remainder[0]
+-  if (remainder.length !== 1 || tail.id !== live.id || tail.parts.length === live.parts.length) {
+-    return null
+-  }
+-
+-  const storedParts = turn.messages.flatMap(message => message.parts)
+-  const consumed = local.reduce((count, row) => count + row.parts.length, 0) - tail.parts.length
+-  if (consumed !== storedParts.length || !coversCompletedTools(storedParts, local)) {
+-    return null
+-  }
+-
+-  const prefix = reconcileDurableHistory(messages.slice(0, turn.start + 1), previous.slice(0, localStart + 1))
+-
+-  return [...prefix, ...turn.messages, tail]
+-}
+-
+-function coversCompletedTools(stored: ChatMessage['parts'], local: ChatMessage[]) {
+-  const previous = local.flatMap(message => message.parts)
+-
+-  return stored.every((part, index) => {
+-    if (part.type !== 'tool-call') {
+-      return true
+-    }
+-
+-    const prior = previous[index]
+-
+-    return (
+-      prior.type === 'tool-call' &&
+-      prior.toolName === part.toolName &&
+-      Object.hasOwn(part, 'result') &&
+-      Object.hasOwn(prior, 'result') &&
+-      part.args !== undefined &&
+-      matchesCallArguments(prior.args, part.args) &&
+-      (!prior.toolResultMetadata?.inline_diff ||
+-        part.toolResultMetadata?.inline_diff === prior.toolResultMetadata.inline_diff)
+-    )
+-  })
+-}
+-
+-function localTurnStart(previous: ChatMessage[], turn: PersistedTurn) {
+-  const index = previous.findIndex(message => message.role === 'user' && message.rowId === turn.prompt.rowId)
+-
+-  if (index >= 0) {
+-    return index
+-  }
+-
+-  const tools = new Set(
+-    turn.messages.flatMap(message =>
+-      message.parts.flatMap(part => (part.type === 'tool-call' ? [part.toolCallId] : []))
+-    )
+-  )
+-
+-  // Optimistic prompt rows have no durable id yet. Shared tool identity after
+-  // the matching prompt can anchor the turn, never the prompt text alone.
+-  return previous.findLastIndex(
+-    (message, at) =>
+-      message.role === 'user' &&
+-      userText(chatMessageText(message)) === userText(chatMessageText(turn.prompt)) &&
+-      previous
+-        .slice(at + 1)
+-        .some(row => row.parts.some(part => part.type === 'tool-call' && tools.has(part.toolCallId)))
+-  )
+-}
+-
+-// The anchored turn has one next-turn queue slot. Refresh its projection
+-// in place; equal correction/optimistic user text is a different occurrence.
+-function projectQueuedUser(result: ChatMessage[], turnStart: number, sessionId: string, text: string) {
+-  const id = `user-queued-${sessionId}`
+-  const queuedIndex = result.findIndex(
+-    (message, index) => index >= turnStart && message.role === 'user' && message.id === id
+-  )
+-  const parts = [textPart(text)]
+-
+-  if (queuedIndex >= 0) {
+-    result[queuedIndex] = { ...result[queuedIndex], parts }
+-  } else {
+-    result.push({ id, role: 'user', parts })
+-  }
+->>>>>>> theirs
+@@ -532,4 +413,0 @@ export function reconcilePersistedLiveTurn(
+-  if (!inflight && !projection.queued) {
+-    return reconcileUnprojectedTurn(messages, previous, rows)
+-  }
+-
+@@ -561 +438,0 @@ export function reconcilePersistedLiveTurn(
+-<<<<<<< ours
+@@ -564,3 +440,0 @@ export function reconcilePersistedLiveTurn(
+-=======
+-  const localStart = localTurnStart(previous, turn)
+->>>>>>> theirs
+@@ -646 +520,15 @@ export function reconcilePersistedLiveTurn(
+-    projectQueuedUser(result, turnStart, projection.session_id, projection.queued.user)
++    const id = `user-queued-${projection.session_id}`
++
++    const queuedIndex = result.findIndex(
++      (message, index) => index >= turnStart && message.role === 'user' && message.id === id
++    )
++
++    const parts = [textPart(projection.queued.user)]
++
++    // The anchored turn has one next-turn queue slot. Refresh its projection
++    // in place; equal correction/optimistic user text is a different occurrence.
++    if (queuedIndex >= 0) {
++      result[queuedIndex] = { ...result[queuedIndex], parts }
++    } else {
++      result.push({ id, role: 'user', parts })
++    }
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/warm-resume.ts b/apps/desktop/src/app/session/hooks/use-session-actions/warm-resume.ts
+index 815a820b66892dc466fc4d089e4664201d535337..6c3271886d7e39c3d04b4273003e7093deb43df0 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/warm-resume.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/warm-resume.ts
+@@ -1 +0,0 @@
+-import type { SessionInfo } from '@/hermes'
+@@ -3 +1,0 @@ import type { ChatMessage } from '@/lib/chat-messages'
+-<<<<<<< ours
+@@ -7,8 +4,0 @@ import type { SessionProfileRoute } from '@/store/session-request-router'
+-=======
+-import { isBrowserHostedDesktop } from '@/lib/platform'
+-import { activeGateway, gatewayRouteState, isActivePrimary } from '@/store/gateway'
+-import { $gatewaySwitching } from '@/store/gateway-switch'
+-import { $showAllProfiles, normalizeProfileKey } from '@/store/profile'
+-import type { SessionProfileRoute } from '@/store/session-request-router'
+-import { isWatchWindow } from '@/store/windows'
+->>>>>>> theirs
+@@ -22 +11,0 @@ import {
+-import { cachedSessionRow } from './utils'
+@@ -60 +48,0 @@ export function applyWarmEntryMessages(
+-<<<<<<< ours
+@@ -113,42 +100,0 @@ export function showTargetAtEntry(
+-=======
+-/** A proven live transcript and its task tray must land together: detaching
+- * the tray for a frame shrinks the dock, then lays out the transcript again.
+- * Only an explicit, exact cache hit on the already open primary needs neither
+- * metadata I/O nor a foreground dial. Pooled sockets need a lease, Webapp
+- * refreshes its served set, and single-profile switches must re-home chrome.
+- * Activation still resolves the owner again at request time. Keep gateway
+- * switching out of resume-owner: queue reconciliation imports it at boot. */
+-export function readyLiveResumeRow(
+-  state: ClientSessionState | undefined,
+-  owner: SessionProfileRoute | undefined,
+-  authoritativeSnapshot: boolean | undefined
+-): SessionInfo | undefined {
+-  if (
+-    !state?.busy ||
+-    !state.storedSessionId ||
+-    !owner?.connectionId ||
+-    authoritativeSnapshot ||
+-    !$showAllProfiles.get() ||
+-    $gatewaySwitching.get() ||
+-    !isActivePrimary() ||
+-    isWatchWindow() ||
+-    isBrowserHostedDesktop()
+-  ) {
+-    return undefined
+-  }
+-
+-  const row = cachedSessionRow(state.storedSessionId)
+-  if (
+-    row?.id !== state.storedSessionId ||
+-    row.connection_id !== owner.connectionId ||
+-    !row.profile ||
+-    normalizeProfileKey(row.profile) !== normalizeProfileKey(owner.profile) ||
+-    (owner.targetProfile && owner.targetProfile !== owner.profile) ||
+-    (row._lineage_root_id ?? null) !== state.transcriptProvenance?.lineageRootId
+-  ) {
+-    return undefined
+-  }
+-
+-  const route = gatewayRouteState(owner.connectionId, owner.profile)
+-  return route.open && route.gateway === activeGateway() ? row : undefined
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/session/hooks/warm-resume-revision-fence.test.tsx b/apps/desktop/src/app/session/hooks/warm-resume-revision-fence.test.tsx
+index 881b4ef05fa832e0832b8d368355f08638c71c86..e7da90dcc8e78411369bffdda91034430ca62f2b 100644
+--- a/apps/desktop/src/app/session/hooks/warm-resume-revision-fence.test.tsx
++++ b/apps/desktop/src/app/session/hooks/warm-resume-revision-fence.test.tsx
+@@ -9,2 +9 @@ import { resetInFlightTurnJournalStateForTests } from '@/lib/inflight-turn-journ
+-import { setPrimaryGateway, setPrimaryGatewayConnectionId } from '@/store/gateway'
+-import { $activeGatewayProfile, $showAllProfiles } from '@/store/profile'
++import { $activeGatewayProfile } from '@/store/profile'
+@@ -12 +10,0 @@ import {
+-  $activeSessionId,
+@@ -15,2 +12,0 @@ import {
+-  $messages,
+-  $sessions,
+@@ -33 +28,0 @@ import { useSessionActions } from './use-session-actions'
+-import { createPersistedDisplayTranscriptProvenance } from './use-session-actions/transcript-provenance'
+@@ -172,3 +166,0 @@ afterEach(() => {
+-  setPrimaryGateway(null)
+-  setPrimaryGatewayConnectionId(null)
+-  $showAllProfiles.set(false)
+@@ -186,42 +177,0 @@ afterEach(() => {
+-it.each([true, false])('joins a live switch to its first paint only with proven history (proven: %s)', async proven => {
+-  const owner = { connectionId: 'local', profile: 'default' }
+-  const activate = deferred<SessionResumeResult>()
+-  const request = vi.fn(() => activate.promise)
+-  setPrimaryGateway({ connectionState: 'open', request } as never)
+-  setPrimaryGatewayConnectionId(owner.connectionId, 'local')
+-  $showAllProfiles.set(true)
+-  setSessions($sessions.get().map(row => ({ ...row, connection_id: owner.connectionId, profile: owner.profile })))
+-  const { hook } = mount(activate.promise)
+-  act(() => {
+-    hook.result.current.cache.updateSessionState(runtimeId, state => ({
+-      ...state,
+-      busy: true,
+-      messages: [{ id: 'answer', role: 'assistant', parts: [{ type: 'text', text: 'Live result' }] }],
+-      owner,
+-      transcriptProvenance: proven
+-        ? createPersistedDisplayTranscriptProvenance({ lineageRootId: null, scope: owner, storedSessionId: storedId })
+-        : undefined
+-    }))
+-  })
+-
+-  let pending!: Promise<void>
+-  act(() => {
+-    pending = hook.result.current.actions.resumeSession(storedId, true, owner)
+-  })
+-  // The runtime supplies the live Tasks tray. Painting just the rows here
+-  // and attaching later collapses and re-expands the dock on two frames.
+-  expect($activeSessionId.get()).toBe(proven ? runtimeId : null)
+-  expect($messages.get().map(row => row.id)).toEqual(proven ? ['answer'] : [])
+-  await waitFor(() =>
+-    expect(request).toHaveBeenCalledWith('session.activate', expect.objectContaining({ session_id: runtimeId }))
+-  )
+-  act(() => hook.result.current.stream.handleGatewayEvent(sessionInfo(X, 7)))
+-  await act(async () => {
+-    activate.resolve(activateSnapshot(A, 5))
+-    await pending
+-  })
+-  expect($activeSessionId.get()).toBe(runtimeId)
+-  expect(cachedState(hook)).toMatchObject({ ...X, modelRevision: 7 })
+-  expect(getLatestSessionMessages).toHaveBeenCalled()
+-})
+-
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list.tsx b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+index 01fc5d9d6a7e16ea5b4957b6941d5df5fbc3b86d..13cea27548de97449b6e5a4d5670c712f7fc11f0 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+@@ -54 +53,0 @@ import { readingAnchorTop } from './reading-anchor'
+-<<<<<<< ours
+@@ -57 +56 @@ import { TranscriptRowKeys } from './row-keys'
+-import { holdSessionSwitching } from './session-switching'
++import { holdSessionSwitching, releaseHiddenTranscriptCaret, scrollRestoreNeedsMask } from './session-switching'
+@@ -66,6 +64,0 @@ import { TranscriptRows } from './transcript-rows'
+-import { resolveShowEarlierAction, useTranscriptWindow } from './transcript-window'
+-=======
+-import { responseMessageRole, ResponseMessages } from './response-group'
+-import { transcriptIdentitySignature, TranscriptRowKeys, TranscriptRowKeysContext } from './row-keys'
+-import { holdSessionSwitching, releaseHiddenTranscriptCaret, scrollRestoreNeedsMask } from './session-switching'
+-import { TranscriptOpening } from './transcript-opening'
+@@ -73 +65,0 @@ import { matchesTranscriptOwner, resolveShowEarlierAction, useTranscriptWindow }
+->>>>>>> theirs
+@@ -91,3 +82,0 @@ import { useNewerPagePin, useTranscriptEdgePaging } from './use-transcript-edge-
+-<<<<<<< ours
+-import { useTurnStartBackfill } from './use-turn-start-backfill'
+-=======
+@@ -95 +84 @@ import { useTranscriptSelector } from './use-transcript-selector'
+->>>>>>> theirs
++import { useTurnStartBackfill } from './use-turn-start-backfill'
+@@ -884,5 +872,0 @@ function useTranscriptStructure() {
+-<<<<<<< ours
+-  const structuralSignature = useAuiState(s => memoizedStructuralSignature(s.thread.messages))
+-  const weightSignature = useAuiState(s => memoizedWeightSignature(s.thread.messages))
+-  const heightSignature = useAuiState(s => memoizedHeightSignature(s.thread.messages))
+-=======
+@@ -901 +885 @@ function useTranscriptStructure() {
+-    return messages.map((message, index) => `${index}:${message.id}:${responseMessageRole(message)}`).join('\n')
++    return memoizedStructuralSignature(messages)
+@@ -904,8 +888,2 @@ function useTranscriptStructure() {
+-  const weightSignature = useTranscriptSelector(({ messages }) =>
+-    messages.map(message => messagePaintWeight(message.content)).join(',')
+-  )
+-
+-  const heightSignature = useTranscriptSelector(({ messages }) =>
+-    messages.map(message => messageHeightEntry(message.content)).join(',')
+-  )
+->>>>>>> theirs
++  const weightSignature = useTranscriptSelector(({ messages }) => memoizedWeightSignature(messages))
++  const heightSignature = useTranscriptSelector(({ messages }) => memoizedHeightSignature(messages))
+@@ -918,4 +896 @@ function useTranscriptStructure() {
+-<<<<<<< ours
+-  const identitySignature = useAuiState(s => memoizedIdentitySignature(s.thread.messages))
+-=======
+-  const identitySignature = useTranscriptSelector(({ messages }) => transcriptIdentitySignature(messages))
++  const identitySignature = useTranscriptSelector(({ messages }) => memoizedIdentitySignature(messages))
+@@ -939 +913,0 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+->>>>>>> theirs
+@@ -946,7 +920 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+-  const { clearanceRef, hold, onFoldToggle, reading, stick, isAtBottom, scrollToBottomUnlessSelecting } = useReaderHold(
+-    isHistorical, resolveThreadScrollTarget, hasTranscriptTextSelection
+-  )
+-=======
+-  const { hold, onFoldToggle, reading, stick, isAtBottom, scrollToBottomUnlessSelecting } = useReaderHold(isHistorical)
+->>>>>>> theirs
++  const { clearanceRef, hold, onFoldToggle, reading, stick, isAtBottom, scrollToBottomUnlessSelecting } = useReaderHold(isHistorical)
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts b/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts
+index f9875c11727a6e9de02f94c9ff00ff66540b85ca..096cdba15efa19869f7881e7dee2d1b308d34390 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-reader-hold.ts
+@@ -64,6 +64 @@ export const resolveThreadScrollTarget: GetTargetScrollTop = (targetScrollTop, {
+-<<<<<<< ours
+-export function useReaderHold(
+-  historical: boolean,
+-  resolve: GetTargetScrollTop,
+-  hasTranscriptTextSelection: (el: HTMLElement | null) => boolean
+-) {
++export function useReaderHold(historical: boolean) {
+@@ -72,3 +66,0 @@ export function useReaderHold(
+-=======
+-export function useReaderHold(historical: boolean) {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+index 8bc979f570fc09095028239deba198cac5831c68..0193381e54471fcf1d9dac4e9806c1b064008f45 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+@@ -672,4 +671,0 @@ export function useThreadResizePin({
+-<<<<<<< ours
+-      const up = top < lastTop && moved('up')
+-      const down = hold.active && top > lastTop && moved('down')
+-=======
+@@ -681,3 +677,2 @@ export function useThreadResizePin({
+-      const up = movedUp && (navigating || readerMoved(el, 'up'))
+-      const down = hold.active && top > lastTop && (navigating || readerMoved(el, 'down'))
+->>>>>>> theirs
++      const up = movedUp && moved('up')
++      const down = hold.active && top > lastTop && moved('down')
+@@ -724,4 +718,0 @@ export function useThreadResizePin({
+-<<<<<<< ours
+-      consumedInput = readerInput.get(el)
+-      if (loadSettledRef.current && !isHistorical) {
+-=======
+@@ -751,2 +742 @@ export function useThreadResizePin({
+-      if (loadSettledRef.current && !isHistorical && !isEditing(el)) {
+->>>>>>> theirs
++      if (loadSettledRef.current && !isHistorical) {
+diff --git a/apps/desktop/src/components/chat-identity-chip.css b/apps/desktop/src/components/chat-identity-chip.css
+index 376e351f8e09b20f3c926d2e6536217ad945a5d3..587ed1dc2d59104c116a1bd9328a645c0636675e 100644
+--- a/apps/desktop/src/components/chat-identity-chip.css
++++ b/apps/desktop/src/components/chat-identity-chip.css
+@@ -167 +166,0 @@
+-<<<<<<< ours
+@@ -169,3 +167,0 @@
+-=======
+-  [data-tree-group]:is([data-zone-kind='workspace'], [data-zone-kind='session-tile'])
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/chat/zoomable-image.tsx b/apps/desktop/src/components/chat/zoomable-image.tsx
+index 449a9749f46453853e0b47e3d110773f43ed5bd7..841a2a74f5bb5911429390be024ca875bdcae5ff 100644
+--- a/apps/desktop/src/components/chat/zoomable-image.tsx
++++ b/apps/desktop/src/components/chat/zoomable-image.tsx
+@@ -3 +2,0 @@
+-<<<<<<< ours
+@@ -16,3 +14,0 @@ import {
+-=======
+-import { type ComponentProps, type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react'
+->>>>>>> theirs
+@@ -152 +147,0 @@ export function ZoomableImage({
+-<<<<<<< ours
+@@ -160,11 +154,0 @@ export function ZoomableImage({
+-  const lightbox = useStore($transcriptLightbox)
+-  const lightboxOpen =
+-    lightbox !== null && !lightbox.hosted && lightbox.src === fullSrc && lightbox.owner === owner
+-  const host = useContext(LightboxHostContext)
+-=======
+-  // The open flag lives in a store keyed by source identity, not local state:
+-  // transcript rows (and the markdown leaves inside them) remount routinely
+-  // while a turn streams — the render-budget slice can drop the row, and the
+-  // streaming re-parse re-mounts AST leaves — which used to close a
+-  // user-opened lightbox with no gesture (#123018). A remounted row reads the
+-  // same store and re-presents its own open dialog.
+@@ -172,2 +156,5 @@ export function ZoomableImage({
+-  const lightboxOpen = useStoreSelector($transcriptLightbox, openSrc => openSrc === fullSrc)
+->>>>>>> theirs
++  const lightboxOpen = useStoreSelector(
++    $transcriptLightbox,
++    lightbox => lightbox !== null && !lightbox.hosted && lightbox.src === fullSrc && lightbox.owner === owner
++  )
++  const host = useContext(LightboxHostContext)
+diff --git a/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx b/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx
+index 80e8001a2e587aac0a1321c12892a04c3e180ea5..30eee0e9f50d0a62611cbe9f9ac436ed3bb9cd9e 100644
+--- a/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx
++++ b/apps/desktop/src/components/pane-shell/tree/renderer/tree-group.tsx
+@@ -109,3 +108,0 @@ import { dragFoldOf, paneChrome, type TrackContext } from './track-model'
+-<<<<<<< ours
+-import { useZoneFrameAttrs, useZoneFrameStyle } from './zone-frame'
+-=======
+@@ -113,2 +110 @@ import { usePaneIndex } from './use-pane-index'
+-import { useZoneFrameAttrs, zoneFrameStyle } from './zone-frame'
+->>>>>>> theirs
++import { useZoneFrameAttrs, useZoneFrameStyle } from './zone-frame'
+diff --git a/apps/desktop/src/components/tips/tutorial-lifetime.test.tsx b/apps/desktop/src/components/tips/tutorial-lifetime.test.tsx
+index c9b7ff82821b65c9fe5ece03f0dbd843459c5d5f..b403f38cc87868e60609cf57ff07b3938eed44ea 100644
+--- a/apps/desktop/src/components/tips/tutorial-lifetime.test.tsx
++++ b/apps/desktop/src/components/tips/tutorial-lifetime.test.tsx
+@@ -28 +28 @@ vi.mock('@/store/session', async () => {
+-vi.mock('@/app/stable-navigate', () => ({ useStableNavigate: () => vi.fn() }))
++vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }))
+diff --git a/apps/desktop/src/components/tips/use-tip-rotation.test.tsx b/apps/desktop/src/components/tips/use-tip-rotation.test.tsx
+index fbc2916835198a91f9633a21681b28eea83f8420..9a3f126387aaab12d4319999703dd00d6fa16699 100644
+--- a/apps/desktop/src/components/tips/use-tip-rotation.test.tsx
++++ b/apps/desktop/src/components/tips/use-tip-rotation.test.tsx
+@@ -1 +0,0 @@
+-<<<<<<< ours
+@@ -4,4 +2,0 @@ import { MemoryRouter, type NavigateFunction, useNavigate } from 'react-router'
+-=======
+-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+-import { Link, MemoryRouter } from 'react-router'
+->>>>>>> theirs
+@@ -10 +4,0 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+-import { StableNavigateProvider } from '@/app/stable-navigate'
+@@ -45,4 +39 @@ function mount() {
+-      <StableNavigateProvider>
+-        <Harness />
+-        <Link to="/other-chat">Switch chat</Link>
+-      </StableNavigateProvider>
++      <Harness />
+@@ -88,16 +78,0 @@ it('offers the update at the first quiet moment despite tutorial settling and co
+-it('keeps the typing grace period when the user switches chats', async () => {
+-  $busy.set(true)
+-  const view = mount()
+-  fireEvent.keyDown(window, { key: 'a' })
+-  $busy.set(false)
+-  fireEvent.click(view.getByRole('link'))
+-  await act(async () => {
+-    await vi.advanceTimersByTimeAsync(3_000)
+-  })
+-  expect(api).not.toHaveBeenCalled()
+-  await act(async () => {
+-    await vi.advanceTimersByTimeAsync(4_000)
+-  })
+-  expect($activeTip.get()?.action?.label).toBe('Update now')
+-})
+-
+diff --git a/apps/desktop/src/components/tips/use-tip-rotation.ts b/apps/desktop/src/components/tips/use-tip-rotation.ts
+index 625cafebee53eb4e96703d00d189f5e876a8caf3..2743c0133fe098ccd489746ab0fadb3c32ed4243 100644
+--- a/apps/desktop/src/components/tips/use-tip-rotation.ts
++++ b/apps/desktop/src/components/tips/use-tip-rotation.ts
+@@ -26 +25,0 @@ import { SETTINGS_ROUTE } from '@/app/routes'
+-<<<<<<< ours
+@@ -28,3 +26,0 @@ import { useStableNavigateSource } from '@/app/stable-navigate'
+-=======
+-import { useStableNavigate } from '@/app/stable-navigate'
+->>>>>>> theirs
+@@ -79 +74,0 @@ export function useTipRotation(copy: Translations['tips']) {
+-<<<<<<< ours
+@@ -82,5 +76,0 @@ export function useTipRotation(copy: Translations['tips']) {
+-=======
+-  // A route change isn't a new launch. Keep the countdown and typing grace
+-  // intact instead of checking the model pill in every navigation commit.
+-  const navigate = useStableNavigate()
+->>>>>>> theirs
+diff --git a/apps/desktop/src/lib/chat-messages/tool-parts.ts b/apps/desktop/src/lib/chat-messages/tool-parts.ts
+index d6bb18b9022fc6bcef87dff3cf54a094320d2f5a..92eb4c59fea3fab9829e880c14f837c40d7c0193 100644
+--- a/apps/desktop/src/lib/chat-messages/tool-parts.ts
++++ b/apps/desktop/src/lib/chat-messages/tool-parts.ts
+@@ -2 +1,0 @@ import type { ToolLabel } from '@hermes/shared'
+-import { replaceEqualDeep } from '@tanstack/react-query'
+@@ -521,3 +520 @@ export function toolCallOwnerMessageId(
+-// Live todo normalization reorders fields inside each item. Object key order
+-// is not evidence of a different call; array order and changed values are.
+-const sameJson = (left: unknown, right: unknown) => replaceEqualDeep(left, right) === left
++const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
+@@ -544,5 +541 @@ function sameCallArgs(partArgs: unknown, payload: GatewayEventPayload | undefine
+-  return matchesCallArguments(partArgs, liveToolArgs(payload))
+-}
+-
+-/** A live part also carries display fields that aren't in the original call. */
+-export function matchesCallArguments(partArgs: unknown, args: Record<string, unknown>): boolean {
++  const args = liveToolArgs(payload)
+diff --git a/apps/desktop/src/store/focused-agent.ts b/apps/desktop/src/store/focused-agent.ts
+index a96bd08af7c8e9128057984104cd13e1b7a2e5e5..bb7986b9d9aa26fd7873b49d1ca40bbb36e8c968 100644
+--- a/apps/desktop/src/store/focused-agent.ts
++++ b/apps/desktop/src/store/focused-agent.ts
+@@ -49 +49,13 @@ export interface FocusedAgentOwner {
+-<<<<<<< ours
++// Session opens and list refreshes can publish several hints for the same
++// agent. Re-evaluate the evidence each time, but don't wake every plugin
++// subscribed to the owner unless its actual routing fields changed.
++let lastOwner: FocusedAgentOwner | undefined
++
++function stableOwner(owner: FocusedAgentOwner): FocusedAgentOwner {
++  if (lastOwner?.connectionId !== owner.connectionId || lastOwner.profile !== owner.profile) {
++    lastOwner = Object.freeze(owner)
++  }
++
++  return lastOwner
++}
++
+@@ -110,15 +121,0 @@ let front: { chat: string; claim: ChatClaim | null; machine: string } | null = n
+-=======
+-// Session opens and list refreshes can publish several hints for the same
+-// agent. Re-evaluate the evidence each time, but don't wake every plugin
+-// subscribed to the owner unless its actual routing fields changed.
+-let lastOwner: FocusedAgentOwner | undefined
+-
+-function stableOwner(owner: FocusedAgentOwner): FocusedAgentOwner {
+-  if (lastOwner?.connectionId !== owner.connectionId || lastOwner.profile !== owner.profile) {
+-    lastOwner = Object.freeze(owner)
+-  }
+-
+-  return lastOwner
+-}
+-
+->>>>>>> theirs
+@@ -143 +139,0 @@ const $focusedClaim = computed(
+-<<<<<<< ours
+@@ -149,14 +144,0 @@ const $focusedClaim = computed(
+-=======
+-  (
+-    focused,
+-    sessions,
+-    _hintsVersion,
+-    _route,
+-    pinned,
+-    _pinnedConnection,
+-    activeProfile,
+-    connection
+-  ): FocusedAgentOwner | null => {
+-    if (!focused) {
+-      return stableOwner(draftOwner(pinned, activeProfile, connection))
+->>>>>>> theirs
+@@ -169 +150,0 @@ const $focusedClaim = computed(
+-<<<<<<< ours
+@@ -172,5 +152,0 @@ const $focusedClaim = computed(
+-=======
+-    if (hints.length === 1) {
+-      return stableOwner({ connectionId: hints[0].connectionId, profile: normalizeProfileKey(hints[0].profile) })
+-    }
+->>>>>>> theirs
+@@ -198 +173,0 @@ const $focusedClaim = computed(
+-<<<<<<< ours
+@@ -200,3 +174,0 @@ const $focusedClaim = computed(
+-=======
+-    return owners.size === 1 ? stableOwner([...owners.values()][0]) : null
+->>>>>>> theirs
+@@ -225,2 +197,5 @@ export const $focusedAgentOwner = computed(
+-  (focused, claim, _route, pinned, _pinnedConnection, activeProfile, connection): FocusedAgentOwner | null =>
+-    focused ? (claim?.owner ?? null) : draftOwner(pinned, activeProfile, connection)
++  (focused, claim, _route, pinned, _pinnedConnection, activeProfile, connection): FocusedAgentOwner | null => {
++    const owner = focused ? claim?.owner : draftOwner(pinned, activeProfile, connection)
++
++    return owner ? stableOwner(owner) : null
++  }
+diff --git a/apps/desktop/src/store/keybinds.test.ts b/apps/desktop/src/store/keybinds.test.ts
+index 141fd312b494b3676fe8f07d7394dbc39bada653..d42761a1ed063dc3c474760f682d68aacb6677c3 100644
+--- a/apps/desktop/src/store/keybinds.test.ts
++++ b/apps/desktop/src/store/keybinds.test.ts
+@@ -40 +39,0 @@ describe('keybinds store persist vs late-registered contributed actions', () =>
+-<<<<<<< ours
+@@ -72 +71,2 @@ describe('keybinds store persist vs late-registered contributed actions', () =>
+-=======
++  })
++
+@@ -92 +91,0 @@ describe('keybinds store persist vs late-registered contributed actions', () =>
+->>>>>>> theirs
+diff --git a/apps/desktop/src/store/keybinds.ts b/apps/desktop/src/store/keybinds.ts
+index 3b6974289696e3aca4a66916a5841a3f4088a0b3..8c213ddd26428dd8e3c8054cfe72db7d3797b3be 100644
+--- a/apps/desktop/src/store/keybinds.ts
++++ b/apps/desktop/src/store/keybinds.ts
+@@ -158 +157,0 @@ export function bindingsFor(
+-<<<<<<< ours
+@@ -177,3 +176,4 @@ export function isUserChord(actionId: string, combo: string): boolean {
+-// everywhere. Recomputes on registry mutations so contributed actions dispatch
+-// live; `explicitIds` is no store, but it only changes with `$bindings`.
+-export const $comboIndex = computed([$bindings, $registryVersion], bindings => {
++// everywhere. Follows contributed actions without rebuilding the index on
++// unrelated registrations; `explicitIds` is no store, but it only changes with
++// `$bindings`.
++export const $comboIndex = computed([$bindings, $keybindContributions], (bindings, contributions) => {
+@@ -183,2 +183,2 @@ export const $comboIndex = computed([$bindings, $registryVersion], bindings => {
+-    for (const action of keybindActionCatalog()) {
+-      for (const combo of bindingsFor(action.id, bindings)) {
++    for (const action of keybindActionCatalog(contributions)) {
++      for (const combo of bindingsFor(action.id, bindings, contributions)) {
+@@ -189,19 +188,0 @@ export const $comboIndex = computed([$bindings, $registryVersion], bindings => {
+-=======
+-// Reverse lookup combo → action ids for dispatch, in KEYBIND_ACTIONS order.
+-// The first action runs; a `passthrough` action that declines hands the chord
+-// to the next one. Keys go through `canonicalizeCombo` so a `ctrl+…` binding
+-// resolves everywhere. Follow contributed actions without rebuilding the
+-// index on unrelated registrations.
+-export const $comboIndex = computed([$bindings, $keybindContributions], (bindings, contributions) => {
+-  const index = new Map<string, string[]>()
+-
+-  for (const action of keybindActionCatalog(contributions)) {
+-    for (const combo of bindingsFor(action.id, bindings, contributions)) {
+-      const key = canonicalizeCombo(combo)
+-      const ids = index.get(key)
+-
+-      if (ids) {
+-        ids.push(action.id)
+-      } else {
+-        index.set(key, [action.id])
+->>>>>>> theirs
+diff --git a/apps/desktop/src/store/session.ts b/apps/desktop/src/store/session.ts
+index f8410ebbc63525f1dc504ec49e43257db5b4798d..ab14741eacce9757fb69481cede9c0f879ec1923 100644
+--- a/apps/desktop/src/store/session.ts
++++ b/apps/desktop/src/store/session.ts
+@@ -1219 +1218,0 @@ export function setSessionOwnerHint(sessionId: string, route: SessionOwnerRoute)
+-<<<<<<< ours
+@@ -1233,6 +1231,0 @@ export function rememberOpenedCopy(sessionId: string, route: SessionOwnerRoute):
+-/** Drop every hint naming `connectionId` — the registry no longer has it, so
+- *  nothing can dial that route again (fail-closed would otherwise pin those
+- *  sessions to a dead source forever). */
+-export function forgetSessionOwnerHintsForConnection(connectionId: string): void {
+-  const id = connectionId.trim()
+-=======
+@@ -1241 +1233,0 @@ function dropOwnerHints(matches: (id: string, route: SessionOwnerRoute) => boole
+->>>>>>> theirs

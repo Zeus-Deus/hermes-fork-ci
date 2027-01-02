@@ -1,0 +1,1093 @@
+diff --git a/agent/turn_preload.py b/agent/turn_preload.py
+index 74f5d849a92382f4b6d361feb38363d468d18f31..0248c1eea1eeeac0ab3c2ec67e5274c3c848e6da 100644
+--- a/agent/turn_preload.py
++++ b/agent/turn_preload.py
+@@ -11 +10,0 @@ from __future__ import annotations
+-import asyncio
+@@ -15 +13,0 @@ import logging
+-from collections.abc import Awaitable, Callable
+@@ -126,7 +123,0 @@ def finish_boot_warmup() -> None:
+-
+-
+-async def finish_boot_warmup_after(delay_secs: float, run_probe: Callable[[Callable[[], None]], Awaitable[object]]) -> None:
+-    """Hand :func:`finish_boot_warmup` to *run_probe*, *delay_secs* from now."""
+-    if delay_secs > 0:
+-        await asyncio.sleep(delay_secs)
+-    await run_probe(finish_boot_warmup)
+diff --git a/apps/desktop/electron/main.ts b/apps/desktop/electron/main.ts
+index 4c7e5c72c57afa0ddef40472a5cfd902fdfa6cb8..8a7c811ef22d26cb7eea6548422b1b97f3411252 100644
+--- a/apps/desktop/electron/main.ts
++++ b/apps/desktop/electron/main.ts
+@@ -15029,4 +15028,0 @@ ipcMain.on('hermes:feature-flags', (event: IpcMainEvent): void => {
+-<<<<<<< ours
+-  const isRemote = Boolean(windowConnectionRoutes.get(event.sender.id) || primaryBackendIsRemote())
+-  const remoteLaunch = !isMainSender || windowConnectionRoutes.get(event.sender.id) || !primaryBackendIsRemote() ? null : resolveRemoteLaunchTarget({ profile: primaryProfileKey(), config: readDesktopConnectionConfig(), registry: readAvailableConnections(), env: { token: process.env.HERMES_DESKTOP_REMOTE_TOKEN, url: process.env.HERMES_DESKTOP_REMOTE_URL }, normalizeBaseUrl: normalizeRemoteBaseUrl, loadNativeTokens: _loadNativeTokens, decryptHeaders: decryptRemoteHeaders, decryptSecret: decryptDesktopSecret })
+-=======
+@@ -15034,2 +15030 @@ ipcMain.on('hermes:feature-flags', (event: IpcMainEvent): void => {
+-  const remoteLaunch = !isMainSender || windowConnectionRoutes.get(event.sender.id) || !primaryBackendIsRemote() ? null : resolveRemoteLaunchTarget({ profile: primaryProfileKey(), config: readDesktopConnectionConfig(), registry: readAvailableConnections(), env: { token: process.env.HERMES_DESKTOP_REMOTE_TOKEN, url: process.env.HERMES_DESKTOP_REMOTE_URL }, normalizeBaseUrl: normalizeRemoteBaseUrl, loadNativeTokens: _loadNativeTokens, decryptSecret: decryptDesktopSecret })
+->>>>>>> theirs
++  const remoteLaunch = !isMainSender || windowConnectionRoutes.get(event.sender.id) || !primaryBackendIsRemote() ? null : resolveRemoteLaunchTarget({ profile: primaryProfileKey(), config: readDesktopConnectionConfig(), registry: readAvailableConnections(), env: { token: process.env.HERMES_DESKTOP_REMOTE_TOKEN, url: process.env.HERMES_DESKTOP_REMOTE_URL }, normalizeBaseUrl: normalizeRemoteBaseUrl, loadNativeTokens: _loadNativeTokens, decryptHeaders: decryptRemoteHeaders, decryptSecret: decryptDesktopSecret })
+diff --git a/apps/desktop/src/app/chat/runtime-repository.ts b/apps/desktop/src/app/chat/runtime-repository.ts
+index 8fc0e06b3b87da6401c0ba86b4590b9aea2cbbbb..6c3f986f18169de9c5c66f19dea47688552a6eaa 100644
+--- a/apps/desktop/src/app/chat/runtime-repository.ts
++++ b/apps/desktop/src/app/chat/runtime-repository.ts
+@@ -65 +65 @@ export function useRuntimeMessageRepository(messages: ChatMessage[], historyScop
+-<<<<<<< ours
++  const toolPartsRef = useRef(new WeakMap<object, RuntimePart>())
+@@ -68,3 +67,0 @@ export function useRuntimeMessageRepository(messages: ChatMessage[], historyScop
+-=======
+-  const toolPartsRef = useRef(new WeakMap<object, RuntimePart>())
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/contrib/wiring.tsx b/apps/desktop/src/app/contrib/wiring.tsx
+index 57ebbbefb49b85d178b25acc8340fe5cc0b770d2..244a70783faa9974126d0fab917d0fca5fea7153 100644
+--- a/apps/desktop/src/app/contrib/wiring.tsx
++++ b/apps/desktop/src/app/contrib/wiring.tsx
+@@ -31 +30,0 @@ import { emitGatewayEvent } from '@/contrib/events'
+-<<<<<<< ours
+@@ -33,3 +31,0 @@ import type { HermesConnection } from '@/global'
+-import { getLatestSessionMessages } from '@/hermes'
+-=======
+->>>>>>> theirs
+@@ -85 +80,0 @@ import { noteUserSessionOpen } from '@/store/session-open-intent'
+-<<<<<<< ours
+@@ -89,3 +84 @@ import { sessionRowForOwner } from '@/store/session-row-owner'
+-import { $sessionTiles, knownOwnerForSession, sessionOwnerOpenable } from '@/store/session-states'
+-=======
+->>>>>>> theirs
++import { knownOwnerForSession } from '@/store/session-states'
+diff --git a/apps/desktop/src/app/redesign/chat-tool-panel.ts b/apps/desktop/src/app/redesign/chat-tool-panel.ts
+index 0e8603d255fd3b3fee2db520fd4d9c4107f8e6e4..ac0605abd7ae4c98b62757221b9999398c7f5cca 100644
+--- a/apps/desktop/src/app/redesign/chat-tool-panel.ts
++++ b/apps/desktop/src/app/redesign/chat-tool-panel.ts
+@@ -4 +3,0 @@ import { allPaneIds, type LayoutNode } from '@/components/pane-shell/tree/model'
+-<<<<<<< ours
+@@ -6,3 +4,0 @@ import { $collapsedTreeSides, $hiddenTreePanes, $layoutTree, $narrowViewport } f
+-import { $routeCollapsedPanes, setPaneRouteCollapsed } from '@/components/pane-shell/tree/store-route-collapse'
+-=======
+-import { $hiddenTreePanes, $layoutTree, $narrowViewport } from '@/components/pane-shell/tree/store'
+@@ -14 +9,0 @@ import {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/thread/list.tsx b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+index aca1085342149e70bfb2468dec9de84ff5b299a8..fa9d3265e2e700f368ef8c2269453e2403a18f9c 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/list.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/list.tsx
+@@ -64 +64 @@ import { TranscriptOpening } from './transcript-opening'
+-<<<<<<< ours
++import { memberIndices, memberKeys, rowAt, RunKeys, transcriptRows } from './transcript-row-groups'
+@@ -66,3 +65,0 @@ import { TranscriptRows } from './transcript-rows'
+-=======
+-import { memberIndices, memberKeys, rowAt, RunKeys, transcriptRows } from './transcript-rows'
+->>>>>>> theirs
+@@ -351,24 +347,0 @@ function groupRowKey(group: MessageGroup, rowKeys: readonly string[]): string {
+-<<<<<<< ours
+-=======
+-interface TranscriptRowsProps {
+-  children: ReactNode
+-  ledger: TranscriptRowKeys
+-  onFoldToggle: (opening: boolean) => void
+-  tailOnly: boolean
+-}
+-
+-function TranscriptRows({ children, ledger, onFoldToggle, tailOnly }: TranscriptRowsProps) {
+-  const [frames] = useState<ImageFrames>(() => new Map())
+-
+-  return (
+-    <TranscriptRowKeysContext value={ledger}>
+-      <FoldToggleContext value={onFoldToggle}>
+-        <ImageFramesContext value={frames}>
+-          <FirstPaintTailContext value={tailOnly}>{children}</FirstPaintTailContext>
+-        </ImageFramesContext>
+-      </FoldToggleContext>
+-    </TranscriptRowKeysContext>
+-  )
+-}
+-
+->>>>>>> theirs
+@@ -1896,5 +1869,3 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
+-<<<<<<< ours
+-            <TranscriptRows ledger={rowKeyLedger} onFoldToggle={onFoldToggle} transcript={structuralSignature}>{rows}</TranscriptRows>
+-=======
+-            <TranscriptRows ledger={rowKeyLedger} onFoldToggle={onFoldToggle} tailOnly={tailOnly}>{rows}</TranscriptRows>
+->>>>>>> theirs
++            <TranscriptRows ledger={rowKeyLedger} onFoldToggle={onFoldToggle} transcript={structuralSignature}>
++              <FirstPaintTailContext value={tailOnly}>{rows}</FirstPaintTailContext>
++            </TranscriptRows>
+diff --git a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+index 96284f77a07d8dcde8da5032e5553384275223f7..e756d583042ce028c2bb110c57d30ef633b028eb 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+@@ -29 +29 @@ import { threadMessageIndex } from './thread-message-index'
+-import { RunKeys } from './transcript-rows'
++import { RunKeys } from './transcript-row-groups'
+@@ -622,5 +622 @@ function ClassicTurnWorkSection({ children, foldWork, ids, promptId, rows }: Tur
+-<<<<<<< ours
+-  const folds = showToolActivity && foldFinishedTurns ? workFolds : NO_FOLDS
+-=======
+-  const folds = showToolActivity && foldWork ? workFolds : NO_FOLDS
+->>>>>>> theirs
++  const folds = showToolActivity && foldWork && foldFinishedTurns ? workFolds : NO_FOLDS
+diff --git a/apps/desktop/src/components/assistant-ui/thread/transcript-row-groups.ts b/apps/desktop/src/components/assistant-ui/thread/transcript-row-groups.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba49237be6d338102c9343e766f940fab2f55190
+--- /dev/null
++++ b/apps/desktop/src/components/assistant-ui/thread/transcript-row-groups.ts
+@@ -0,0 +1,93 @@
++import type { MessageGroup } from './list'
++
++/** One rendered row of the transcript: the groups it draws, as a single turn. */
++export interface TranscriptRow {
++  group: MessageGroup
++  /** Index in the visible groups of the last one it draws. */
++  last: number
++  /** Whether its finished work may fold: a turn, or replies a later prompt has closed. */
++  foldWork: boolean
++}
++
++/**
++ * The rows for the visible groups. A page can start inside a turn, and the replies above its first
++ * prompt then have no turn of their own (`standalone`). They are drawn as one row, the way they are
++ * drawn once their prompt loads, so that page adds to the row instead of replacing it: rebuilding
++ * every loaded reply of a long tool turn froze the scroll for about 200ms. The budget still counts
++ * them one by one. `splitAt` (the branch divider) always falls between two rows.
++ */
++export function transcriptRows(groups: readonly MessageGroup[], splitAt: number | null): TranscriptRow[] {
++  const rows: TranscriptRow[] = []
++  let lead: Extract<MessageGroup, { kind: 'turn' }> | null = null
++
++  groups.forEach((group, index) => {
++    if (group.kind === 'turn') {
++      rows.push({ foldWork: true, group, last: index })
++
++      return
++    }
++
++    if (lead && index !== splitAt) {
++      lead.ids.push(group.id)
++      lead.indices.push(group.index)
++      lead.weight += group.weight
++      rows.at(-1)!.last = index
++
++      return
++    }
++
++    lead = { id: group.id, ids: [group.id], indices: [group.index], kind: 'turn', weight: group.weight }
++    rows.push({ foldWork: false, group: lead, last: index })
++  })
++
++  for (const row of rows) {
++    row.foldWork ||= groups[row.last + 1]?.kind === 'turn'
++  }
++
++  return rows
++}
++
++/** The transcript positions of every message a group draws. */
++export const memberIndices = (group: MessageGroup): number[] => (group.kind === 'turn' ? group.indices : [group.index])
++
++/** The row keys of every message a group draws. */
++export const memberKeys = (group: MessageGroup, rowKeys: readonly string[]): string[] =>
++  memberIndices(group).map(index => rowKeys[index] ?? group.id)
++
++/** The row a visible-group index falls on (the branch divider's place): the rows that end before it. */
++export const rowAt = (rows: readonly TranscriptRow[], groupIndex: number | null): number | null =>
++  groupIndex === null ? null : rows.filter(({ last }) => last < groupIndex).length
++
++/**
++ * React keys for runs of messages that grow at either end. A run keeps its key while it shares a
++ * member with a run of the previous list; keyed by its first member, every page loading in front
++ * of it was a new run.
++ */
++export class RunKeys {
++  private byMember = new Map<string, string>()
++
++  /** One key per run, never the same one twice. Idempotent per input. */
++  resolve(runs: readonly (readonly string[])[]): string[] {
++    const byMember = new Map<string, string>()
++    const used = new Set<string>()
++
++    const keys = runs.map(members => {
++      const carried = members.map(member => this.byMember.get(member)).find(key => key !== undefined && !used.has(key))
++      const base = carried ?? members[0] ?? ''
++      let key = base
++
++      for (let n = 1; used.has(key); n += 1) {
++        key = `${base}#${n}`
++      }
++
++      used.add(key)
++      members.forEach(member => byMember.set(member, key))
++
++      return key
++    })
++
++    this.byMember = byMember
++
++    return keys
++  }
++}
+diff --git a/apps/desktop/src/components/assistant-ui/thread/transcript-rows.ts b/apps/desktop/src/components/assistant-ui/thread/transcript-rows.ts
+deleted file mode 100644
+index ba49237be6d338102c9343e766f940fab2f55190..0000000000000000000000000000000000000000
+--- a/apps/desktop/src/components/assistant-ui/thread/transcript-rows.ts
++++ /dev/null
+@@ -1,93 +0,0 @@
+-import type { MessageGroup } from './list'
+-
+-/** One rendered row of the transcript: the groups it draws, as a single turn. */
+-export interface TranscriptRow {
+-  group: MessageGroup
+-  /** Index in the visible groups of the last one it draws. */
+-  last: number
+-  /** Whether its finished work may fold: a turn, or replies a later prompt has closed. */
+-  foldWork: boolean
+-}
+-
+-/**
+- * The rows for the visible groups. A page can start inside a turn, and the replies above its first
+- * prompt then have no turn of their own (`standalone`). They are drawn as one row, the way they are
+- * drawn once their prompt loads, so that page adds to the row instead of replacing it: rebuilding
+- * every loaded reply of a long tool turn froze the scroll for about 200ms. The budget still counts
+- * them one by one. `splitAt` (the branch divider) always falls between two rows.
+- */
+-export function transcriptRows(groups: readonly MessageGroup[], splitAt: number | null): TranscriptRow[] {
+-  const rows: TranscriptRow[] = []
+-  let lead: Extract<MessageGroup, { kind: 'turn' }> | null = null
+-
+-  groups.forEach((group, index) => {
+-    if (group.kind === 'turn') {
+-      rows.push({ foldWork: true, group, last: index })
+-
+-      return
+-    }
+-
+-    if (lead && index !== splitAt) {
+-      lead.ids.push(group.id)
+-      lead.indices.push(group.index)
+-      lead.weight += group.weight
+-      rows.at(-1)!.last = index
+-
+-      return
+-    }
+-
+-    lead = { id: group.id, ids: [group.id], indices: [group.index], kind: 'turn', weight: group.weight }
+-    rows.push({ foldWork: false, group: lead, last: index })
+-  })
+-
+-  for (const row of rows) {
+-    row.foldWork ||= groups[row.last + 1]?.kind === 'turn'
+-  }
+-
+-  return rows
+-}
+-
+-/** The transcript positions of every message a group draws. */
+-export const memberIndices = (group: MessageGroup): number[] => (group.kind === 'turn' ? group.indices : [group.index])
+-
+-/** The row keys of every message a group draws. */
+-export const memberKeys = (group: MessageGroup, rowKeys: readonly string[]): string[] =>
+-  memberIndices(group).map(index => rowKeys[index] ?? group.id)
+-
+-/** The row a visible-group index falls on (the branch divider's place): the rows that end before it. */
+-export const rowAt = (rows: readonly TranscriptRow[], groupIndex: number | null): number | null =>
+-  groupIndex === null ? null : rows.filter(({ last }) => last < groupIndex).length
+-
+-/**
+- * React keys for runs of messages that grow at either end. A run keeps its key while it shares a
+- * member with a run of the previous list; keyed by its first member, every page loading in front
+- * of it was a new run.
+- */
+-export class RunKeys {
+-  private byMember = new Map<string, string>()
+-
+-  /** One key per run, never the same one twice. Idempotent per input. */
+-  resolve(runs: readonly (readonly string[])[]): string[] {
+-    const byMember = new Map<string, string>()
+-    const used = new Set<string>()
+-
+-    const keys = runs.map(members => {
+-      const carried = members.map(member => this.byMember.get(member)).find(key => key !== undefined && !used.has(key))
+-      const base = carried ?? members[0] ?? ''
+-      let key = base
+-
+-      for (let n = 1; used.has(key); n += 1) {
+-        key = `${base}#${n}`
+-      }
+-
+-      used.add(key)
+-      members.forEach(member => byMember.set(member, key))
+-
+-      return key
+-    })
+-
+-    this.byMember = byMember
+-
+-    return keys
+-  }
+-}
+diff --git a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+index 95577c3e8ace3308bdd2bb1934364056b3eafd6c..b7fbd38446d495b7c9b9095502ddf8c9860fb718 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/use-thread-resize-pin.ts
+@@ -747 +746,0 @@ export function useThreadResizePin({
+-<<<<<<< ours
+@@ -749,4 +747,0 @@ export function useThreadResizePin({
+-=======
+-
+-      if (loadSettledRef.current && !isHistorical && !isEditing(el)) {
+->>>>>>> theirs
+diff --git a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+index 7c90b575c4cae2b456441d23ae8466c6a12b47dc..58cb86065aae508c8b5608cf96377a7230ce88b8 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+@@ -50 +49,0 @@ import { AlertCircle, CheckCircle2 } from '@/lib/icons'
+-<<<<<<< ours
+@@ -52,3 +50,0 @@ import { parseExactJson } from '@/lib/json-precision'
+-import { keepsWhenWorkFolded } from '@/lib/tool-render-class'
+-=======
+->>>>>>> theirs
+@@ -92,0 +89 @@ import {
++  isSilentTool,
+@@ -105 +101,0 @@ import {
+-<<<<<<< ours
+@@ -107,3 +102,0 @@ import { MAX_TOOL_RENDER_CHARS } from './fallback-model/format'
+-import { isToolCallPart, summarizeToolRun } from './run-summary'
+-import { ToolRunTrail } from './run-trail'
+-=======
+@@ -111,0 +105 @@ import { isToolCallPart, summarizeToolRun } from './run-summary'
++import { ToolRunTrail } from './run-trail'
+@@ -113 +106,0 @@ import { SINGLE_STEP, toolGroupPart, useToolGroupNames } from './tool-group-name
+->>>>>>> theirs
+@@ -1890,30 +1882,0 @@ function ToolSteps({ children, paged }: PropsWithChildren<{ paged: boolean }>) {
+-<<<<<<< ours
+-// The name the run splitter classifies a part by: connector and MCP calls are cards, and so is set_theme
+-// reached through the tool_call bridge (a reloaded transcript). Keep only the visibility bit,
+-// not the receipt text, in the selector key.
+-const KEEP_KEY_SUFFIX = '\u0001keep'
+-
+-function toolGroupKey(part: {
+-  args: ToolCallMessagePartProps['args']
+-  result?: ToolCallMessagePartProps['result']
+-  toolName: string
+-}): string {
+-  const { args, result, toolName } = part
+-  const card =
+-    connectorCalls(toolName, args).length || mcpTargets(toolName, args).length
+-      ? CONNECTION_CARD_KEY
+-      : setThemeCall(toolName, args)
+-        ? SET_THEME_TOOL
+-        : toolName
+-
+-  return keepsWhenWorkFolded({ result, toolName: card }) ? `${card}${KEEP_KEY_SUFFIX}` : card
+-}
+-
+-function toolGroupPart(key: string): { keep: boolean; toolName: string } {
+-  const keep = key.endsWith(KEEP_KEY_SUFFIX)
+-
+-  return { keep, toolName: keep ? key.slice(0, -KEEP_KEY_SUFFIX.length) : key }
+-}
+-
+-=======
+->>>>>>> theirs
+diff --git a/apps/docs/content/en/user-guide/configuration.mdx b/apps/docs/content/en/user-guide/configuration.mdx
+index 9e304f6cecd2f1a548fa820eea72c5a30a887bf6..674d8e93c40ed6de061dfc15a72dfbd82ded640d 100644
+--- a/apps/docs/content/en/user-guide/configuration.mdx
++++ b/apps/docs/content/en/user-guide/configuration.mdx
+@@ -486 +486,8 @@ least 64) in the `.env` file. It can only lower the limit, never raise it.
+-<<<<<<< ours
++#### CPU share for commands and workers
++
++Commands, cron workers and kanban workers started in their own scope get a CPU share of 20
++(`CPUWeight=20`), against the default 100 of the gateway and the desktop app. This only matters while
++the machine is full: the app and the gateway then go first, and otherwise a command may still use every
++core. Workers that run a chat's turn (`gateway.detached_workers`) keep the default share. Where no scope
++can be created, commands share the gateway's CPU as before.
++
+@@ -526,9 +532,0 @@ terminal:
+-=======
+-#### CPU share for commands and workers
+-
+-Commands, cron workers and kanban workers started in their own scope get a CPU share of 20
+-(`CPUWeight=20`), against the default 100 of the gateway and the desktop app. This only matters while
+-the machine is full: the app and the gateway then go first, and otherwise a command may still use every
+-core. Workers that run a chat's turn (`gateway.detached_workers`) keep the default share. Where no scope
+-can be created, commands share the gateway's CPU as before.
+->>>>>>> theirs
+diff --git a/gateway/run.py b/gateway/run.py
+index 98e2d4cea4c76f489455ee05530c32946ecd97e9..1cff7c11432301ce5add522b852bec52d22f5f4d 100644
+--- a/gateway/run.py
++++ b/gateway/run.py
+@@ -3035,4 +3034,0 @@ class GatewayRunner(
+-<<<<<<< ours
+-=======
+-    _startup_warmup_task: Optional[asyncio.Future] = None
+->>>>>>> theirs
+diff --git a/gateway/run_api.py b/gateway/run_api.py
+index 3c8dd7f7490d4b240d2fca3561273497208e84d1..326c6d4d9018233988f96d5221832063391e46d5 100644
+--- a/gateway/run_api.py
++++ b/gateway/run_api.py
+@@ -430,2 +430,2 @@ def warm_gateway_dashboard(runner) -> None:
+-            # Held back past READY. A chat that starts meanwhile ends the late freeze, so the dashboard's part
+-            # goes first; the SDK warm-up below exists only once this one is done.
++            # READY did not wait for it. A chat that starts meanwhile ends the late freeze, so the dashboard's
++            # part goes first; the SDK warm-up below exists only once this one is done.
+diff --git a/gateway/run_auto_resume.py b/gateway/run_auto_resume.py
+index ddf373f90ecc3af4a902070534ff984ec245540a..ceb2379ba2909d6b8709f341d6ed284af89f3b34 100644
+--- a/gateway/run_auto_resume.py
++++ b/gateway/run_auto_resume.py
+@@ -203,2 +203,2 @@ class GatewayAutoResumeMixin:
+-        from gateway.session_runtime_workers import await_boot_warmup
+-        await await_boot_warmup(self)  # a continued child is an agent too
++        from gateway.session_runtime_workers import wait_for_boot_warmup
++        await asyncio.to_thread(wait_for_boot_warmup, self, lambda: not self._running)
+diff --git a/gateway/run_bootstrap.py b/gateway/run_bootstrap.py
+index 402ccfd6519e39b969817dc7568af4e1203d425c..cd6b1ceb14426b1e3dbbfca36eae5429cf2008b3 100644
+--- a/gateway/run_bootstrap.py
++++ b/gateway/run_bootstrap.py
+@@ -68,2 +68 @@ STOP_PATH_MODULES = (
+-    "browser.session_cloud", "browser.launcher", "browser.lightpanda", "tools.browser_use_cli",
+-    "tui_gateway.launch_profile_policy",
++    "browser.session_cloud", "browser.launcher", "tui_gateway.launch_profile_policy",
+@@ -887,6 +885,0 @@ def _start_gateway_install_signal_handlers(loop, shutdown_signal_handler, restar
+-# How long a Desktop or service gateway holds its speculative SDK import back. Right after READY, Desktop
+-# mounts the dashboard and loads its first chat list; the import (over a second of CPU beside them) held the
+-# GIL against both. A chat sent sooner imports the SDK itself, as it would have waited for this one.
+-SDK_WARMUP_DELAY_SECS = 5.0
+-
+-
+@@ -934,2 +926,0 @@ async def _start_gateway_listener_and_runner(
+-    if not idle_exit:  # a client's own gateway (chat -q, TUI) gets its first turn at once: warm it at once
+-        runner._sdk_warmup_delay_secs = SDK_WARMUP_DELAY_SECS
+diff --git a/gateway/run_startup.py b/gateway/run_startup.py
+index 1853ab9a5713949a6f7ef95d10d2b95391a3b45c..06ea7c9bd3d15e3e3c8808c7cd02a2e9eda5ac89 100644
+--- a/gateway/run_startup.py
++++ b/gateway/run_startup.py
+@@ -181 +180,0 @@ class GatewayStartupMixin(GatewayStartupWarmupMixin):
+-        self._want_startup_warmup()
+@@ -1575,10 +1574 @@ class GatewayStartupMixin(GatewayStartupWarmupMixin):
+-        warmup = getattr(self, "_startup_warmup_task", None)
+-        warming = warmup is not None and not warmup.done()
+-        if warming and not getattr(self, "_startup_restore_tasks", None):
+-            # Only the warm-up is left. READY (Desktop's chat list) does not wait for it: inbound stays
+-            # queued until it ends, and an admitted turn waits in ``execute_admission`` (#99373).
+-            self._retain_background_task(asyncio.create_task(self._finish_startup_restore_after_hold()))  # ty: ignore[missing-attribute]  # GatewayRunner mixin
+-        else:
+-            if warming:  # an interrupted turn resumes now
+-                self._want_startup_warmup()
+-            await self._finish_startup_restore()
++        await self._finish_startup_restore()
+diff --git a/gateway/run_startup_warmup.py b/gateway/run_startup_warmup.py
+index 1f4d08e70d4d466e3e4ebc587cf6493164bb5658..48a3068fc275910a4595275dc336d1a5acdcb6d0 100644
+--- a/gateway/run_startup_warmup.py
++++ b/gateway/run_startup_warmup.py
+@@ -1 +0,0 @@
+-<<<<<<< ours
+@@ -6,5 +4,0 @@ so ``patch("gateway.run.X")`` keeps intercepting them at call time.
+-=======
+-"""The boot turn-machinery warm-up of GatewayRunner: when it starts, and who waits for it.
+-
+-Split out of ``gateway/run_startup.py``; ``gateway.run`` internals are imported lazily (import cycle).
+->>>>>>> theirs
+@@ -17 +10,0 @@ import logging
+-<<<<<<< ours
+@@ -29,9 +21,0 @@ if TYPE_CHECKING:
+-=======
+-import time
+-from contextlib import suppress
+-from contextvars import copy_context
+-from typing import TYPE_CHECKING, Any, Optional
+-
+-from gateway.run_shutdown import _log_suppressed
+-
+->>>>>>> theirs
+@@ -43 +26,0 @@ class GatewayStartupWarmupMixin:
+-<<<<<<< ours
+@@ -76,44 +58,0 @@ class GatewayStartupWarmupMixin:
+-=======
+-    """Starts, holds back and awaits the boot warm-up (#99373)."""
+-
+-    _sdk_warmup_task: Optional[asyncio.Future] = None  # best-effort SDK warm-up, retained; the gate never awaits it
+-    _sdk_warmup_delay_secs = 0.0  # run_bootstrap.SDK_WARMUP_DELAY_SECS on a Desktop or service gateway
+-    _warmup_wanted: Optional[asyncio.Event] = None  # set = the held-back boot warm-up may start; None = never held
+-    _warmup_overdue = False  # a full wait ran out: no later turn waits for this warm-up again
+-
+-    if TYPE_CHECKING:
+-        config: Any
+-        _startup_warmup_task: Optional[asyncio.Future]
+-        _wait_bounded_or_release: Any
+-        _finish_startup_restore: Any
+-        _primary_platform_signature: Any
+-        _reconcile_primary_platforms_if_changed: Any
+-
+-    def _start_startup_warmup(self) -> None:
+-        """Kick off the boot turn-machinery warm-up so it overlaps the network-bound platform
+-        connects; ``_finish_startup_restore`` awaits it (bounded)."""
+-        from gateway.run import _startup_warmup_timeout_secs
+-        if _startup_warmup_timeout_secs() <= 0:
+-            self._startup_warmup_task = None
+-            return
+-        # A Desktop or service gateway leaves the boot and the client's first reads the CPU: its warm-up
+-        # starts with the first turn or inbound message, else shortly after READY.
+-        self._warmup_wanted = asyncio.Event() if self._sdk_warmup_delay_secs > 0 else None
+-        self._startup_warmup_task = asyncio.ensure_future(self._warm_turn_prerequisites())
+-
+-    def _want_startup_warmup(self) -> None:
+-        if self._warmup_wanted is not None:
+-            self._warmup_wanted.set()
+-
+-    async def _finish_startup_restore_after_hold(self) -> None:
+-        """The restore gate when only the warm-up is left: give the client's first reads a head start."""
+-        if self._warmup_wanted is not None:
+-            with suppress(asyncio.TimeoutError):
+-                await asyncio.wait_for(self._warmup_wanted.wait(), self._sdk_warmup_delay_secs)
+-        await self._finish_startup_restore()
+-        # The platform watch did its start-up check at READY, before this wait. An edit that landed since is
+-        # applied now, as when READY waited for the warm-up, not at the watcher's next tick.
+-        if self._primary_platform_signature is not None:
+-            with _log_suppressed(logging.WARNING, "startup platform reconcile failed", exc_info=True):
+-                await self._reconcile_primary_platforms_if_changed(reason="startup")
+->>>>>>> theirs
+@@ -144,5 +82,0 @@ class GatewayStartupWarmupMixin:
+-<<<<<<< ours
+-=======
+-        if self._warmup_wanted is not None:
+-            await self._warmup_wanted.wait()
+->>>>>>> theirs
+@@ -161 +94,0 @@ class GatewayStartupWarmupMixin:
+-<<<<<<< ours
+@@ -164,5 +96,0 @@ class GatewayStartupWarmupMixin:
+-=======
+-        from agent.turn_preload import finish_boot_warmup_after
+-        self._sdk_warmup_task = asyncio.ensure_future(
+-            finish_boot_warmup_after(self._sdk_warmup_delay_secs, self._run_boot_probe_in_launch_scope))
+->>>>>>> theirs
+@@ -175 +102,0 @@ class GatewayStartupWarmupMixin:
+-<<<<<<< ours
+@@ -182,9 +108,0 @@ class GatewayStartupWarmupMixin:
+-=======
+-        if task is None or task.done() or self._warmup_overdue:
+-            return
+-        self._want_startup_warmup()
+-        timeout = _startup_warmup_timeout_secs()
+-        if timeout <= 0:
+-            return
+-        await self._wait_bounded_or_release(
+->>>>>>> theirs
+@@ -196,4 +113,0 @@ class GatewayStartupWarmupMixin:
+-<<<<<<< ours
+-=======
+-        self._warmup_overdue = not task.done()
+->>>>>>> theirs
+diff --git a/gateway/session_ingress.py b/gateway/session_ingress.py
+index 49f0dcc3260e6e305789e9f80c3689c9388ce4e5..fa110f7dd905f51c959e898bfb89d8133c5ae3fd 100644
+--- a/gateway/session_ingress.py
++++ b/gateway/session_ingress.py
+@@ -20 +20 @@ from gateway.session_private_reply import bind_later_lane
+-<<<<<<< ours
++from gateway.session_runtime_workers import wait_for_boot_warmup
+@@ -22,3 +21,0 @@ from gateway.session_worker_return import claimed_execution
+-=======
+-from gateway.session_runtime_workers import await_boot_warmup
+->>>>>>> theirs
+@@ -356 +352,0 @@ async def execute_admission(authority, ref, row):
+-        await await_boot_warmup(getattr(authority, 'runner', None))
+@@ -379,0 +376 @@ async def _execute_claimed(authority, ref, row):
++        await asyncio.to_thread(wait_for_boot_warmup, authority.runner)
+diff --git a/gateway/session_refine.py b/gateway/session_refine.py
+index fff2245f4c10d551d958335066576b79e9812373..2c56b32ce34b03cb9c777b2e0ffac88575b2a3be 100644
+--- a/gateway/session_refine.py
++++ b/gateway/session_refine.py
+@@ -50,2 +49,0 @@ async def refine_local_session(runner, source, focus, *, focus_text=None, on_sta
+-    from gateway.session_runtime_workers import await_boot_warmup
+-    await await_boot_warmup(runner)
+diff --git a/gateway/session_runtime_workers.py b/gateway/session_runtime_workers.py
+index 58fff689613d0c775d2523ea664a4f44c0786b1f..a6df10e254f5a4298112f8e6b627f7528f836768 100644
+--- a/gateway/session_runtime_workers.py
++++ b/gateway/session_runtime_workers.py
+@@ -20,6 +20,6 @@ def cancel_turn_warmup(runner):
+-async def await_boot_warmup(runner):
+-    """Hold a turn until the boot warm-up ends (bounded): READY no longer waits for it, and a turn on
+-    cold machinery went out without its tools and context files (#99373)."""
+-    task = getattr(runner, '_startup_warmup_task', None)
+-    if isinstance(task, asyncio.Future) and not task.done():
+-        await runner._await_startup_warmup()
++def wait_for_boot_warmup(runner, stopped=lambda: False):
++    """Blocking. The boot warm-up wait of a turn (``ready_to_build_agent``), for an agent built outside one: a side
++    agent, a scheduled job, a continued subagent. READY waits for none of them (#99373)."""
++    wait = getattr(runner, 'wait_for_startup_warmup', None)
++    if wait is not None:
++        wait(stopped)
+diff --git a/gateway/session_tui_side.py b/gateway/session_tui_side.py
+index f9ce9a9a71490b8916f5284e3e1c7355273d464b..2cfef1c526483b65fe3752d02ada80fd722fa176 100644
+--- a/gateway/session_tui_side.py
++++ b/gateway/session_tui_side.py
+@@ -21 +21 @@ from gateway.session_contract import SUBSCRIPTION_REQUIRED
+-from gateway.session_runtime_workers import await_boot_warmup
++from gateway.session_runtime_workers import wait_for_boot_warmup
+@@ -134,0 +135 @@ def _side_agent(authority, policy, live, task_id, **overrides):
++    wait_for_boot_warmup(authority.runner, lambda: getattr(authority.runner, '_draining', False))
+@@ -228 +228,0 @@ async def background(connection, ref, params):
+-    await await_boot_warmup(authority.runner)
+@@ -254 +253,0 @@ async def btw(connection, ref, params):
+-    await await_boot_warmup(authority.runner)
+@@ -327 +325,0 @@ async def preview_restart(connection, ref, params):
+-    await await_boot_warmup(authority.runner)
+diff --git a/hermes_cli/dashboard_auth/native_http.py b/hermes_cli/dashboard_auth/native_http.py
+index 856617eda328554539f05a2950efe0875ee03ad9..702e576c8019e45a8e7728a05c8e0c1536335a70 100644
+--- a/hermes_cli/dashboard_auth/native_http.py
++++ b/hermes_cli/dashboard_auth/native_http.py
+@@ -13 +12,0 @@ from fastapi import HTTPException
+-<<<<<<< ours
+@@ -15,2 +13,0 @@ from starlette.concurrency import run_in_threadpool
+-from starlette.responses import JSONResponse
+-=======
+@@ -19 +15,0 @@ from starlette.responses import JSONResponse, Response
+->>>>>>> theirs
+diff --git a/persistence/sqlite/conversation/_store/messages.py b/persistence/sqlite/conversation/_store/messages.py
+index aefb67f765416691ea85b1573ed8cd9a9df2b82d..64b75d7c9785dd96ceb32cb6ae54061800934568 100644
+--- a/persistence/sqlite/conversation/_store/messages.py
++++ b/persistence/sqlite/conversation/_store/messages.py
+@@ -1313 +1312,0 @@ def _display_rows_from_conn(conn, session_id: str, *, limit: Optional[int] = Non
+-<<<<<<< ours
+@@ -1316,7 +1314,0 @@ def _display_rows_from_conn(conn, session_id: str, *, limit: Optional[int] = Non
+-    source = "SELECT display_order, id AS position FROM messages INDEXED BY {} WHERE session_id = ?1 AND (active = 1 OR compacted = 1)"
+-    candidates = source.format("idx_messages_session_id") + filters
+-    if after is not None and latest:
+-        # Seek ordinary slots and include anchors whose forward link crosses the cursor.
+-        candidates = (source.format("idx_messages_display_page") + " AND display_order < ?2" + filters + " UNION ALL "
+-                      + source.format("idx_messages_session_id") + " AND display_order >= ?2" + filters)
+-=======
+@@ -1328 +1319,0 @@ def _display_rows_from_conn(conn, session_id: str, *, limit: Optional[int] = Non
+->>>>>>> theirs
+diff --git a/persistence/sqlite/conversation/_store/uid_projection.py b/persistence/sqlite/conversation/_store/uid_projection.py
+index 2aeef23a44af541fb2d543c2672267570f0e14f8..fc8a4caee622c66f871fd29dec07e7c71d93f803 100644
+--- a/persistence/sqlite/conversation/_store/uid_projection.py
++++ b/persistence/sqlite/conversation/_store/uid_projection.py
+@@ -221 +220,0 @@ UID_INDEX_SQL = f"CREATE INDEX IF NOT EXISTS {UID_INDEX} ON messages(session_id,
+-READ_AHEAD_ROWS = 2000
+@@ -232,36 +230,0 @@ def create_uid_index_if_empty(cursor) -> bool:
+-<<<<<<< ours
+-=======
+-def _read_ahead(holder: Any) -> None:
+-    """Read what the index build reads, in short lock-free slices. ``CREATE INDEX`` visits every row under the
+-    write lock; on a multi-gigabyte store that is mostly disk time, during which no message can be saved. With the
+-    pages already in the OS cache the lock covers little more than the sort."""
+-    last: Optional[int] = 0
+-    while last is not None:
+-        # length() makes SQLite follow each row's overflow pages to the uid, as the build will.
+-        last = holder._read_retrying_ioerr(lambda conn, after=last: conn.execute(
+-            "SELECT MAX(id), SUM(length(message_uid)) FROM (SELECT id, message_uid FROM messages WHERE id > ? "
+-            "ORDER BY id LIMIT ?)", (after, READ_AHEAD_ROWS)).fetchone()[0])
+-
+-
+-def ensure_uid_index(holder: Any) -> bool:
+-    """Build ``idx_messages_session_any_uid`` once, off the launch path (a housekeeping tick after the gateway
+-    is ready: on a large state.db it takes seconds). Until it exists the reads take the grouped fallback.
+-    True when it was built now."""
+-    if getattr(holder, "read_only", False):
+-        return False
+-    try:
+-        if holder._read_retrying_ioerr(has_uid_index):
+-            return False
+-        _read_ahead(holder)
+-        holder._execute_write(lambda conn: conn.execute(UID_INDEX_SQL))
+-    except Exception:  # health: allow BLE001 -- a busy or damaged store keeps the fallback; the next tick retries
+-        logger.debug("deferred uid index build skipped", exc_info=True)
+-        return False
+-    return True
+-
+-
+-def has_uid_index(conn) -> bool:
+-    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?", (UID_INDEX,)).fetchone() is not None
+-
+-
+->>>>>>> theirs
+diff --git a/tests/gateway/test_startup_ready_waits.py b/tests/gateway/test_startup_ready_waits.py
+index 22f3d43ef6093c86715ad6d2369a67ee8d1c92d5..d39025e00b0a22789d503e9a89ed450dfccc2ec9 100644
+--- a/tests/gateway/test_startup_ready_waits.py
++++ b/tests/gateway/test_startup_ready_waits.py
+@@ -1 +1 @@
+-"""READY waits only for work somebody is owed.
++"""READY does not wait for the turn-machinery warm-up (#99373), and the inbound gate and each turn do.
+@@ -3,2 +3,2 @@
+-Desktop shows its chat list once the gateway is READY. The turn-machinery warm-up (#99373) held READY on
+-every start, with no turn to run. Still no turn or inbound message runs on cold machinery.
++Here: the agents built outside a turn wait for it too, a message parked behind the gate is not lost to an
++idle restart, and what the warm-up loads still leaves the full garbage collection.
+@@ -8,0 +9 @@ import asyncio
++import threading
+@@ -10 +11 @@ from types import SimpleNamespace
+-from unittest.mock import AsyncMock
++from unittest.mock import AsyncMock, MagicMock
+@@ -20,20 +21,6 @@ from tests.waiting import async_wait_until
+-def _boot_runner(monkeypatch):
+-    runner, adapter = make_restart_runner()
+-    runner._startup_restore_in_progress = True
+-    runner._startup_restore_queue = []
+-    runner._startup_restore_tasks = []
+-    runner._session_db_init_error = None
+-    runner._start_post_connect_services = AsyncMock()
+-    runner._claim_pending_obligations = AsyncMock(return_value=[])
+-    runner._send_restart_notification = AsyncMock()
+-    runner._replay_pending_planned_restart_notification = AsyncMock()
+-    runner._redeliver_claimed_obligations = AsyncMock(return_value=0)
+-    runner._schedule_resume_pending_sessions = lambda platform=None: 0
+-    runner._send_session_db_warning_notifications = AsyncMock()
+-    monkeypatch.setattr(gateway_run, "_restart_notification_pending", lambda: False)
+-    monkeypatch.setattr(gateway_run, "_planned_restart_notification_pending", lambda: False)
+-    monkeypatch.setattr("gateway.shutdown_flush.recover_gateway_pending", lambda runner: 0)
+-    monkeypatch.setattr("gateway.run_runtime.recover_gateway_native_sessions", AsyncMock())
+-    monkeypatch.setattr("gateway.cron_store_notices.install_cron_store_notices", lambda *a: None)
+-    monkeypatch.setattr("hermes_cli.mem_trim.freeze_boot_heap", lambda **k: None)
+-    return runner, adapter
++@pytest.fixture
++def warming(monkeypatch):
++    """A runner whose warm-up runs until ``release`` is set, and the order in which things happened."""
++    runner, _adapter = make_restart_runner()
++    release = threading.Event()
++    order: list[str] = []
+@@ -40,0 +28,4 @@ def _boot_runner(monkeypatch):
++    def warm() -> int:
++        release.wait(30)
++        order.append("warm")
++        return 1
+@@ -42,6 +33,4 @@ def _boot_runner(monkeypatch):
+-@pytest.mark.asyncio
+-async def test_ready_does_not_wait_for_the_warmup_but_inbound_still_does(monkeypatch):
+-    runner, adapter = _boot_runner(monkeypatch)
+-    warm = asyncio.Event()
+-    runner._startup_warmup_task = asyncio.create_task(warm.wait())
+-    handled: list[str] = []
++    monkeypatch.setattr(gateway_run, "_warm_turn_machinery_sync", warm)
++    monkeypatch.setattr("agent.turn_preload.finish_boot_warmup", lambda: None)
++    yield SimpleNamespace(runner=runner, release=release, order=order)
++    release.set()
+@@ -49,2 +37,0 @@ async def test_ready_does_not_wait_for_the_warmup_but_inbound_still_does(monkeyp
+-    async def handle(event):
+-        handled.append(event.text)
+@@ -52 +39,7 @@ async def test_ready_does_not_wait_for_the_warmup_but_inbound_still_does(monkeyp
+-    adapter.handle_message = handle
++async def _held_until_warm(warming, work) -> None:
++    """*work* is still waiting while the warm-up runs, and goes on once it is over."""
++    done, _pending = await asyncio.wait({work}, timeout=0.5)
++    assert not done
++    assert warming.order == []
++    warming.release.set()
++    await asyncio.wait_for(work, timeout=10)
+@@ -54 +46,0 @@ async def test_ready_does_not_wait_for_the_warmup_but_inbound_still_does(monkeyp
+-    await asyncio.wait_for(runner._start_finish_wiring(0), timeout=10)
+@@ -56,5 +48,16 @@ async def test_ready_does_not_wait_for_the_warmup_but_inbound_still_does(monkeyp
+-    early = MessageEvent(text="early-bird", message_type=MessageType.TEXT,
+-                         source=make_restart_source(chat_id="fresh-boot-chat"))
+-    assert await runner._handle_message(early) is None
+-    assert runner._startup_restore_queue == [early]
+-    assert handled == []
++@pytest.mark.asyncio
++async def test_a_side_agent_is_built_on_warm_machinery(monkeypatch, warming):
++    """/bg, /refine and the preview restart build an agent beside the FIFO, so they hold on their own."""
++    import run_agent
++    from gateway import session_tui_side as side
++    runner = warming.runner
++    runner._refresh_fallback_model = None
++    monkeypatch.setattr(side, "_resolve_runtime", lambda *a: ("fixture", {}))
++    monkeypatch.setattr("gateway.session_worker_construct.session_routing", lambda *a: {})
++    monkeypatch.setattr("gateway.session_execution.coding_score_floor", lambda *a: None)
++    monkeypatch.setattr(gateway_run, "_checkpoint_agent_kwargs", lambda config: {})
++    monkeypatch.setattr(run_agent, "AIAgent", lambda **kwargs: warming.order.append("built"))
++    policy = MagicMock(max_turns=4, platform="cli", ignore_rules=True)
++    policy.config.return_value = {}
++    policy.current_toolsets.return_value = []
++    authority = SimpleNamespace(runner=runner, persistence=None)
+@@ -62,3 +65,4 @@ async def test_ready_does_not_wait_for_the_warmup_but_inbound_still_does(monkeyp
+-    warm.set()
+-    await async_wait_until(lambda: not runner._startup_restore_in_progress)
+-    assert handled == ["early-bird"]
++    runner._start_startup_warmup()
++    await _held_until_warm(warming, asyncio.create_task(asyncio.to_thread(
++        side._side_agent, authority, policy, SimpleNamespace(route="r"), "bg_1")))
++    assert warming.order == ["warm", "built"]
+@@ -68,17 +72,3 @@ async def test_ready_does_not_wait_for_the_warmup_but_inbound_still_does(monkeyp
+-async def test_a_message_parked_during_boot_holds_an_idle_restart(monkeypatch):
+-    """It lives in memory only, so a restart that took the gateway for idle would lose it."""
+-    from gateway.run_watchers_idle import any_buffered_input
+-    runner, adapter = _boot_runner(monkeypatch)
+-    adapter.handle_message = AsyncMock()
+-    warm = asyncio.Event()
+-    runner._startup_warmup_task = asyncio.create_task(warm.wait())
+-    await asyncio.wait_for(runner._start_finish_wiring(0), timeout=10)
+-    assert any_buffered_input(runner) is False
+-
+-    await runner._handle_message(MessageEvent(
+-        text="early-bird", message_type=MessageType.TEXT, source=make_restart_source(chat_id="c-1")))
+-    assert any_buffered_input(runner) is True
+-
+-    warm.set()
+-    await async_wait_until(lambda: not runner._startup_restore_in_progress)
+-    assert any_buffered_input(runner) is False
++async def test_a_stopped_subagent_is_continued_on_warm_machinery(monkeypatch, warming):
++    from gateway import run_auto_resume
++    runner = warming.runner
+@@ -85,0 +76,3 @@ async def test_a_message_parked_during_boot_holds_an_idle_restart(monkeypatch):
++    def tick(_runner) -> None:
++        warming.order.append("continued")
++        runner._running = False
+@@ -87,8 +80,2 @@ async def test_a_message_parked_during_boot_holds_an_idle_restart(monkeypatch):
+-@pytest.mark.asyncio
+-async def test_a_stuck_warmup_is_waited_for_once(monkeypatch):
+-    from gateway.session_runtime_workers import await_boot_warmup
+-    monkeypatch.setenv("HERMES_STARTUP_WARMUP_TIMEOUT", "0.05")
+-    runner, _adapter = make_restart_runner()
+-    stuck = runner._startup_warmup_task = asyncio.create_task(asyncio.Event().wait())
+-    waits: list[float] = []
+-    real_wait = runner._wait_bounded_or_release
++    async def no_sleep(_secs) -> None:
++        await asyncio.sleep(0)
+@@ -96,3 +83,2 @@ async def test_a_stuck_warmup_is_waited_for_once(monkeypatch):
+-    async def counted(tasks, timeout, *args, **kwargs):
+-        waits.append(timeout)
+-        return await real_wait(tasks, timeout, *args, **kwargs)
++    monkeypatch.setattr(run_auto_resume, "tick_profiles", tick)
++    monkeypatch.setattr(run_auto_resume, "asyncio", SimpleNamespace(sleep=no_sleep, to_thread=asyncio.to_thread))
+@@ -100,6 +86,3 @@ async def test_a_stuck_warmup_is_waited_for_once(monkeypatch):
+-    runner._wait_bounded_or_release = counted
+-    for _turn in range(3):
+-        await asyncio.wait_for(await_boot_warmup(runner), timeout=10)
+-    assert len(waits) == 1
+-    assert not stuck.done()
+-    stuck.cancel()
++    runner._start_startup_warmup()
++    await _held_until_warm(warming, asyncio.create_task(runner._delegation_auto_resume_watcher()))
++    assert warming.order == ["warm", "continued"]
+@@ -109 +92 @@ async def test_a_stuck_warmup_is_waited_for_once(monkeypatch):
+-async def test_a_turn_claimed_before_the_warmup_ends_waits_for_it(monkeypatch):
++async def test_a_scheduled_job_runs_on_warm_machinery(monkeypatch, warming):
+@@ -111,4 +93,0 @@ async def test_a_turn_claimed_before_the_warmup_ends_waits_for_it(monkeypatch):
+-    warm = asyncio.Event()
+-    runner, _adapter = make_restart_runner()
+-    runner._startup_warmup_task = asyncio.create_task(warm.wait())
+-    ran: list[str] = []
+@@ -116,2 +95,2 @@ async def test_a_turn_claimed_before_the_warmup_ends_waits_for_it(monkeypatch):
+-    async def claimed(authority, ref, row):
+-        ran.append(row["admission_id"])
++    async def execute(*_a) -> str:
++        warming.order.append("ran")
+@@ -120,6 +99,5 @@ async def test_a_turn_claimed_before_the_warmup_ends_waits_for_it(monkeypatch):
+-    monkeypatch.setattr(session_ingress, "_execute_claimed", claimed)
+-    turn = asyncio.create_task(session_ingress.execute_admission(
+-        SimpleNamespace(runner=runner), SimpleNamespace(session_id="s-1"), {"admission_id": "a-1"}))
+-    for _ in range(5):
+-        await asyncio.sleep(0)
+-    assert ran == []
++    monkeypatch.setattr("gateway.session_completion_notes.note_if_unviewed", AsyncMock(return_value=None))
++    monkeypatch.setattr("gateway.session_policy.policy_for_source", lambda *a: SimpleNamespace(source="cron"))
++    monkeypatch.setattr("gateway.session_cron.execute", execute)
++    authority = SimpleNamespace(runner=warming.runner, take_admission_raw=lambda admission_id: None,
++                                sessions={"s-1": SimpleNamespace(source=None)})
+@@ -127,3 +105,4 @@ async def test_a_turn_claimed_before_the_warmup_ends_waits_for_it(monkeypatch):
+-    warm.set()
+-    assert await asyncio.wait_for(turn, timeout=10) == "done"
+-    assert ran == ["a-1"]
++    warming.runner._start_startup_warmup()
++    await _held_until_warm(warming, asyncio.create_task(session_ingress._execute_claimed(
++        authority, SimpleNamespace(session_id="s-1"), {"admission_id": "a-1"})))
++    assert warming.order == ["warm", "ran"]
+@@ -133,5 +112,8 @@ async def test_a_turn_claimed_before_the_warmup_ends_waits_for_it(monkeypatch):
+-@pytest.mark.parametrize("verb, params", [
+-    ("background", {"text": "hi"}), ("btw", {"text": "hi"}), ("preview_restart", {"url": "http://127.0.0.1:1"})])
+-async def test_a_side_agent_waits_for_the_warmup_too(monkeypatch, verb, params):
+-    """/bg, /btw and the preview restart build an agent beside the FIFO, so they hold on their own."""
+-    from gateway import session_tui_side as side
++async def test_a_message_parked_during_boot_holds_an_idle_restart():
++    """It lives in memory only, so a restart that took the gateway for idle would lose it."""
++    from gateway.run_watchers_idle import any_buffered_input
++    runner, adapter = make_restart_runner()
++    adapter.handle_message = AsyncMock()
++    runner._startup_restore_in_progress = True
++    runner._startup_restore_queue = []
++    runner._startup_restore_tasks = []
+@@ -139 +120,0 @@ async def test_a_side_agent_waits_for_the_warmup_too(monkeypatch, verb, params):
+-    runner, _adapter = make_restart_runner()
+@@ -141,29 +122,2 @@ async def test_a_side_agent_waits_for_the_warmup_too(monkeypatch, verb, params):
+-    authority = SimpleNamespace(runner=runner, agent=lambda ref: None)
+-    spawned: list[str] = []
+-    monkeypatch.setattr(side, "_admit", lambda *a, **k: (SimpleNamespace(), SimpleNamespace(), "hi", "task-1"))
+-    monkeypatch.setattr(side, "_side_text", AsyncMock(return_value="hi"))
+-    monkeypatch.setattr(side, "_side_files", AsyncMock(return_value=[]))
+-    monkeypatch.setattr("gateway.session_local_recovery.transcript_target", lambda *a: "s-1")
+-    monkeypatch.setattr(side, "_spawn", lambda *a, **k: spawned.append(a[2]) or {"task_id": a[2]})
+-
+-    call = asyncio.create_task(getattr(side, verb)(
+-        SimpleNamespace(authority=authority), SimpleNamespace(session_id="s-1"), params))
+-    for _ in range(5):
+-        await asyncio.sleep(0)
+-    assert spawned == []
+-
+-    warm.set()
+-    assert (await asyncio.wait_for(call, timeout=10))["task_id"] == "task-1"
+-
+-
+-@pytest.mark.asyncio
+-@pytest.mark.parametrize("trigger", ["turn", "inbound", "hold over"])
+-async def test_a_held_back_warmup_starts_when_it_is_needed(monkeypatch, trigger):
+-    """A Desktop gateway keeps the warm-up off the CPU while the chat list loads, never past a need."""
+-    from gateway.session_runtime_workers import await_boot_warmup
+-    runner, adapter = _boot_runner(monkeypatch)
+-    adapter.handle_message = AsyncMock()
+-    runner._sdk_warmup_delay_secs = 0.05 if trigger == "hold over" else 60.0
+-    started: list[str] = []
+-    monkeypatch.setattr(gateway_run, "_warm_turn_machinery_sync", lambda: started.append("warm") or 1)
+-    monkeypatch.setattr("agent.turn_preload.finish_boot_warmup_after", AsyncMock())
++    await asyncio.wait_for(runner._finish_startup_restore(), timeout=10)
++    assert any_buffered_input(runner) is False
+@@ -171,10 +125,3 @@ async def test_a_held_back_warmup_starts_when_it_is_needed(monkeypatch, trigger)
+-    runner._start_startup_warmup()
+-    await asyncio.wait_for(runner._start_finish_wiring(0), timeout=10)
+-    if trigger != "hold over":
+-        assert started == []
+-    if trigger == "turn":
+-        await asyncio.wait_for(await_boot_warmup(runner), timeout=10)
+-        assert started == ["warm"]
+-    elif trigger == "inbound":
+-        await runner._handle_message(MessageEvent(
+-            text="early-bird", message_type=MessageType.TEXT, source=make_restart_source(chat_id="c-1")))
++    await runner._handle_message(MessageEvent(
++        text="early-bird", message_type=MessageType.TEXT, source=make_restart_source(chat_id="c-1")))
++    assert any_buffered_input(runner) is True
+@@ -182,3 +129,3 @@ async def test_a_held_back_warmup_starts_when_it_is_needed(monkeypatch, trigger)
+-    await async_wait_until(lambda: not runner._startup_restore_in_progress)
+-    assert started == ["warm"]
+-    assert adapter.handle_message.await_count == (trigger == "inbound")
++    warm.set()
++    await async_wait_until(lambda: not runner._startup_restore_in_progress, what="the inbound gate to open")
++    assert any_buffered_input(runner) is False
+@@ -188,2 +135,2 @@ async def test_a_held_back_warmup_starts_when_it_is_needed(monkeypatch, trigger)
+-async def test_the_late_heap_freeze_covers_a_held_back_warmup_too(monkeypatch):
+-    """The dashboard mounts first. What the warm-up and the SDK load after it must leave the full scan as well."""
++async def test_the_late_heap_freeze_covers_a_warmup_that_outlasts_the_dashboard_mount(monkeypatch):
++    """The dashboard can mount first. What the warm-up and the SDK load after it must leave the full scan as well."""
+@@ -198 +145 @@ async def test_the_late_heap_freeze_covers_a_held_back_warmup_too(monkeypatch):
+-    wanted = asyncio.Event()
++    release = asyncio.Event()
+@@ -205 +152 @@ async def test_the_late_heap_freeze_covers_a_held_back_warmup_too(monkeypatch):
+-        await wanted.wait()
++        await release.wait()
+@@ -211 +158 @@ async def test_the_late_heap_freeze_covers_a_held_back_warmup_too(monkeypatch):
+-    await async_wait_until(lambda: bool(frozen))
++    await async_wait_until(lambda: bool(frozen), what="the dashboard's own freeze")
+@@ -214 +161 @@ async def test_the_late_heap_freeze_covers_a_held_back_warmup_too(monkeypatch):
+-    wanted.set()
++    release.set()
+@@ -217,21 +163,0 @@ async def test_the_late_heap_freeze_covers_a_held_back_warmup_too(monkeypatch):
+-
+-
+-@pytest.mark.asyncio
+-@pytest.mark.parametrize("watched", [True, False])
+-async def test_an_edit_made_while_the_warmup_runs_is_applied_when_it_ends(monkeypatch, watched):
+-    """READY starts the platform watch before the warm-up ends, so its start-up check can miss that edit."""
+-    runner, _adapter = _boot_runner(monkeypatch)
+-    warm = asyncio.Event()
+-    runner._startup_warmup_task = asyncio.create_task(warm.wait())
+-    runner._primary_platform_signature = ("boot",) if watched else None
+-    runner._reconcile_primary_platforms_if_changed = AsyncMock()
+-    await asyncio.wait_for(runner._start_finish_wiring(0), timeout=10)
+-    held = next(task for task in asyncio.all_tasks()
+-                if getattr(task.get_coro(), "__name__", "") == "_finish_startup_restore_after_hold")
+-    await asyncio.sleep(0)
+-    runner._reconcile_primary_platforms_if_changed.assert_not_awaited()
+-
+-    warm.set()
+-    await asyncio.wait_for(held, timeout=10)
+-    assert runner._startup_restore_in_progress is False
+-    assert runner._reconcile_primary_platforms_if_changed.await_count == int(watched)
+diff --git a/tests/gateway/test_startup_sdk_warmup_off_gate.py b/tests/gateway/test_startup_sdk_warmup_off_gate.py
+index 046f2a49e2f809e2ecc46473713e311235565ef9..eafb40195fa087ab41b3185233e7553d8ecfd679 100644
+--- a/tests/gateway/test_startup_sdk_warmup_off_gate.py
++++ b/tests/gateway/test_startup_sdk_warmup_off_gate.py
+@@ -55 +54,0 @@ def test_readiness_gate_opens_while_sdk_warmup_is_pending(monkeypatch):
+-<<<<<<< ours
+@@ -138,23 +136,0 @@ def test_a_platform_edit_during_the_warmup_is_applied_before_the_next_rescan(tmp
+-=======
+-def test_a_held_back_warmup_leaves_the_first_seconds_to_the_client_then_runs(monkeypatch):
+-    """Desktop loads its chat list right after READY: the SDK import starts only after the hold."""
+-    order: list[str] = []
+-    real_sleep = asyncio.sleep
+-
+-    async def held(secs):
+-        order.append(f"held {secs}")
+-        await real_sleep(0)
+-
+-    monkeypatch.setattr(gateway_run, "_warm_turn_machinery_sync", lambda: order.append("required") or 1)
+-    monkeypatch.setattr(process_bootstrap, "warm_openai_sdk", lambda: order.append("sdk"))
+-    monkeypatch.setattr("agent.turn_preload.asyncio.sleep", held)
+-
+-    async def drive() -> None:
+-        runner = _Runner()
+-        runner._sdk_warmup_delay_secs = 5.0
+-        await runner._warm_turn_prerequisites()
+-        await runner._sdk_warmup_task
+-
+-    asyncio.run(drive())
+-    assert order == ["required", "held 5.0", "sdk"]
+->>>>>>> theirs
+diff --git a/tests/gateway/test_stop_path_preload.py b/tests/gateway/test_stop_path_preload.py
+index e85f9c47ba6956177b149b2efc30ddcb0e830956..1cfaf0cf3d5063080b154254f352b86a39999a79 100644
+--- a/tests/gateway/test_stop_path_preload.py
++++ b/tests/gateway/test_stop_path_preload.py
+@@ -85,2 +84,0 @@ run_api.warm_gateway_dashboard = lambda runner: None
+-# The held-back boot warm-up is not part of a stop either: keep it held, so it cannot start mid-recording.
+-run_bootstrap.SDK_WARMUP_DELAY_SECS = 600.0
+diff --git a/tests/persistence_sqlite/conversation_store/test_uid_index_build.py b/tests/persistence_sqlite/conversation_store/test_uid_index_build.py
+deleted file mode 100644
+index 39c97193a474792bf74a815d3b096c5d30a5c760..0000000000000000000000000000000000000000
+--- a/tests/persistence_sqlite/conversation_store/test_uid_index_build.py
++++ /dev/null
+@@ -1,50 +0,0 @@
+-"""Building the older-page uid index on an existing history must not hold up saves while it reads that history.
+-
+-``CREATE INDEX`` reads every row under the write lock. On a multi-gigabyte ``state.db`` that is mostly disk time, so
+-the rows are read first, without the lock, in slices another writer can commit between.
+-"""
+-
+-import sqlite3
+-
+-from hermes_constants import get_hermes_home
+-from persistence.sqlite._holder import StoreHolder
+-from persistence.sqlite.conversation._store import uid_projection
+-from persistence.sqlite.conversation._store.messages import append_message
+-from persistence.sqlite.conversation._store.sessions import create_session
+-from persistence.sqlite.conversation._store.uid_projection import UID_INDEX, ensure_uid_index, has_uid_index
+-
+-
+-def test_history_is_read_in_slices_that_let_saves_through_before_the_lock(monkeypatch):
+-    monkeypatch.setattr(uid_projection, "READ_AHEAD_ROWS", 3)
+-    path = get_hermes_home() / "state.db"
+-    db = StoreHolder(path)
+-    other = sqlite3.connect(path, timeout=0, isolation_level=None)  # refuses at once when the lock is held
+-    try:
+-        create_session(db, "s", "cli")
+-        for n in range(10):
+-            append_message(db, "s", role="user", content=f"m{n}")
+-        other.execute(f"DROP INDEX IF EXISTS {UID_INDEX}")
+-        read, write, events = db._read_retrying_ioerr, db._execute_write, []
+-
+-        def spy_read(fn):
+-            result = read(fn)
+-            other.execute("UPDATE sessions SET title = 'saved' WHERE id = 's'")
+-            events.append("read")
+-            return result
+-
+-        def spy_write(fn, *args, **kwargs):
+-            events.append("lock")
+-            return write(fn, *args, **kwargs)
+-
+-        monkeypatch.setattr(db, "_read_retrying_ioerr", spy_read)
+-        monkeypatch.setattr(db, "_execute_write", spy_write)
+-        assert ensure_uid_index(db) is True
+-        # one look for the index, then every row in slices of three, and only then the lock
+-        assert events.count("lock") == 1 and events[-1] == "lock"
+-        assert events.count("read") >= 1 + 4
+-        assert has_uid_index(other)
+-        assert ensure_uid_index(db) is False
+-        assert events.count("lock") == 1
+-    finally:
+-        other.close()
+-        db.close()

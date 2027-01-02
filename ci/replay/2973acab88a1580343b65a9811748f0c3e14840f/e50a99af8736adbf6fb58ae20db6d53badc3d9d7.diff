@@ -1,0 +1,104 @@
+diff --git a/apps/desktop/src/components/assistant-ui/thread/fold-hold.test.tsx b/apps/desktop/src/components/assistant-ui/thread/fold-hold.test.tsx
+index 1f5a274716b1c4afaf55554f4e632cc598a740bf..fd81fef0d8fa3d8e0e07c9c5620dac42c09ce18d 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/fold-hold.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/fold-hold.test.tsx
+@@ -3 +3 @@ import { act, fireEvent, render } from '@testing-library/react'
+-import { beforeEach, describe, expect, it, vi } from 'vitest'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+@@ -6,0 +7 @@ import { jumpToReplyTarget } from '@/lib/reply-jump'
++import { $shellChoice } from '@/store/shell-variant'
+@@ -32,0 +34 @@ beforeEach(() => {
++  $shellChoice.set(false) // Classic's turn-level disclosure
+@@ -35,0 +38,2 @@ beforeEach(() => {
++afterEach(() => $shellChoice.set(null))
++
+diff --git a/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx b/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx
+index c9c701207ed1c28be3f83cdd0087ff02e538c861..30db8df29dc2d433556ea74325aba2a9f487ebe3 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/turn-work-fold.tsx
+@@ -6,3 +5,0 @@ import { useSessionView } from '@/app/chat/session-view'
+-<<<<<<< ours
+-import { cronCreatedJobs } from '@/components/assistant-ui/tool/cron-undo'
+-=======
+@@ -10,2 +7 @@ import { type ActivitySpan, spanHides } from '@/components/assistant-ui/thread/a
+-import { cronUndoJobs } from '@/components/assistant-ui/tool/cron-undo'
+->>>>>>> theirs
++import { cronCreatedJobs } from '@/components/assistant-ui/tool/cron-undo'
+@@ -33,3 +28,0 @@ import { useSessionSlice } from '@/lib/use-session-slice'
+-<<<<<<< ours
+-import { $portalShell } from '@/store/shell-variant'
+-=======
+@@ -38 +31 @@ import { useReplyAwaitingContinuation } from '@/store/paused-replies'
+->>>>>>> theirs
++import { $portalShell } from '@/store/shell-variant'
+@@ -800 +793,2 @@ function bubbleFolded(
+-    cronUndoJobs(content as Parameters<typeof cronUndoJobs>[0]).length === 0
++    // A job the reply created keeps its bubble, as below.
++    !cronCreatedJobs(content as Parameters<typeof cronCreatedJobs>[0]).some(job => job.undo || $portalShell.get())
+diff --git a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+index eeb8c09506d46624db5d880c88d7509372037af2..8b3882a5f1243b9a5c2e7d335e101f34875e8f35 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+@@ -1703,0 +1704 @@ const ToolRun: FC<PropsWithChildren<{ endIndex: number; startIndex: number }>> =
++  const portal = usePortalShell()
+@@ -1712 +1713 @@ const ToolRun: FC<PropsWithChildren<{ endIndex: number; startIndex: number }>> =
+-  // The redesigned shell sums finished steps into a line instead.
++  // The redesigned shell sums finished steps into a line instead, and an opened line shows each of them.
+@@ -1798,5 +1798,0 @@ function ToolRunFrame({
+-<<<<<<< ours
+-  const portal = usePortalShell()
+-  const recordView = useContext(ToolRecordViewContext)
+-=======
+->>>>>>> theirs
+@@ -1835,17 +1831,8 @@ function ToolRunFrame({
+-<<<<<<< ours
+-        {portal && !recordView ? (
+-          <ToolSteps paged={summarized}>{children}</ToolSteps>
+-        ) : (
+-          <ToolRunTrail
+-            active={reelEligible}
+-            expanded={trailExpanded}
+-            instant={instant}
+-            onToggleExpand={onToggleTrail}
+-            silentFlags={silentFlags}
+-            summarized={summarized}
+-          >
+-            {children}
+-          </ToolRunTrail>
+-        )}
+-=======
+-        <div className="grid grid-cols-1 min-w-0 max-w-full gap-(--tool-row-gap)" data-tool-steps="">
++        <ToolRunTrail
++          active={reelEligible}
++          expanded={trailExpanded}
++          instant={instant}
++          onToggleExpand={onToggleTrail}
++          silentFlags={silentFlags}
++          summarized={summarized}
++        >
+@@ -1853,2 +1840 @@ function ToolRunFrame({
+-        </div>
+->>>>>>> theirs
++        </ToolRunTrail>
+diff --git a/apps/desktop/src/components/assistant-ui/tool/run-summary.ts b/apps/desktop/src/components/assistant-ui/tool/run-summary.ts
+index 148b9b74e842ede92c3b4af977a1a888db0e4807..7f2c276b80841cb49908d4cf54ee622fb85a9e01 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/run-summary.ts
++++ b/apps/desktop/src/components/assistant-ui/tool/run-summary.ts
+@@ -245,4 +244,0 @@ function lowerFirst(text: string): string {
+-<<<<<<< ours
+-export function summarizeToolRun(calls: readonly ToolCallLike[], live: boolean): string {
+-  const tools = calls.map(summarizedCall)
+-=======
+@@ -250 +246 @@ export function summarizeToolRun(
+-  tools: readonly ToolCallLike[],
++  calls: readonly ToolCallLike[],
+@@ -254 +250 @@ export function summarizeToolRun(
+->>>>>>> theirs
++  const tools = calls.map(summarizedCall)
+@@ -314,5 +310 @@ export function summarizeToolRun(
+-<<<<<<< ours
+-  const failed = calls.filter(toolCallFailed).length
+-=======
+-  const failed = tools.filter(hasFailed).length
+->>>>>>> theirs
++  const failed = calls.filter(hasFailed).length

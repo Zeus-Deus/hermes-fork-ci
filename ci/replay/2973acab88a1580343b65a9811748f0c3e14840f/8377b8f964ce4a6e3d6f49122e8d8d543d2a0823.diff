@@ -1,0 +1,104 @@
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
+index 6fc1378c8ad0ad2090406328898d3d532c126b8c..f744b02dd38ab584ae155036537a0c4cd7bfdfc4 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-reveal.ts
+@@ -24,3 +24,6 @@ function revealAgent(heading: HTMLElement, scroller: HTMLElement): void {
+-  const chat = heading
+-    .closest('[data-slot="agent-group"]')
+-    ?.querySelector<HTMLElement>('[data-session-key] [aria-current="page"]')
++  // A linked chat can be shown under another agent: follow the row itself, not its owner's heading.
++  const chat =
++    heading
++      .closest('[data-slot="agent-group"]')
++      ?.querySelector<HTMLElement>('[data-session-key] [aria-current="page"]') ??
++    scroller.querySelector<HTMLElement>('[data-linked-role="child"] > .portal-session-row[aria-current="page"]')
+@@ -59 +61,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+-<<<<<<< ours
+@@ -61,11 +62,0 @@ export function useRevealWhenSelected<T extends HTMLElement>(selected: boolean):
+-=======
+-    // A linked chat can be shown under a different agent. Follow the actual selected
+-    // row in this list, not its owner's heading, including while the layout settles.
+-    const reveal = () => {
+-      const nested = scroller.querySelector<HTMLElement>(
+-        '[data-linked-role="child"] > .portal-session-row[aria-current="page"]'
+-      )
+-
+-      revealInScroller(nested ?? el, scroller)
+-    }
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx
+index c3a2eda76724913af1bf7dd8866333050ad0d0bb..8523cd1eeeb1638d5ef5a958ea5c000035498eb7 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-session-links.test.tsx
+@@ -213,0 +214,3 @@ it('keeps a selected nested chat in view instead of scrolling to its offscreen o
++  // Back under its own agent, which is below the fold.
++  const own = screen.getByText('Research').closest<HTMLElement>('.portal-session-row')!
++  own.getBoundingClientRect = () => new DOMRect(0, 640, 300, 40)
+diff --git a/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx b/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
+index b7f1c934e566243139790c87ad955bcb2628aeba..c0cf87bbaff352ac68a581068696b6cd322e8fa6 100644
+--- a/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
++++ b/apps/desktop/src/app/chat/sidebar/simplified-session-list.tsx
+@@ -15 +14,0 @@ import {
+-<<<<<<< ours
+@@ -17 +15,0 @@ import {
+-=======
+@@ -19 +16,0 @@ import {
+->>>>>>> theirs
+@@ -48,4 +44,0 @@ import { displayPath } from '@/lib/display-path'
+-<<<<<<< ours
+-import { CornerDownRight, MoreHorizontal } from '@/lib/icons'
+-import { proseLanguage } from '@/lib/prose-language'
+-=======
+@@ -53 +46 @@ import { ChevronDown, ChevronRight, CornerDownRight, MoreHorizontal } from '@/li
+->>>>>>> theirs
++import { proseLanguage } from '@/lib/prose-language'
+@@ -74,0 +68 @@ import { recordMessagingSourceTooltipShown } from '@/store/sidebar-messaging'
++import { $groupChatInFront } from '@/store/workspace-focus'
+@@ -1095 +1088,0 @@ function StoredSessionRow({
+-<<<<<<< ours
+@@ -1101,2 +1094,2 @@ function StoredSessionRow({
+-=======
+-        {popoverEligible ? titleSpan : <OverflowTip label={title}>{titleSpan}</OverflowTip>}
++          </OverflowTip>
++        )}
+@@ -1106 +1098,0 @@ function StoredSessionRow({
+->>>>>>> theirs
+@@ -1397,0 +1390 @@ interface LinkedSessionGroupProps extends SessionRowProps {
++const NO_LINKED: readonly SessionInfo[] = []
+@@ -1404,3 +1397,8 @@ function LinkedSessionGroup({ isAmbiguous, isPinned, linked, names, ...parent }:
+-  const focused = useStoreSelector($focusedStoredSessionId, id =>
+-    id && linked.some(row => sessionMatchesStoredId(row, id)) ? id : FOCUSED_ELSEWHERE
+-  )
++  // As `FocusedSessionList` does: a group chat in front is what is on screen, not the chat behind it.
++  const focused = useStoresSelector([$focusedStoredSessionId, $groupChatInFront], () => {
++    const id = $focusedStoredSessionId.get()
++
++    return id && !$groupChatInFront.get() && linked.some(row => sessionMatchesStoredId(row, id))
++      ? id
++      : FOCUSED_ELSEWHERE
++  })
+@@ -1407,0 +1406 @@ function LinkedSessionGroup({ isAmbiguous, isPinned, linked, names, ...parent }:
++  useListedChats(open ? linked : NO_LINKED)
+@@ -1547,0 +1547,5 @@ export function SimplifiedSessionList({
++  // A chat shown under its linked parent takes no place in its own agent's list.
++  const ownClusters = sessionLinks
++    ? orderedClusters.filter(cluster => !sessionLinks.nested.has(cluster.parent))
++    : orderedClusters
++
+@@ -1554 +1558 @@ export function SimplifiedSessionList({
+-    orderedClusters.filter(cluster => !isProvisionalCluster(cluster)).map(cluster => cluster.parent.id)
++    ownClusters.filter(cluster => !isProvisionalCluster(cluster)).map(cluster => cluster.parent.id)
+@@ -1584 +1588 @@ export function SimplifiedSessionList({
+-    sessionLinks ? orderedClusters.filter(cluster => !sessionLinks.nested.has(cluster.parent)) : orderedClusters,
++    ownClusters,
+@@ -1698,4 +1701,0 @@ export function SimplifiedSessionList({
+-<<<<<<< ours
+-      const rowDraggable = draggable && !cluster.parent.provisional
+-      const Row = rowDraggable ? SortableSessionRow : SessionRow
+-=======
+@@ -1723,3 +1723,2 @@ export function SimplifiedSessionList({
+-      const rowSortable = sortable && !cluster.parent.provisional
+-      const Row = rowSortable ? SortableSessionRow : SessionRow
+->>>>>>> theirs
++      const rowDraggable = draggable && !cluster.parent.provisional
++      const Row = rowDraggable ? SortableSessionRow : SessionRow

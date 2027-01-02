@@ -1,0 +1,17 @@
+diff --git a/hermes_cli/inventory.py b/hermes_cli/inventory.py
+index 6f9610f7d86925f4f33efd36a2c1b0b6859f252b..0920d7cd489ba10bc0a6df1906ae019e0c3173a0 100644
+--- a/hermes_cli/inventory.py
++++ b/hermes_cli/inventory.py
+@@ -769 +768,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-<<<<<<< ours
+@@ -771 +769,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-=======
+@@ -774 +771,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+->>>>>>> theirs
+@@ -796 +792,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-<<<<<<< ours
+@@ -799,2 +794,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+-
+-=======
+@@ -802 +795,0 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+->>>>>>> theirs

@@ -1,0 +1,12 @@
+diff --git a/persistence/sqlite/conversation/_store/timeline.py b/persistence/sqlite/conversation/_store/timeline.py
+index e0d5bc7a097e17cd8dd81586b3a18856c9147f9a..423c016692daa416e7ec56317fcb11808ae7e838 100644
+--- a/persistence/sqlite/conversation/_store/timeline.py
++++ b/persistence/sqlite/conversation/_store/timeline.py
+@@ -505,3 +505,4 @@ def _copies_sql(conn):
+-    return ("SELECT :row_id UNION SELECT copy.id FROM messages AS o JOIN messages AS copy ON copy.session_id = o.session_id "
+-            "AND copy.message_uid IS NOT NULL AND copy.message_uid = o.message_uid "
+-            "WHERE o.id = :row_id AND o.session_id = :sid AND o.message_uid != ''")
++    copies = (uid_source(conn) or "messages AS {0}").format("copy")
++    return (f"SELECT :row_id UNION SELECT copy.id FROM messages AS o CROSS JOIN {copies} "
++            "WHERE o.id = :row_id AND o.session_id = :sid AND o.message_uid != '' AND copy.session_id = o.session_id "
++            "AND copy.message_uid IS NOT NULL AND copy.message_uid = o.message_uid")

@@ -1,0 +1,130 @@
+diff --git a/apps/desktop/src/themes/context.tsx b/apps/desktop/src/themes/context.tsx
+index 12f41e40c0940a70c809087088bf301579c4b0fa..70ff8734d84f073bbeb79d986337a6b01e192921 100644
+--- a/apps/desktop/src/themes/context.tsx
++++ b/apps/desktop/src/themes/context.tsx
+@@ -159 +159 @@ const profilePref = <T extends string>(record: string, legacy: string, normalize
+-    own: (profile: string): boolean => profile === 'default' || storedStringRecord(record)[profile] != null,
++    own: (profile: string): boolean => slotFor(profile) === 'default' || storedStringRecord(record)[profile] != null,
+@@ -167 +167 @@ const profilePref = <T extends string>(record: string, legacy: string, normalize
+-      persistStringRecord(record, { ...storedStringRecord(record), [profile]: value })
++      persistStringRecord(record, { ...storedStringRecord(record), [slotFor(profile)]: value })
+@@ -170,3 +170 @@ const profilePref = <T extends string>(record: string, legacy: string, normalize
+-      const slot = slotFor(profile)
+-
+-      if (slot !== 'default') {
++      if (slotFor(profile) !== 'default') {
+@@ -177 +174,0 @@ const profilePref = <T extends string>(record: string, legacy: string, normalize
+-<<<<<<< ours
+@@ -190,6 +186,0 @@ const profilePref = <T extends string>(record: string, legacy: string, normalize
+-=======
+-        persistStringRecord(record, { ...storedStringRecord(record), [slot]: value })
+-      }
+-      if (slot === 'default' || mirror) {
+-        persistString(legacy, value)
+->>>>>>> theirs
+@@ -206,25 +196,0 @@ export const modePref = profilePref(PROFILE_MODES_KEY, MODE_KEY, normalizeMode)
+-/**
+- * Switch between per-profile and shared appearance. Going shared promotes the
+- * look you are on right now to the shared one (read through the live profile
+- * BEFORE the flip, written to the global slot after), so the window never
+- * changes under you. Going back to per-profile restores each profile's own
+- * assignment — nothing was overwritten.
+- */
+-export function setThemeScope(scope: ThemeScope): void {
+-  if (scope === $themeScope.get()) {
+-    return
+-  }
+-
+-  const live = $focusedWindowProfile.get()
+-  const skin = skinPref.resolve(live)
+-  const mode = modePref.resolve(live)
+-
+-  $themeScope.set(scope)
+-  persistString(THEME_SCOPE_KEY, scope)
+-
+-  if (scope === 'shared') {
+-    skinPref.assign(live, skin)
+-    modePref.assign(live, mode)
+-  }
+-}
+-
+@@ -269,0 +236,25 @@ const storedSkin = (profile: string): null | string => effectiveSkin(profile, sk
++/**
++ * Switch between per-profile and shared appearance. Going shared promotes the
++ * look you are on right now to the shared one (read through the live profile
++ * BEFORE the flip, written to the global slot after), so the window never
++ * changes under you. Going back to per-profile restores each profile's own
++ * assignment — nothing was overwritten.
++ */
++export function setThemeScope(scope: ThemeScope): void {
++  if (scope === $themeScope.get()) {
++    return
++  }
++
++  const live = $focusedWindowProfile.get()
++  const skin = normalizeSkin(storedSkin(live))
++  const mode = modePref.resolve(live)
++
++  $themeScope.set(scope)
++  persistString(THEME_SCOPE_KEY, scope)
++
++  if (scope === 'shared') {
++    skinPref.assign(live, skin)
++    modePref.assign(live, mode)
++  }
++}
++
+diff --git a/apps/desktop/src/themes/profile-theme.test.ts b/apps/desktop/src/themes/profile-theme.test.ts
+index 86f1e4b1612a0ce239ad06c13cd1434b2ebbb00c..fcf943dfff386a057a178eaa761dd47cfc9a2ead 100644
+--- a/apps/desktop/src/themes/profile-theme.test.ts
++++ b/apps/desktop/src/themes/profile-theme.test.ts
+@@ -4,2 +3,0 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+-import { $shellChoice } from '@/store/shell-variant'
+-
+@@ -6,0 +5 @@ import { $activeGatewayProfile } from '@/store/profile'
++import { $shellChoice } from '@/store/shell-variant'
+@@ -8 +7,2 @@ import { $activeGatewayProfile } from '@/store/profile'
+-import { $themeScope, __resetThemeScope, modePref, setThemeScope, skinPref } from './context'
++import { $backendProfileSkins } from './backend-sync'
++import { $themeScope, __resetThemeScope, committedTheme, modePref, setThemeScope, skinPref } from './context'
+@@ -164,0 +165,40 @@ describe('theme scope persistence', () => {
++// A gateway can switch its agent's skin, and that skin wins over a stock theme the agent
++// only inherits. Under a shared theme nothing is inherited: one look paints every agent.
++describe('a shared theme beside agent skins', () => {
++  beforeEach(() => {
++    window.localStorage.clear()
++    __resetThemeScope()
++    $activeGatewayProfile.set('work')
++    $backendProfileSkins.set({ work: 'mono' })
++  })
++
++  afterEach(() => {
++    $backendProfileSkins.set({})
++    $activeGatewayProfile.set('default')
++  })
++
++  it('starts from the skin on screen, not from the stock theme under it', () => {
++    skinPref.assign('default', DEFAULT_SKIN_NAME)
++
++    setThemeScope('shared')
++
++    expect(skinPref.resolve('default')).toBe('mono')
++  })
++
++  it('counts a shared stock theme as the pick of every agent', () => {
++    setThemeScope('shared')
++    skinPref.assign('work', DEFAULT_SKIN_NAME)
++
++    expect(committedTheme().name).toBe(DEFAULT_SKIN_NAME)
++  })
++
++  it('follows a skin switch for every agent, until the next pick', () => {
++    setThemeScope('shared')
++    skinPref.override('work', 'ember')
++    expect(skinPref.resolve('other')).toBe('ember')
++
++    skinPref.assign('other', 'catppuccin')
++    expect(skinPref.resolve('work')).toBe('catppuccin')
++  })
++})
++

@@ -1,0 +1,8 @@
+fix(desktop): a field inside a confirmation dialog keeps its own Enter and Space
+
+Buttons and links already keep their keys. Space typed into a field, and Enter in a
+multi-line field or a custom control, still confirmed.
+
+Fork-Patch: desktop-confirm-cancel-enter
+Fork-Source: #126718 7d72c1d6308f4864308b3459e0f66f62c2364d4b
+Fork-Test: red

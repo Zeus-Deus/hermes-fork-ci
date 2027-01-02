@@ -1,0 +1,14 @@
+fix(desktop): switch a chat's YOLO in the approval menu, and keep it in view
+
+Official now names a chat's own YOLO on the status bar and the composer, and
+keeps it in step across windows. Two things are left to this patch, both only
+while the profile's approval mode is Manual or Smart:
+
+- the status bar's approval menu has a row that switches YOLO for the chat in
+  front, through official's own toggle. It is absent while that chat is still
+  loading or its mode is unread, so it can never act on the previous chat.
+- an approval pill the user hid comes back while the chat's YOLO is on.
+
+Fork-Patch: desktop-session-yolo
+Fork-Source: #104471 cc2918f1ec93cc8cf1c2ba5d2a06fd6df7f1c1e5
+Fork-Test: red

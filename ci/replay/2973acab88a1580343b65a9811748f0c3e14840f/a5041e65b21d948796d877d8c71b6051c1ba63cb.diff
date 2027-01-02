@@ -1,0 +1,146 @@
+diff --git a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+index 0667a24e0c4efc1d0f78c3fbac77d5b251fa8cf1..fd697e50368a0886c6a68ffbbd725dd30e442832 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+@@ -1631 +1631 @@ const AssistantActionBar: FC<MessageActionProps & { durationS?: number }> = ({
+-      messageContentText(messageRuntime.getState().content.filter((_, index) => !notes?.includes(index))) ||
++      repliesText(messageRuntime.getState().content, index => notes?.includes(index) === true) ||
+@@ -1830,2 +1830,4 @@ const AssistantFooter: FC<Omit<MessageActionProps, 'getMessageText'> & { duratio
+-  // A turn read from storage is one message, so its fold hides part of this one: Copy, Read aloud and Reply
+-  // take what is in view, and the full response has the rest.
++  // A turn read from storage is one message, so the redesigned fold hides part of this one: Copy, Read aloud and
++  // Reply take what is in view, and the full response has the rest. Classic copies the whole reply.
++  const inView = fold?.activity ? fold : null
++
+@@ -1835,2 +1837,2 @@ const AssistantFooter: FC<Omit<MessageActionProps, 'getMessageText'> & { duratio
+-    return repliesText(content, index => noteFolded(fold, id, index))
+-  }, [fold, messageRuntime])
++    return repliesText(content, index => noteFolded(inView, id, index))
++  }, [inView, messageRuntime])
+@@ -1840 +1842 @@ const AssistantFooter: FC<Omit<MessageActionProps, 'getMessageText'> & { duratio
+-      (part, index) => part.type === 'text' && noteFolded(fold, s.message.id, index) && part.text.trim() !== ''
++      (part, index) => part.type === 'text' && noteFolded(inView, s.message.id, index) && part.text.trim() !== ''
+diff --git a/apps/desktop/src/components/assistant-ui/thread/read-aloud-progress-notes.test.tsx b/apps/desktop/src/components/assistant-ui/thread/read-aloud-progress-notes.test.tsx
+index aa48726bd34c46fa414ef658d5797243a17883f8..e91e745cc5f5dc4800714c6c8f43d32dee7066ab 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/read-aloud-progress-notes.test.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/read-aloud-progress-notes.test.tsx
+@@ -11,0 +12 @@ import { playSpeechText } from '@/lib/voice-playback'
++import { $shellChoice } from '@/store/shell-variant'
+@@ -121,0 +123 @@ beforeEach(() => {
++  $shellChoice.set(false) // Classic's turn-level disclosure
+@@ -129,0 +132 @@ afterEach(() => {
++  $shellChoice.set(null)
+@@ -178,0 +182,13 @@ it('a follow-up turn that comes and goes leaves the answer the only thing read',
++
++it('the redesigned layout reads the answer alone too, with its turn closed or open', async () => {
++  $shellChoice.set(true)
++  const chat = renderChat(stored())
++  await waitFor(() => expect(chat.line()).not.toBeNull())
++
++  expect(await chat.speak()).toBe(bare(ANSWER))
++  expect(await chat.speak(true)).toBe(bare(NOTE, ANSWER))
++
++  fireEvent.click(chat.line()!)
++  await waitFor(() => expect(chat.text()).toContain(NOTE))
++  expect(await chat.speak()).toBe(bare(ANSWER))
++})
+diff --git a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+index 540d15a2c3827fddc71e8a4686a90d8d39270aab..cfb581483e47527e08113daaa3b54b0cae1ac41e 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/response-group.tsx
+@@ -33 +32,0 @@ import { threadMessageIndex } from './thread-message-index'
+-<<<<<<< ours
+@@ -35,2 +33,0 @@ import { RunKeys } from './transcript-row-groups'
+-=======
+-import { RunKeys } from './transcript-rows'
+@@ -39 +35,0 @@ import { type BoundFold, type FoldText, type TurnFoldLine, TurnFoldSummary, useO
+->>>>>>> theirs
+@@ -820 +816,3 @@ function ActivitySection({ checkpoints, children, ids, promptId }: TurnWorkSecti
+-  const { folds, live, runs } = showToolActivity && !recordView ? found : NO_ACTIVITY
++  const { folds: finished, live, runs } = showToolActivity && !recordView ? found : NO_ACTIVITY
++  // Off in Settings: a finished turn keeps its replies and activity lines where they were.
++  const folds = useStore($turnWorkFold) ? finished : NO_ACTIVITY.folds
+@@ -915 +913,9 @@ function ActivitySection({ checkpoints, children, ids, promptId }: TurnWorkSecti
+-            { activity, cutoffs: {}, folded: false, lateAfter: {}, lines, summaryOwned: NO_OWNED }
++            {
++              activity,
++              cutoffs: {},
++              folded: false,
++              lateAfter: {},
++              lines,
++              notes: Object.assign({}, ...boundFolds.map(({ fold }) => fold.notes)),
++              summaryOwned: NO_OWNED
++            }
+diff --git a/apps/desktop/src/components/assistant-ui/thread/turn-fold.ts b/apps/desktop/src/components/assistant-ui/thread/turn-fold.ts
+index de50212c72b7937d53b426a8d884fd7b3f6d25ac..f2a1583221cb9588723a480c777ee1ad10846ca4 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/turn-fold.ts
++++ b/apps/desktop/src/components/assistant-ui/thread/turn-fold.ts
+@@ -54,0 +55,2 @@ export interface TurnFold {
++  /** Per message id: the indexes of the replies it holds, whether it is open or closed. */
++  notes: Record<string, number[]>
+@@ -218,0 +221,3 @@ function turnParts(messages: readonly FoldMessage[]): TurnParts {
++  const notes: Record<string, number[]> = {}
++  hidden.forEach(({ id, index, text }) => text !== undefined && (notes[id] ??= []).push(index))
++
+@@ -225,0 +231 @@ function turnParts(messages: readonly FoldMessage[]): TurnParts {
++    notes,
+diff --git a/apps/desktop/src/lib/reply-jump.ts b/apps/desktop/src/lib/reply-jump.ts
+index d4edc9e8a4bdf3345a539cf7f4cd365f7d1d79c9..c358dd6c1098a632f590ed275457675579fc416b 100644
+--- a/apps/desktop/src/lib/reply-jump.ts
++++ b/apps/desktop/src/lib/reply-jump.ts
+@@ -1,3 +0,0 @@
+-<<<<<<< ours
+-import { scrollForReader } from '@/components/assistant-ui/thread/use-thread-resize-pin'
+-=======
+@@ -6 +3 @@ import { flushSync } from 'react-dom'
+->>>>>>> theirs
++import { scrollForReader } from '@/components/assistant-ui/thread/use-thread-resize-pin'
+@@ -50,2 +47 @@ export function jumpToReplyTarget(
+-<<<<<<< ours
+-  target: Pick<ReplyTarget, 'messageId' | 'rowId'>,
++  target: Partial<Pick<ReplyTarget, 'excerpt'>> & Pick<ReplyTarget, 'messageId' | 'rowId'>,
+@@ -54,4 +49,0 @@ export function jumpToReplyTarget(
+-=======
+-  target: Partial<Pick<ReplyTarget, 'excerpt'>> & Pick<ReplyTarget, 'messageId' | 'rowId'>,
+-  container?: Element | null
+->>>>>>> theirs
+@@ -73 +65,5 @@ export function jumpToReplyTarget(
+-<<<<<<< ours
++  // The quoted words may be folded away with their turn; the fold opens before the scroll measures them.
++  flushSync(() =>
++    element.dispatchEvent(new CustomEvent<string>(UNFOLD_EVENT, { bubbles: true, detail: target.excerpt ?? '' }))
++  )
++
+@@ -81,8 +76,0 @@ export function jumpToReplyTarget(
+-=======
+-  // The quoted words may be folded away with their turn; the fold opens before the scroll measures them.
+-  flushSync(() =>
+-    element.dispatchEvent(new CustomEvent<string>(UNFOLD_EVENT, { bubbles: true, detail: target.excerpt ?? '' }))
+-  )
+-
+-  element.scrollIntoView?.({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' })
+->>>>>>> theirs
+diff --git a/apps/desktop/src/store/find-in-page.ts b/apps/desktop/src/store/find-in-page.ts
+index ae9738d5151c194bcb5b6333eb2a2c5adf6917df..b8d33f9e1dddfc84cc67118bc6f2911b201b7045 100644
+--- a/apps/desktop/src/store/find-in-page.ts
++++ b/apps/desktop/src/store/find-in-page.ts
+@@ -207 +206,0 @@ export async function setFindQuery(query: string): Promise<void> {
+-<<<<<<< ours
+@@ -214 +213 @@ export async function setFindQuery(query: string): Promise<void> {
+-=======
++
+@@ -217 +215,0 @@ export async function setFindQuery(query: string): Promise<void> {
+->>>>>>> theirs
+diff --git a/apps/docs/content/en/user-guide/desktop.md b/apps/docs/content/en/user-guide/desktop.md
+index e8dfba19be732bb6a792d72437737b44e3552c6b..9e6fec637f0393e36724190ef618e1f61c7a182e 100644
+--- a/apps/docs/content/en/user-guide/desktop.md
++++ b/apps/docs/content/en/user-guide/desktop.md
+@@ -348 +347,0 @@ The center of the app. You get:
+-<<<<<<< ours
+@@ -350,5 +349 @@ The center of the app. You get:
+-- **Work log** — while the agent works, each thought and tool call is its own one-line row (`Thinking …`, `Read config.yaml`, `Ran du -sh ~/.hermes`), with whatever the agent says between steps. When the turn finishes, the thoughts, the tool calls and the notes the agent wrote between them fold into one **Worked for 1m 3s** line, followed by its final message. Click the line to bring the notes and steps back in the order they happened, and click a step to see the command it ran and its output. The final message never folds, and if you stop a turn before it, the last thing the agent wrote stays in view. A long answer (over about 600 characters) that the agent followed with more steps and a shorter closing line such as "Done." stays in view as well. Generated images, setup cards and notes that hand you a file stay outside the fold too: work on either side of one gets its own line, with its own length. If you send a message while the agent works, the work before and after it folds separately, and with tool activity turned off (`display.tool_progress: off`) nothing folds. A thought row shows its newest line while it streams; turn off **Settings → Appearance → Collapse thinking by default** to watch the full reasoning stream instead. Whether a finished turn folds at all is a separate switch: turn off **Settings → Appearance → Fold finished turns into one line** to leave every thought row, tool row and note exactly where the live turn put them.
+-=======
+-- **Find in page** — press **Cmd/Ctrl+F** to open a find bar that searches the rendered chat transcript. Enter / Shift+Enter (or Cmd/Ctrl+G / Cmd/Ctrl+Shift+G while the bar is open) step through matches; Esc closes it.
+-- **Work log** — while the agent works, each thought and tool call is its own one-line row (`Thinking …`, `Read config.yaml`, `Ran du -sh ~/.hermes`), with whatever the agent says between steps. When the turn finishes, the thoughts, the tool calls and the notes the agent wrote between them fold into one **Worked for 1m 3s** line, followed by its final message. Click the line to bring the notes and steps back in the order they happened, and click a step to see the command it ran and its output. In the redesigned layout the notes come back first, with each stretch of steps still closed as its own line (`Ran 3 commands`); click one of those to see its steps. Files the turn changed are counted on the **Worked for** line. The final message never folds, and if you stop a turn before it, the last thing the agent wrote stays in view. A long answer (over about 600 characters) that the agent followed with more steps and a shorter closing line such as "Done." stays in view as well. Generated images, setup cards and notes that hand you a file stay outside the fold too: work on either side of one gets its own line, with its own length. If you send a message while the agent works, the work before and after it folds separately, and with tool activity turned off (`display.tool_progress: off`) nothing folds. A turn that was stopped or failed stays unfolded in the redesigned layout. If you are scrolled up when a turn finishes, it waits to fold until you return to the end. **Find in page** opens a folded turn that holds a match, **Copy** takes the text in view, and **Copy full response** takes the notes too. A thought row shows its newest line while it streams; turn off **Settings → Appearance → Collapse thinking by default** to watch the full reasoning stream instead.
+->>>>>>> theirs
++- **Work log** — while the agent works, each thought and tool call is its own one-line row (`Thinking …`, `Read config.yaml`, `Ran du -sh ~/.hermes`), with whatever the agent says between steps. When the turn finishes, the thoughts, the tool calls and the notes the agent wrote between them fold into one **Worked for 1m 3s** line, followed by its final message. Click the line to bring the notes and steps back in the order they happened, and click a step to see the command it ran and its output. In the redesigned layout the notes come back first, with each stretch of steps still closed as its own line (`Ran 3 commands`); click one of those to see its steps. Files the turn changed are counted on the **Worked for** line. The final message never folds, and if you stop a turn before it, the last thing the agent wrote stays in view. A long answer (over about 600 characters) that the agent followed with more steps and a shorter closing line such as "Done." stays in view as well. Generated images, setup cards and notes that hand you a file stay outside the fold too: work on either side of one gets its own line, with its own length. If you send a message while the agent works, the work before and after it folds separately, and with tool activity turned off (`display.tool_progress: off`) nothing folds. A turn that was stopped or failed stays unfolded in the redesigned layout. If you are scrolled up when a turn finishes, it waits to fold until you return to the end. **Find in page** opens a folded turn that holds a match, **Copy** takes the text in view, and **Copy full response** takes the notes too. A thought row shows its newest line while it streams; turn off **Settings → Appearance → Collapse thinking by default** to watch the full reasoning stream instead. Whether a finished turn folds at all is a separate switch: turn off **Settings → Appearance → Fold finished turns into one line** to leave every thought row, tool row and note exactly where the live turn put them.

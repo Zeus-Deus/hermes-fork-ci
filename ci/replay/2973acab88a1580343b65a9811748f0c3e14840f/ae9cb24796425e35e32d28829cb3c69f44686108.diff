@@ -1,0 +1,305 @@
+diff --git a/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.test.tsx b/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.test.tsx
+index 8313321b3b4cf2ee0010f0ab91dc42337f0d54a2..220a71fbe6a2a3f098baea68e6a5480e4654dfa0 100644
+--- a/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.test.tsx
+@@ -307 +306,0 @@ it('skips cached $profiles when the active owner connection is deferred or unrea
+-<<<<<<< ours
+@@ -401,31 +399,0 @@ it('searches once per agent when typing pauses, and a slow SSH machine holds bac
+-=======
+-it('shows a fast scope while a slow one is still searching, and keeps the scope order when it answers', async () => {
+-  $apiRequestScope.set({ connectionId: 'local', profile: 'default' })
+-  $profiles.set([
+-    { name: 'slow', is_default: false },
+-    { name: 'fast', is_default: false }
+-  ] as typeof $profiles.value)
+-  let answerSlow = (_: unknown) => {}
+-  vi.spyOn(api, 'hermesApi').mockImplementation(request =>
+-    String(request.path).includes('profile=slow')
+-      ? new Promise<never>(resolve => (answerSlow = resolve as typeof answerSlow))
+-      : (Promise.resolve({ results: [{ ...hit, session_id: 'fast-hit' }] }) as Promise<never>)
+-  )
+-  const { result, rerender } = renderHook(({ query }) => useSimplifiedSessionSearch(query), {
+-    initialProps: { query: 'found' }
+-  })
+-  await waitFor(() => expect(result.current.rows.map(row => row.id)).toEqual(['fast-hit']))
+-  expect(result.current.pending).toBe(true)
+-
+-  await act(async () => answerSlow({ results: [{ ...hit, session_id: 'slow-hit' }] }))
+-  expect(result.current.rows.map(row => row.id)).toEqual(['slow-hit', 'fast-hit'])
+-  expect(result.current.pending).toBe(false)
+-
+-  // An answer to a query the user has replaced must not come back.
+-  rerender({ query: 'other' })
+-  await waitFor(() => expect(result.current.rows.map(row => row.id)).toEqual(['fast-hit']))
+-  const answerStale = answerSlow
+-  rerender({ query: '' })
+-  await act(async () => answerStale({ results: [{ ...hit, session_id: 'stale' }] }))
+-  expect(result.current.rows).toEqual([])
+->>>>>>> theirs
+diff --git a/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.ts b/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.ts
+index 956ed415a0fcf8b190d332c3e95bd01a9d2353d5..0609111262df22fa0cbb08297220333ee057dff1 100644
+--- a/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.ts
++++ b/apps/desktop/src/app/chat/sidebar/use-simplified-session-search.ts
+@@ -24 +23,0 @@ interface SearchScope {
+-<<<<<<< ours
+@@ -26,3 +24,0 @@ interface SearchHit {
+-=======
+-interface ScopeHit {
+->>>>>>> theirs
+@@ -35 +30,0 @@ interface ScopeHit {
+-<<<<<<< ours
+@@ -45,7 +39,0 @@ function mergeHits(results: PromiseSettledResult<SearchHit[]>[], pending: boolea
+-=======
+-function mergeHits(hits: readonly ScopeHit[]) {
+-  const rows = new Map<string, SessionInfo>()
+-  const reportedActivity = new Map<string, number>()
+-
+-  for (const { connectionId, profile, row, reported } of hits) {
+->>>>>>> theirs
+@@ -64 +51,0 @@ function mergeHits(hits: readonly ScopeHit[]) {
+-<<<<<<< ours
+@@ -71,3 +57,0 @@ function mergeHits(hits: readonly ScopeHit[]) {
+-=======
+-  return { rows: [...rows.values()], reportedActivity }
+->>>>>>> theirs
+@@ -165 +148,0 @@ export function useSimplifiedSessionSearch(query: string) {
+-<<<<<<< ours
+@@ -200,10 +182,0 @@ export function useSimplifiedSessionSearch(query: string) {
+-=======
+-    const timer = window.setTimeout(() => {
+-      // One slot per scope, in target order: a late answer adds rows without reordering earlier scopes.
+-      const answers = targets.map((): ScopeHit[] => [])
+-      let waiting = targets.length
+-      let rejected = 0
+-
+-      const publish = () => {
+-        if (cancelled) {
+-          return
+@@ -211,6 +183,0 @@ export function useSimplifiedSessionSearch(query: string) {
+-
+-        setState({
+-          ...mergeHits(answers.flat()),
+-          pending: waiting > 0,
+-          failed: targets.length > 0 && rejected === targets.length
+-        })
+@@ -219,36 +185,0 @@ export function useSimplifiedSessionSearch(query: string) {
+-      if (!waiting) {
+-        publish()
+-      }
+-
+-      // Each machine's hits show when it answers; a slow one holds back only its own.
+-      targets.forEach(async (scope, index) => {
+-        try {
+-          const response = await hermesApi<SessionSearchResponse>({
+-            ...capabilityScoped(scope),
+-            path: `/api/sessions/search?q=${encodeURIComponent(query)}&profile=${encodeURIComponent(scope.profile)}`
+-          })
+-
+-          // Tag the row with the owner its actions must route to. A scope that resolves to the
+-          // ambient machine keeps the ambient stamp the loaded list uses (null stays bare), so a
+-          // search hit for an already-loaded chat collapses onto that row instead of appearing as a
+-          // second, owner-conflicting twin. The backend's own `profile` wins over the requested one:
+-          // gateways that resolve a profile alias report the profile that actually served the hit.
+-          const sameMachine = ((scope.connectionId ?? '').trim() || ambientConnection || '') === (ambientConnection || '')
+-          const connectionId = sameMachine ? ambientStamp : scope.connectionId
+-
+-          // Canonical chats have their own row and opening flow; never expose ordinary session actions.
+-          answers[index] = response.results
+-            .filter(hit => hit.title !== CANONICAL_CHAT_TITLE)
+-            .map(hit => ({
+-              connectionId,
+-              profile: (hit.profile ?? '').trim() || scope.profile,
+-              row: searchResultToSession(hit),
+-              reported: hit.last_active
+-            }))
+-        } catch {
+-          rejected += 1
+->>>>>>> theirs
+-        }
+-      }
+-
+-<<<<<<< ours
+@@ -263,6 +193,0 @@ export function useSimplifiedSessionSearch(query: string) {
+-=======
+-        waiting -= 1
+-        publish()
+-      })
+-    }, 200)
+->>>>>>> theirs
+diff --git a/hermes_cli/web_routers/sessions.py b/hermes_cli/web_routers/sessions.py
+index 508c116080a2430888e8acbfc056ec3d9fc4ec91..3ab8f82a34573c5c310909df43e2132fcfdbe621 100644
+--- a/hermes_cli/web_routers/sessions.py
++++ b/hermes_cli/web_routers/sessions.py
+@@ -30,5 +30 @@ from tui_gateway import git_probe
+-<<<<<<< ours
+-from hermes_cli.session_listing import hide_internal_sources, subagent_listing_scope
+-=======
+-from hermes_cli.session_listing import SUBAGENT_SOURCE, subagent_listing_scope
+->>>>>>> theirs
++from hermes_cli.session_listing import SUBAGENT_SOURCE, hide_internal_sources, subagent_listing_scope
+@@ -636 +631,0 @@ async def search_sessions(
+-<<<<<<< ours
+@@ -638,16 +633,3 @@ async def search_sessions(
+-            # Over-fetch so lineage dedup can still surface `limit` distinct
+-            # conversations when several hits collapse onto one root.
+-            matches = store.search.search_messages(
+-                prefix_query, source_filter=include_sources,
+-                exclude_sources=exclude_list or None, limit=max(safe_limit * 5, 50),
+-                fields=("session_id", "role", "snippet", "source", "model", "session_started"))
+-            for m in matches:
+-                if len(seen) >= safe_limit:
+-                    break
+-                add_lineage_result(
+-                    m.session_id,
+-                    hit_payload(m.snippet, m.role, m.source, m.model, m.session_started))
+-=======
+-                for tok in re.findall(r'"[^"]*"|\S+', q.strip()))
+-            # Subagent runs stay out like in the session list; a caller that names sources decides itself.
+-            message_excludes = exclude_list
++            # Subagent runs stay out of the first pass, like out of the session list; a caller that names sources
++            # decides itself.
++            said_excludes = exclude_list
+@@ -655 +637 @@ async def search_sessions(
+-                message_excludes = subagent_listing_scope(
++                said_excludes = subagent_listing_scope(
+@@ -658 +640 @@ async def search_sessions(
+-            def add_message_matches(**scope) -> None:
++            def add_message_matches(excluded, **scope) -> None:
+@@ -663 +645 @@ async def search_sessions(
+-                    exclude_sources=message_excludes or None, limit=max(safe_limit * 5, 50),
++                    exclude_sources=excluded or None, limit=max(safe_limit * 5, 50),
+@@ -674,2 +656 @@ async def search_sessions(
+-            add_message_matches(conversation_text=True)
+->>>>>>> theirs
++            add_message_matches(said_excludes, conversation_text=True)
+@@ -706 +687 @@ async def search_sessions(
+-            # Tool output and tool calls fill what is left: some things are only found there.
++            # Everything else fills what is left: tool output, tool calls, subagent runs and looser matches.
+@@ -708 +689 @@ async def search_sessions(
+-                add_message_matches()
++                add_message_matches(exclude_list)
+diff --git a/persistence/conversation/search.py b/persistence/conversation/search.py
+index ee2ed630b553f6c6ffd8a2e60392af47bc8c7f4a..cdc87b21387450a189707825c951f52a4f5b026f 100644
+--- a/persistence/conversation/search.py
++++ b/persistence/conversation/search.py
+@@ -17,3 +16,0 @@ Filters apply on every route: rewound rows (neither active nor compaction-archiv
+-<<<<<<< ours
+-Order: ``NEWEST`` / ``OLDEST`` order by message timestamp; equal timestamps are ordered by relevance on the word and substring routes, by message id in the same direction on the ``tool`` role route, and not at all on the CJK any-word route. ``RELEVANCE`` order is the backend's. The ``tool`` role route orders newest first for ``RELEVANCE``; the CJK any-word route puts rows holding more of the distinct words (without full-width punctuation) not preceded by ``NOT`` first for ``RELEVANCE``, then newest first, and orders newest first for both date sorts; the retry by character pairs (never made for ``compacted_in_session``) puts rows holding more pairs first for ``RELEVANCE``, then newest first, and follows the date sorts. ``limit`` and ``offset`` are applied after ordering (a negative limit is no limit, a negative offset is zero).
+-=======
+@@ -22,2 +19 @@ Order: ``NEWEST`` / ``OLDEST`` order by message timestamp; equal timestamps are
+-Order: ``NEWEST`` / ``OLDEST`` order by message timestamp; equal timestamps are ordered by relevance on the word and substring routes, by message id in the same direction on the ``tool`` role route, and not at all on the CJK any-word route. ``RELEVANCE`` order is the backend's. The ``tool`` role route orders newest first for ``RELEVANCE``; the CJK any-word route always orders newest first. ``limit`` and ``offset`` are applied after ordering (a negative limit is no limit, a negative offset is zero).
+->>>>>>> theirs
++Order: ``NEWEST`` / ``OLDEST`` order by message timestamp; equal timestamps are ordered by relevance on the word and substring routes, by message id in the same direction on the ``tool`` role route, and not at all on the CJK any-word route. ``RELEVANCE`` order is the backend's. The ``tool`` role route orders newest first for ``RELEVANCE``; the CJK any-word route puts rows holding more of the distinct words (without full-width punctuation) not preceded by ``NOT`` first for ``RELEVANCE``, then newest first, and orders newest first for both date sorts; the retry by character pairs (never made for ``compacted_in_session``) puts rows holding more pairs first for ``RELEVANCE``, then newest first, and follows the date sorts. ``limit`` and ``offset`` are applied after ordering (a negative limit is no limit, a negative offset is zero).
+diff --git a/persistence/sqlite/conversation/_store/search.py b/persistence/sqlite/conversation/_store/search.py
+index 553d6728397d7ccc16b597237626734463df11b1..83d4a6e69dc654ef2e51c3e3208151f5367fc3c8 100644
+--- a/persistence/sqlite/conversation/_store/search.py
++++ b/persistence/sqlite/conversation/_store/search.py
+@@ -1022 +1022,2 @@ def _search_conversation(holder: StoreHolder, query: str, route: _SearchRoute) -
+-        return _search_cjk(holder, query, False, route)
++        unindexed = any(src in FTS_TRIGRAM_EXCLUDED_SOURCES for src in route["source_filter"] or ())
++        return _search_cjk(holder, query, unindexed, route, retry=False)
+@@ -1026 +1027,3 @@ def _search_conversation(holder: StoreHolder, query: str, route: _SearchRoute) -
+-    except sqlite3.OperationalError:
++    except sqlite3.OperationalError as exc:
++        if _store_unreadable(exc):
++            raise  # "could not search", never "no matches"
+@@ -1087 +1090,2 @@ def _search_indexed(holder: StoreHolder, query: str, route: _SearchRoute) -> lis
+-def _search_cjk(holder: StoreHolder, query: str, wants_unindexed_rows: bool, route: _SearchRoute) -> list[dict[str, Any]]:
++def _search_cjk(holder: StoreHolder, query: str, wants_unindexed_rows: bool, route: _SearchRoute, *,
++                retry: bool = True) -> list[dict[str, Any]]:
+@@ -1093 +1097,2 @@ def _search_cjk(holder: StoreHolder, query: str, wants_unindexed_rows: bool, rou
+-    puts rows with more of the words first (#161060)."""
++    puts rows with more of the words first (#161060). *retry*: look for the character pairs of text that matched
++    nothing as written."""
+@@ -1099 +1104 @@ def _search_cjk(holder: StoreHolder, query: str, wants_unindexed_rows: bool, rou
+-            return matches or _search_cjk_pieces(holder, query, raw_query, route)
++            return matches or (_search_cjk_pieces(holder, query, raw_query, route) if retry else [])
+diff --git a/persistence/sqlite/conversation/_store/sessions.py b/persistence/sqlite/conversation/_store/sessions.py
+index 307c4883153395dc0f33d560e0a49d25a5a599a0..2b773fb80ca36c28a4de04c1c2bfb022d6216582 100644
+--- a/persistence/sqlite/conversation/_store/sessions.py
++++ b/persistence/sqlite/conversation/_store/sessions.py
+@@ -1098,4 +1098,7 @@ def _title_match_sql(row: str, needle: str) -> tuple[str, list[Any]]:
+-    params = [f"%{_escape_like(needle)}%"] * 2
+-    sql = f"LOWER(COALESCE({row}.title, '')) LIKE ? ESCAPE '\\' OR LOWER({row}.id) LIKE ? ESCAPE '\\'"
+-    if compact_needle := re.sub(r"[\W_]+", "", needle):
+-        sql += (f" OR REPLACE(REPLACE(REPLACE(REPLACE(LOWER(COALESCE({row}.title, '')),"
++    # Titles compare casefolded in any script; ids stay on LOWER(), which folds ASCII only.
++    title_sql = casefold_sql(f"COALESCE({row}.title, '')")
++    params = [f"%{_escape_like(needle.casefold())}%", f"%{_escape_like(needle.lower())}%"]
++    sql = f"{title_sql} LIKE ? ESCAPE '\\' OR LOWER({row}.id) LIKE ? ESCAPE '\\'"
++    # Stripped before folding: casefold() can split a letter into marks the strip would drop.
++    if compact_needle := re.sub(r"[\W_]+", "", needle).casefold():
++        sql += (f" OR REPLACE(REPLACE(REPLACE(REPLACE({title_sql},"
+@@ -1138,19 +1140,0 @@ def _chain_search_where(where_sql: str, id_needle: str, search_needle: str) -> t
+-<<<<<<< ours
+-        # Titles compare casefolded in any script; ids stay on LOWER(), which folds ASCII only.
+-        title_sql = casefold_sql("COALESCE(cs.title, '')")
+-        # Stripped before folding: casefold() can split a letter into marks the strip would drop.
+-        compact_needle = re.sub(r"[\W_]+", "", search_needle).casefold()
+-        search_clause = (
+-            "EXISTS (SELECT 1 FROM chain cq JOIN sessions cs ON cs.id = cq.cur_id"
+-            f" WHERE cq.root_id = s.id AND ({title_sql} LIKE ? ESCAPE '\\'"
+-            " OR LOWER(cq.cur_id) LIKE ? ESCAPE '\\'"
+-        )
+-        params.extend([like(search_needle.casefold()), like(search_needle.lower())])
+-        if compact_needle:
+-            search_clause += (
+-                f" OR REPLACE(REPLACE(REPLACE(REPLACE({title_sql},"
+-                " '-', ''), '_', ''), '.', ''), ' ', '') LIKE ? ESCAPE '\\'"
+-            )
+-            params.append(like(compact_needle))
+-        clauses.append(search_clause + "))")
+-=======
+@@ -1161 +1144,0 @@ def _chain_search_where(where_sql: str, id_needle: str, search_needle: str) -> t
+->>>>>>> theirs
+@@ -1419 +1401,0 @@ def list_sessions_rich(
+-<<<<<<< ours
+@@ -1421,4 +1402,0 @@ def list_sessions_rich(
+-        seed_where = where_sql if (id_needle or search_needle) else _where_sql(where_clauses + [
+-            "EXISTS (SELECT 1 FROM sessions _seed_c WHERE _seed_c.parent_session_id = s.id)"])
+-=======
+-        search_needle = (search_query or "").strip().lower()
+@@ -1428 +1405,0 @@ def list_sessions_rich(
+->>>>>>> theirs
+diff --git a/tests/contracts/_reference/conversation/search.py b/tests/contracts/_reference/conversation/search.py
+index f41730ebca795f59922f376650334c797e8ed133..e46779ed341cc9fced73e6005df83be433c31f7e 100644
+--- a/tests/contracts/_reference/conversation/search.py
++++ b/tests/contracts/_reference/conversation/search.py
+@@ -14,4 +13,0 @@ import unicodedata
+-<<<<<<< ours
+-from dataclasses import dataclass
+-from itertools import groupby
+-=======
+@@ -19 +15 @@ from dataclasses import dataclass, replace
+->>>>>>> theirs
++from itertools import groupby
+@@ -600 +596 @@ class InMemorySessionSearch:
+-            found = _cjk_route(pool, text, unindexed, sort, limit, offset, retry=left_live is None)
++            found = _cjk_route(pool, text, unindexed, sort, limit, offset, retry=left_live is None and not conversation_text)
+diff --git a/tests/contracts/conversation/test_search_contract.py b/tests/contracts/conversation/test_search_contract.py
+index 786ea152534b28fb03393e02c70b03cdc9edbcc4..e23850dfb8a3a249d1bb7cf8ec03fc37c4efa68d 100644
+--- a/tests/contracts/conversation/test_search_contract.py
++++ b/tests/contracts/conversation/test_search_contract.py
+@@ -540 +540 @@ def test_conversation_text_searches_only_what_was_said(backend, scope_a):
+-    # CONTRACT: CJK text keeps its substring match.
++    # CONTRACT: CJK text keeps its substring match, without the retry by character pairs.
+@@ -541,0 +542,2 @@ def test_conversation_text_searches_only_what_was_said(backend, scope_a):
++    apart = backend.open(scope_a).search.seed_message("lex", "user", "数据库的迁移", timestamp=T0 + 60)
++    assert said("数据库迁移") == set() and ids(backend, scope_a, "数据库迁移") == [apart]
+diff --git a/tests/hermes_cli/test_web_server_session_search_order.py b/tests/hermes_cli/test_web_server_session_search_order.py
+index 0220c2e64ee60bede606b4117a0410b52853f7c2..d935ee4424e6504fa90c8079ddf09121fb6e6d71 100644
+--- a/tests/hermes_cli/test_web_server_session_search_order.py
++++ b/tests/hermes_cli/test_web_server_session_search_order.py
+@@ -39 +39 @@ def test_said_then_titled_then_printed(home):
+-    assert set(ids[2:]) == {f"printed_{n}" for n in range(8)}  # tool output is still findable
++    assert set(ids[2:]) == {"worker", *(f"printed_{n}" for n in range(8))}  # the rest is still findable
+@@ -43,2 +43,3 @@ def test_said_then_titled_then_printed(home):
+-def test_subagent_runs_follow_the_session_list(home):
+-    assert "worker" not in search(limit=20)
++def test_subagent_runs_come_after_the_chats_unless_the_session_list_shows_them(home):
++    ids = search(limit=20)
++    assert ids.index("worker") > ids.index("titled")
+@@ -47 +48,2 @@ def test_subagent_runs_follow_the_session_list(home):
+-    assert "worker" in search(limit=20)
++    ids = search(limit=20)
++    assert ids.index("worker") < ids.index("titled")

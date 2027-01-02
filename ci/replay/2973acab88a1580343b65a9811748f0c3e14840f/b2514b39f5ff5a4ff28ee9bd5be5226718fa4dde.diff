@@ -1,0 +1,11 @@
+diff --git a/apps/desktop/src/store/provider-wait.ts b/apps/desktop/src/store/provider-wait.ts
+index 67ad7cff3634a4caaad891d05a895a810cc47af8..727264fe82b0a4e710393260b36b3f2e42376381 100644
+--- a/apps/desktop/src/store/provider-wait.ts
++++ b/apps/desktop/src/store/provider-wait.ts
+@@ -88,5 +88 @@ export function providerWaitText(text: string): string {
+-<<<<<<< ours
+-  return /^(?:⏳|⚠|↻|⚙|🌐)\s*(?:(?:still\s+)?waiting on|waiting for network|loading|processing prompt|no (?:output|response)|model returned|rate limited|provider (?:overloaded|temporarily unavailable))/i.test(
+-=======
+-  return /^(?:⏳|⚠|↻|⚙)\s*(?:(?:still\s+)?waiting on|\S+ is (?:still )?thinking —|loading|processing prompt|no (?:output|response)|model returned|rate limited|provider (?:overloaded|temporarily unavailable))/i.test(
+->>>>>>> theirs
++  return /^(?:⏳|⚠|↻|⚙|🌐)\s*(?:(?:still\s+)?waiting on|\S+ is (?:still )?thinking —|waiting for network|loading|processing prompt|no (?:output|response)|model returned|rate limited|provider (?:overloaded|temporarily unavailable))/i.test(

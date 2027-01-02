@@ -1,0 +1,35 @@
+diff --git a/apps/desktop/src/components/assistant-ui/thread/status.tsx b/apps/desktop/src/components/assistant-ui/thread/status.tsx
+index dabf83881b9f7d9e7b97c243cdb6454ca21fab34..fa434e456604d8e5ea5db6c6bdcaab5c9a259be9 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/status.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/status.tsx
+@@ -372,2 +372 @@ const ResponseLoadingRow: FC<{ since: number | undefined; thinking: boolean }> =
+-<<<<<<< ours
+-  const { compacting, drafting, finishing, modelThinking, providerWait } = useThreadSessionStatus()
++  const { compacting, compactionSince, drafting, finishing, modelThinking, providerWait } = useThreadSessionStatus()
+@@ -375,3 +373,0 @@ const ResponseLoadingRow: FC<{ since: number | undefined; thinking: boolean }> =
+-  const elapsed = useElapsedSeconds(true, undefined, since)
+-=======
+-  const { compacting, compactionSince, drafting, providerWait } = useThreadSessionStatus()
+@@ -381 +376,0 @@ const ResponseLoadingRow: FC<{ since: number | undefined; thinking: boolean }> =
+->>>>>>> theirs
+@@ -552,8 +547,12 @@ export const TurnActivityIndicator: FC<{ thinking?: boolean }> = ({ thinking = f
+-<<<<<<< ours
+-  const { awaitingInput, busy, compacting, drafting, finishing, modelThinking, providerWait, turnStartedAt } =
+-    useThreadSessionStatus()
+-
+-=======
+-  const { awaitingInput, busy, compacting, compactionSince, drafting, providerWait, turnStartedAt } =
+-    useThreadSessionStatus()
+->>>>>>> theirs
++  const {
++    awaitingInput,
++    busy,
++    compacting,
++    compactionSince,
++    drafting,
++    finishing,
++    modelThinking,
++    providerWait,
++    turnStartedAt
++  } = useThreadSessionStatus()
++

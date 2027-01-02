@@ -1,0 +1,59 @@
+diff --git a/agent/codex_persistent_turn.py b/agent/codex_persistent_turn.py
+index 077373cea1a17c15efc4ab2f1ba9222eeaa8c02c..e029a3e204e9840c2797044ab9ac247d32aa7e18 100644
+--- a/agent/codex_persistent_turn.py
++++ b/agent/codex_persistent_turn.py
+@@ -269 +268,0 @@ def request_reasoning(agent: Any, model: Any = None) -> tuple[Any, bool]:
+-<<<<<<< ours
+@@ -272,3 +270,0 @@ def _resolve_catalog(agent: Any, model: str, state: PersistentTurnState) -> None
+-    from agent.codex_service_tiers import persistent_messages_for_model
+-=======
+-def _resolve_catalog(agent: Any, model: str, state: PersistentTurnState) -> tuple[Optional[str], Optional[dict]]:
+@@ -276 +271,0 @@ def _resolve_catalog(agent: Any, model: str, state: PersistentTurnState) -> tupl
+->>>>>>> theirs
+@@ -284,2 +278,0 @@ def _resolve_catalog(agent: Any, model: str, state: PersistentTurnState) -> tupl
+-        if found is None and state.catalog is None:
+-            return "", None
+@@ -504,0 +498,2 @@ def _advance(state: PersistentTurnState, base: list[Any], api_kwargs: dict[str,
++        if state.catalog is None and getattr(agent, "provider", None) != "openai-codex":
++            catalog_instructions = ""  # a custom endpoint's own texts or none, never the bundle
+@@ -537 +532,2 @@ def _cached_catalog(agent: Any, model: str) -> tuple[bool, Optional[tuple]]:
+-    again. A fresh catalog that does not list the model finds None, and dispatch keeps the last texts."""
++    again. A fresh catalog that does not list the model finds None, and dispatch keeps the last texts. A custom
++    Responses endpoint's was read to build this request (``transports.codex._persistent_wire_mode``)."""
+@@ -540,0 +537,3 @@ def _cached_catalog(agent: Any, model: str) -> tuple[bool, Optional[tuple]]:
++    if getattr(agent, "provider", None) != "openai-codex":
++        return True, tiers.custom_route_persistent(model, provider=getattr(agent, "provider", None) or "custom",
++                                                   base_url=base_url)
+diff --git a/agent/reasoning_effort.py b/agent/reasoning_effort.py
+index 10c1972a91a13a7d9c9fc03c205f7cfe70f84f87..83912f63f2f9d38ec780712405e4882b82b02057 100644
+--- a/agent/reasoning_effort.py
++++ b/agent/reasoning_effort.py
+@@ -198,13 +197,0 @@ def route_supports_persistent_reasoning(
+-<<<<<<< ours
+-#: Older OpenAI reasoning models whose ladder is narrower than ``CODEX_LEGACY_EFFORTS`` (api.openai.com
+-#: "Supported values are: …", live 2026-11-04; cline/cline#15489). Bare ids and dated snapshots only:
+-#: ``-codex`` variants keep the legacy ladder (xhigh launched on gpt-5.1-codex-max).
+-_DATED = r"(?:-\d{4}-\d{2}-\d{2})?$"
+-OPENAI_NARROW_LADDERS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
+-    (re.compile(r"^gpt-5(?:-mini|-nano)?" + _DATED), ("minimal", "low", "medium", "high")),
+-    (re.compile(r"^gpt-5-pro" + _DATED), ("high",)),
+-    (re.compile(r"^gpt-5\.1" + _DATED), ("none", "low", "medium", "high")),
+-    (re.compile(r"^gpt-5\.[2-5]-pro" + _DATED), ("medium", "high", "xhigh")),
+-    (re.compile(r"^o3(?:-pro)?" + _DATED), ("low", "medium", "high")),
+-)
+-=======
+@@ -224 +211,13 @@ def custom_route_offers_persistent_reasoning(
+->>>>>>> theirs
++
++
++#: Older OpenAI reasoning models whose ladder is narrower than ``CODEX_LEGACY_EFFORTS`` (api.openai.com
++#: "Supported values are: …", live 2026-11-04; cline/cline#15489). Bare ids and dated snapshots only:
++#: ``-codex`` variants keep the legacy ladder (xhigh launched on gpt-5.1-codex-max).
++_DATED = r"(?:-\d{4}-\d{2}-\d{2})?$"
++OPENAI_NARROW_LADDERS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
++    (re.compile(r"^gpt-5(?:-mini|-nano)?" + _DATED), ("minimal", "low", "medium", "high")),
++    (re.compile(r"^gpt-5-pro" + _DATED), ("high",)),
++    (re.compile(r"^gpt-5\.1" + _DATED), ("none", "low", "medium", "high")),
++    (re.compile(r"^gpt-5\.[2-5]-pro" + _DATED), ("medium", "high", "xhigh")),
++    (re.compile(r"^o3(?:-pro)?" + _DATED), ("low", "medium", "high")),
++)

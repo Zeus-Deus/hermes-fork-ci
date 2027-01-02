@@ -1,0 +1,27 @@
+diff --git a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+index b4f021df0678ab87739581b6b1d4f792be70029f..93487b9d59ade99b2ee71a6de9cd041e7950f362 100644
+--- a/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
++++ b/apps/desktop/src/components/assistant-ui/tool/fallback.tsx
+@@ -108 +107,0 @@ import { isToolCallPart, summarizeToolRun } from './run-summary'
+-<<<<<<< ours
+@@ -110 +108,0 @@ import { ToolRunTrail } from './run-trail'
+-=======
+@@ -112 +109,0 @@ import { EarlierToolSteps, ToolHistoryContext } from './tool-history-window'
+->>>>>>> theirs
+@@ -1705,0 +1703,7 @@ const ToolRun: FC<PropsWithChildren<{ endIndex: number; startIndex: number }>> =
++  // The reel reads one flag per drawn row, so a row paged out behind "Load older" takes its flag with it.
++  const paged = useContext(ToolHistoryContext)?.hidden
++
++  const drawnFlags = useMemo(
++    () => (paged ? silentFlags.filter((_, index) => !paged.has(startIndex + index)) : silentFlags),
++    [paged, silentFlags, startIndex]
++  )
+@@ -1725 +1729 @@ const ToolRun: FC<PropsWithChildren<{ endIndex: number; startIndex: number }>> =
+-        silentFlags={silentFlags}
++        silentFlags={drawnFlags}
+@@ -1912,3 +1915,0 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+-<<<<<<< ours
+-            (_, index) => partKeys[start + index]?.keep || !partFolded(fold, messageId, startIndex + start + index)
+-=======
+@@ -1918 +1918,0 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
+->>>>>>> theirs

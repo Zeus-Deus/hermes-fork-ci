@@ -1,0 +1,126 @@
+diff --git a/persistence/conversation/messages.py b/persistence/conversation/messages.py
+index bcebe0fa49dbf9e0e0f9485a52b5c874061052e5..ba54fea3dc8205f59049ab3f4addeb45c2bc18e0 100644
+--- a/persistence/conversation/messages.py
++++ b/persistence/conversation/messages.py
+@@ -16,5 +16 @@ from enum import Enum
+-<<<<<<< ours
+-from typing import Any, Callable, ContextManager, Iterable, Iterator, Mapping, MutableMapping, Optional, Protocol, Sequence, runtime_checkable
+-=======
+-from typing import Any, Callable, ContextManager, Iterator, Literal, Mapping, MutableMapping, Optional, Protocol, Sequence, runtime_checkable
+->>>>>>> theirs
++from typing import Any, Callable, ContextManager, Iterable, Iterator, Literal, Mapping, MutableMapping, Optional, Protocol, Sequence, runtime_checkable
+diff --git a/persistence/sqlite/conversation/_store/messages.py b/persistence/sqlite/conversation/_store/messages.py
+index d98c1efbefaa2c327762cd4e3f35b0faa3d35526..148c15af59b20710f99e0a36ff4460e9267d8db3 100644
+--- a/persistence/sqlite/conversation/_store/messages.py
++++ b/persistence/sqlite/conversation/_store/messages.py
+@@ -1299 +1298,0 @@ def _display_rows_from_conn(conn, session_id: str, *, limit: Optional[int] = Non
+-<<<<<<< ours
+@@ -1301,4 +1300 @@ def _display_rows_from_conn(conn, session_id: str, *, limit: Optional[int] = Non
+-                            omit_tool_outputs: bool = False):
+-=======
+-                            extra_whole_tool_names: frozenset[str] = frozenset(), bounded: bool = False):
+->>>>>>> theirs
++                            omit_tool_outputs: bool = False, bounded: bool = False):
+@@ -1316,2 +1312 @@ def _display_rows_from_conn(conn, session_id: str, *, limit: Optional[int] = Non
+-<<<<<<< ours
+-    filters = f"{DISPLAY_VISIBLE_SQL}{not_a_later_copy_sql('messages')}{uid_admit_sql(conn, 'messages')}{keyset} AND {slot} = id"
++    filters = f"{DISPLAY_VISIBLE_SQL}{not_a_later_copy_sql('messages')}{uid_admit_sql(conn, 'messages', bounded=bounded)}{keyset} AND {slot} = id"
+@@ -1320,3 +1314,0 @@ def _display_rows_from_conn(conn, session_id: str, *, limit: Optional[int] = Non
+-=======
+-    filters = f"{DISPLAY_VISIBLE_SQL}{not_a_later_copy_sql('messages')}{uid_admit_sql(conn, 'messages', bounded=bounded)}{keyset} AND {slot} = id"
+->>>>>>> theirs
+diff --git a/persistence/sqlite/conversation/_store/timeline.py b/persistence/sqlite/conversation/_store/timeline.py
+index 0a3dc5d1f79eecccb8cbf1de12a271c7516e6da8..52d950a30700f1fa6d9699b421e9e4a3a1e5a358 100644
+--- a/persistence/sqlite/conversation/_store/timeline.py
++++ b/persistence/sqlite/conversation/_store/timeline.py
+@@ -29,5 +29 @@ from persistence.sqlite.conversation._store.uid_projection import (
+-<<<<<<< ours
+-    shown_id_sql, slot_sql, uid_admit_sql, with_earliest_timestamps, with_timestamp,
+-=======
+-    UID_INDEX, has_uid_index, merged_row_ids_sql, shown_id_sql, slot_sql, uid_admit_sql, with_earliest_timestamps, with_timestamp,
+->>>>>>> theirs
++    merged_row_ids_sql, shown_id_sql, slot_sql, uid_admit_sql, with_earliest_timestamps, with_timestamp,
+@@ -395 +391 @@ def _seekable(conn, session_id):
+-    if (not has_uid_index(conn) or merged_row_ids_sql(conn, "?1") is None
++    if (uid_source(conn) is None or merged_row_ids_sql(conn, "?1") is None
+@@ -419 +415 @@ def _seek_prompt_page(conn, session_id, row_id, limit, tool_preview_chars, extra
+-    rows = _display_rows_from_conn(conn, session_id, limit=limit + 1, after=slot - 1, bounded=True,
++    rows = _display_rows_from_conn(conn, session_id, limit=limit + 1, after=int(slot) - 1, bounded=True,
+@@ -435 +431 @@ def _carried_row_id(conn, session_id, row_id):
+-    if not has_uid_index(conn):
++    if (by_uid := uid_source(conn)) is None:
+@@ -438,2 +434,2 @@ def _carried_row_id(conn, session_id, row_id):
+-        f"SELECT m.id FROM messages AS o JOIN messages AS m INDEXED BY {UID_INDEX} ON m.session_id = o.session_id "
+-        "AND m.message_uid IS NOT NULL AND m.message_uid = o.message_uid WHERE o.id = ? AND o.session_id = ? "
++        f"SELECT m.id FROM messages AS o CROSS JOIN {by_uid.format('m')} WHERE o.id = ? AND o.session_id = ? "
++        "AND m.session_id = o.session_id AND m.message_uid IS NOT NULL AND m.message_uid = o.message_uid "
+diff --git a/persistence/sqlite/conversation/_store/uid_projection.py b/persistence/sqlite/conversation/_store/uid_projection.py
+index 2c0f8bc8cb971adecddfd6fb4fffe9427de12e98..cf3ee00d9b7ee87f812e01a67097bc2165a8fe12 100644
+--- a/persistence/sqlite/conversation/_store/uid_projection.py
++++ b/persistence/sqlite/conversation/_store/uid_projection.py
+@@ -31,4 +30,0 @@ from persistence.sqlite.conversation._store.compaction_display import legacy_cop
+-<<<<<<< ours
+-from persistence.sqlite.conversation._store.uid_rows import UID_INDEX, uid_source
+-=======
+-from persistence.sqlite.conversation._store.messages_sql import logger
+@@ -36 +32 @@ from persistence.sqlite.conversation._store.rare_rows import ABSORBED, covered_f
+->>>>>>> theirs
++from persistence.sqlite.conversation._store.uid_rows import UID_INDEX, uid_source
+@@ -305 +301 @@ def merged_row_ids_sql(conn, sid: str) -> Optional[str]:
+-def _not_taken_back_page_sql(alias: str, *, sid: str, absorbed: str) -> str:
++def _not_taken_back_page_sql(alias: str, *, sid: str, by_uid: str, absorbed: str) -> str:
+@@ -307,2 +303,2 @@ def _not_taken_back_page_sql(alias: str, *, sid: str, absorbed: str) -> str:
+-    comparison, asked per archived row through the uid index, so a page costs what its rows cost and not what
+-    the session's removed rows cost. *absorbed*: the ids of the few merged rows, read once per statement."""
++    comparison, asked per archived row through the uid lookup *by_uid*, so a page costs what its rows cost and not
++    what the session's removed rows cost. *absorbed*: the ids of the few merged rows, read once per statement."""
+@@ -314 +310 @@ def _not_taken_back_page_sql(alias: str, *, sid: str, absorbed: str) -> str:
+-        return (f"COALESCE((SELECT MAX(o.id) FROM messages AS o INDEXED BY {UID_INDEX} WHERE o.session_id = {sid} "
++        return (f"COALESCE((SELECT MAX(o.id) FROM {by_uid.format('o')} WHERE o.session_id = {sid} "
+@@ -336 +331,0 @@ def uid_admit_sql(conn, alias: str, *, sid: str = "?1", users_only: bool = False
+-<<<<<<< ours
+@@ -338,3 +332,0 @@ def uid_admit_sql(conn, alias: str, *, sid: str = "?1", users_only: bool = False
+-    kept = _not_taken_back_sql(conn, alias, sid=sid, by_uid=by_uid)
+-=======
+-    by_uid = has_uid_index(conn)
+@@ -342,3 +334,2 @@ def uid_admit_sql(conn, alias: str, *, sid: str = "?1", users_only: bool = False
+-    kept = (_not_taken_back_sql(conn, alias, sid=sid, by_uid=by_uid) if absorbed is None
+-            else _not_taken_back_page_sql(alias, sid=sid, absorbed=absorbed))
+->>>>>>> theirs
++    kept = (_not_taken_back_sql(conn, alias, sid=sid, by_uid=by_uid) if by_uid is None or absorbed is None
++            else _not_taken_back_page_sql(alias, sid=sid, by_uid=by_uid, absorbed=absorbed))
+diff --git a/persistence/sqlite/conversation/messages.py b/persistence/sqlite/conversation/messages.py
+index 4d4b006fc57732cccd7e472f3b7c09f01aaa5ae9..008f077d3eb6d5421031d894639f2817672e7600 100644
+--- a/persistence/sqlite/conversation/messages.py
++++ b/persistence/sqlite/conversation/messages.py
+@@ -188 +188,5 @@ def _pruned_original(change: PrunedRowChange) -> dict[str, Any]:
+-def _prompt_page(result: Mapping[str, Any]) -> PromptPage:
++def _prompt_page(holder: StoreHolder, result: Optional[Mapping[str, Any]]) -> Optional[PromptPage]:
++    """A ``timeline`` page as its record."""
++    if result is None:
++        return None
++    mark_live_replies(holder, result["messages"])
+@@ -750 +754 @@ class SQLiteMessageRepository:
+-            result = timeline.get_session_messages_around(
++            return _prompt_page(holder, timeline.get_session_messages_around(
+@@ -752,2 +756 @@ class SQLiteMessageRepository:
+-                tool_preview_chars=tool_preview_chars, extra_whole_tool_names=extra_whole_tool_names, counts=counts)
+-        return None if result is None else _prompt_page(result)
++                tool_preview_chars=tool_preview_chars, extra_whole_tool_names=extra_whole_tool_names, counts=counts))
+@@ -767 +770 @@ class SQLiteMessageRepository:
+-            result = timeline.get_session_messages_beside(
++            return _prompt_page(holder, timeline.get_session_messages_beside(
+@@ -769,12 +772 @@ class SQLiteMessageRepository:
+-                tool_preview_chars=tool_preview_chars, extra_whole_tool_names=extra_whole_tool_names)
+-<<<<<<< ours
+-            if result is None:
+-                return None
+-            mark_live_replies(holder, result["messages"])
+-        page = result["pagination"]
+-        return PromptPage(messages=tuple(_transcript_row(r) for r in result["messages"]), row_id=MessageId(page["row_id"]),
+-                          limit=page["limit"], returned=page["returned"], offset=page["offset"], total=page["total"],
+-                          has_older=page["has_older"], has_newer=page["has_newer"])
+-=======
+-        return None if result is None else _prompt_page(result)
+->>>>>>> theirs
++                tool_preview_chars=tool_preview_chars, extra_whole_tool_names=extra_whole_tool_names))

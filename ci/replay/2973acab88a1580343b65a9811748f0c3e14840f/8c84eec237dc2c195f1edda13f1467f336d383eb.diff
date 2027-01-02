@@ -1,0 +1,51 @@
+diff --git a/apps/desktop/src/store/connections.ts b/apps/desktop/src/store/connections.ts
+index de925369f067648cba50707a6572855ca1d6af6b..4e085d1237d19a386fead88eac1f20ecb1b58a7f 100644
+--- a/apps/desktop/src/store/connections.ts
++++ b/apps/desktop/src/store/connections.ts
+@@ -851,3 +850,0 @@ export async function selectConnection(connectionId: string, options: SelectConn
+-<<<<<<< ours
+-    await settleLivePair(connectionId, targetProfile, restoreOnBoot, options)
+-=======
+@@ -856,2 +853 @@ export async function selectConnection(connectionId: string, options: SelectConn
+-    await settleLivePair(connectionId, targetProfile, restoreOnBoot, options.preserveRoute)
+->>>>>>> theirs
++    await settleLivePair(connectionId, targetProfile, restoreOnBoot, options)
+diff --git a/apps/desktop/src/store/profile-select-source.test.ts b/apps/desktop/src/store/profile-select-source.test.ts
+index a077f19a26863b9ec909b26933cc0784fedf7a55..80afa0b1e84ae1e99948fb697fd0b8943f3aeec4 100644
+--- a/apps/desktop/src/store/profile-select-source.test.ts
++++ b/apps/desktop/src/store/profile-select-source.test.ts
+@@ -45,11 +44,0 @@ vi.mock('@/store/starmap', () => ({ reloadOpenStarmapGraph: vi.fn(), resetStarma
+-<<<<<<< ours
+-const { $activeGatewayProfile, newSessionInProfile, selectProfile } = await import('./profile')
+-const { $connectionsRegistry } = await import('./connection-registry-state')
+-const { $connection } = await import('@/store/session')
+-
+-beforeEach(() => {
+-  $connectionsRegistry.set(null)
+-  $connection.set(null)
+-  ensureGatewayForProfile.mockClear()
+-  ensureGatewayForAgent.mockClear()
+-=======
+@@ -67,0 +57,2 @@ const { _resetForegroundPickForTests, claimForegroundPick } = await import('./fo
++const { $connectionsRegistry } = await import('./connection-registry-state')
++const { $connection } = await import('@/store/session')
+@@ -70,0 +62,2 @@ beforeEach(() => {
++  $connectionsRegistry.set(null)
++  $connection.set(null)
+@@ -77 +69,0 @@ beforeEach(() => {
+->>>>>>> theirs
+@@ -418 +410 @@ describe('selectProfile startup preference (#79886)', () => {
+-      await vi.waitFor(() => expect(ensureGatewayForAgent).toHaveBeenCalledWith('homelab', 'work'))
++      await vi.waitFor(() => expect(ensureGatewayForAgent).toHaveBeenCalledWith('homelab', 'work', expect.anything()))
+diff --git a/apps/desktop/src/store/profile.ts b/apps/desktop/src/store/profile.ts
+index 54ae91475934f8c8dc68f865ab21ad36d40db1c3..4a8a1f915232a39772ce15b839c13b1c75718c23 100644
+--- a/apps/desktop/src/store/profile.ts
++++ b/apps/desktop/src/store/profile.ts
+@@ -23 +22,0 @@ import { withTimeout } from '@/lib/with-timeout'
+-<<<<<<< ours
+@@ -26,3 +24,0 @@ import { $defaultProfileRoute, beginProfilePick } from '@/store/default-profile'
+-=======
+-import { registryConnectionKind } from '@/store/connection-registry-state'
+-import { beginProfilePick } from '@/store/default-profile'
+@@ -30 +25,0 @@ import { claimForegroundPick, settleForegroundPick } from '@/store/foreground-pi
+->>>>>>> theirs

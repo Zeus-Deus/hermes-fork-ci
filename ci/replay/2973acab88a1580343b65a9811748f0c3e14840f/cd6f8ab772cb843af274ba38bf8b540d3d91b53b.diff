@@ -1,0 +1,11 @@
+diff --git a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
+index bd4a347002d39e4177794f4e0050b7d42afe6974..caf6c5acdaff51c4a3c54aba95ce1089a2eb9e19 100644
+--- a/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
++++ b/apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts
+@@ -956 +955,0 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+-<<<<<<< ours
+@@ -958,2 +956,0 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+-=======
+-        new: async ({ arg }) => {
+@@ -961 +957,0 @@ export function useSlashCommand(deps: SlashCommandDeps) {
+->>>>>>> theirs

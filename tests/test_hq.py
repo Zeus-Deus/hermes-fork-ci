@@ -320,6 +320,21 @@ class TestReplay(Lab):
         self.assertFalse(hosted.retired(base, seed, '0' * 40))
         self.assertEqual(sum(1 for key in hosted.RETIRED if key[:2] == (base, seed)), len(gone))
 
+    def test_only_the_patches_official_covers_retire_on_the_v1_1_3_pair(self):
+        from hqlib import hosted
+
+        base = '2973acab88a1580343b65a9811748f0c3e14840f'
+        seed = '7c9cee81aa86ecc823d7f1d9a55830ac9f09da27'
+        gone = ['79ca204a3f4a663ae1b252b09f2b9e5b53a2e594']
+        for patch_sha in gone:
+            with self.subTest(patch=patch_sha):
+                self.assertTrue(hosted.retired(base, seed, patch_sha))
+                for args in [('0' * 40, seed, patch_sha), (base, '0' * 40, patch_sha),
+                             ('d8778557d325ba4ad5c7da02ec9717c7e7b72e66', seed, patch_sha)]:
+                    self.assertFalse(hosted.retired(*args))
+        self.assertFalse(hosted.retired(base, seed, '0' * 40))
+        self.assertEqual(sum(1 for key in hosted.RETIRED if key[:2] == (base, seed)), len(gone))
+
     def test_hosted_repair_requires_both_exact_trees_and_preserves_source(self):
         from hqlib import hosted
 

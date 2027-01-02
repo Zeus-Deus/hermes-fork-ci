@@ -1,0 +1,19 @@
+diff --git a/tui_gateway/methods_prompt.py b/tui_gateway/methods_prompt.py
+index 470ea8be6ca6dbe7ec6b7891d656b3b911104607..4bbc09d557d7e4bd2e0a33cd3ca9dcc946f28869 100644
+--- a/tui_gateway/methods_prompt.py
++++ b/tui_gateway/methods_prompt.py
+@@ -789,12 +788,0 @@ def _run_after_agent_ready(
+-<<<<<<< ours
+-=======
+-    with session["history_lock"]:
+-        if session.get("_turn_cancel_requested") or not session.get("running"):
+-            session["running"] = False
+-            _clear_inflight_turn(session)
+-            # Without this emit the turn vanishes silently after {"status": "streaming"}.
+-            _emit("error", sid, {"message": (
+-                "Turn cancelled before the agent was ready"
+-                if session.get("_turn_cancel_requested")
+-                else "Session no longer running before the agent was ready")})
+-            return
+@@ -803 +790,0 @@ def _run_after_agent_ready(
+->>>>>>> theirs

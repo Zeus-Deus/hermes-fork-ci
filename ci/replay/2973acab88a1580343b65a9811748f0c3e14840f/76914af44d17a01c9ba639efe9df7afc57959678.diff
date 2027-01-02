@@ -1,0 +1,257 @@
+diff --git a/hermes_cli/cli_model_switch_mixin.py b/hermes_cli/cli_model_switch_mixin.py
+index 87c458bb9052f3b6be448c18cf4a5ef6cb36b158..34e64caa4b6208c19121f9d5ad69bd53572e2036 100644
+--- a/hermes_cli/cli_model_switch_mixin.py
++++ b/hermes_cli/cli_model_switch_mixin.py
+@@ -261,0 +262 @@ def _current_route_provider(cli):
++    from hermes_cli.providers import managed_local_identity
+@@ -262,0 +264 @@ def _current_route_provider(cli):
++    requested, base_url = getattr(cli, "requested_provider", None), cli.base_url or ""
+@@ -264 +266 @@ def _current_route_provider(cli):
+-        cli.provider or "", getattr(cli, "requested_provider", None), cli.base_url or "")
++        managed_local_identity(cli.provider or "", base_url, requested), requested, base_url)
+@@ -271,2 +272,0 @@ def _switch_model_from(
+-    from hermes_cli.providers import managed_local_identity
+-    provider = managed_local_identity(cli.provider or "", cli.base_url or "", getattr(cli, "requested_provider", None))
+@@ -274,3 +273,0 @@ def _switch_model_from(
+-<<<<<<< ours
+-        raw_input=raw_input, current_provider=provider, current_model=cli.model or "",
+-=======
+@@ -278 +274,0 @@ def _switch_model_from(
+->>>>>>> theirs
+diff --git a/hermes_cli/model_switch.py b/hermes_cli/model_switch.py
+index 60eb274745937f4843574d4c5ea3da18525f1ef9..7bece462d03fe78fee456e4b61f5c54fb7d44759 100644
+--- a/hermes_cli/model_switch.py
++++ b/hermes_cli/model_switch.py
+@@ -1482 +1482 @@ def _creds_for_switched_provider(st: _Switch) -> Optional[ModelSwitchResult]:
+-        st.target_provider = persisted_provider_id(st.target_provider, st.user_providers)
++        st.target_provider = persisted_provider_id(st.target_provider, st.user_providers, user_pdef.base_url)
+diff --git a/hermes_cli/models.py b/hermes_cli/models.py
+index 7731d4b43bc8fcd3ebcb7b51f9d56b814a1b80b2..7cc19b30418e2418d752c902fd5a3a7a7dc45432 100644
+--- a/hermes_cli/models.py
++++ b/hermes_cli/models.py
+@@ -6 +6 @@ Origin module; cohesive clusters live in siblings and are re-imported here so
+-``models_local`` (Ollama / LM Studio), ``models_pricing``, ``models_probe``, ``models_validate``.
++``models_local`` (Ollama / LM Studio), ``models_pricing``, ``models_validate``.
+@@ -28 +27,0 @@ from agent.proxy_bypass import is_loopback_host
+-from hermes_cli.models_probe import probe_api_models
+@@ -2293 +2291,0 @@ def _probe_result(
+-<<<<<<< ours
+@@ -2295 +2293 @@ def probe_api_models(
+-    api_key: Optional[str], base_url: Optional[str], timeout: float = 5.0,
++    api_key: Any, base_url: Optional[str], timeout: float = 5.0,
+@@ -2299,2 +2297,3 @@ def probe_api_models(
+-    ``anthropic_messages`` mode sends ``x-api-key`` + ``anthropic-version`` instead of a bearer; the
+-    ``data[].id`` response shape is identical. ``models`` is None when no candidate answered."""
++    ``anthropic_messages`` uses ``x-api-key`` for static keys and command-minted native
++    Console keys, Bearer for other callable credentials (matching runtime), and
++    ``anthropic-version``; ``models`` is None when no candidate answered."""
+@@ -2303,0 +2303 @@ def probe_api_models(
++    from agent.command_token_source import materialize_probe_api_key
+@@ -2304,0 +2305 @@ def probe_api_models(
++    from providers.base import ProviderProfile
+@@ -2305,0 +2307 @@ def probe_api_models(
++    bearer_provider = callable(api_key)
+@@ -2307,3 +2309,5 @@ def probe_api_models(
+-    owned = owner.probe_models(base_url=normalized, api_key=api_key, timeout=timeout) if owner else None
+-    if owned is not None:
+-        return _probe_result(*owned)
++    if owner is not None and type(owner).probe_models is not ProviderProfile.probe_models:
++        api_key = materialize_probe_api_key(api_key)
++        owned = owner.probe_models(base_url=normalized, api_key=api_key, timeout=timeout)
++        if owned is not None:
++            return _probe_result(*owned)
+@@ -2322,0 +2327 @@ def probe_api_models(
++    api_key = materialize_probe_api_key(api_key)
+@@ -2326,2 +2331,2 @@ def probe_api_models(
+-    if api_key and api_mode == "anthropic_messages":
+-        headers["x-api-key"] = api_key
++    if api_mode == "anthropic_messages":
++        from agent.anthropic_credentials import anthropic_route_is_oauth, is_native_anthropic_host
+@@ -2328,0 +2334,7 @@ def probe_api_models(
++        native_oauth = bearer_provider and anthropic_route_is_oauth(normalized, api_key)
++        bearer_provider = bearer_provider and (not is_native_anthropic_host(normalized) or native_oauth)
++        if native_oauth:
++            from agent.anthropic_adapter import _COMMON_BETAS, _OAUTH_ONLY_BETAS
++            headers["anthropic-beta"] = ",".join(_COMMON_BETAS + _OAUTH_ONLY_BETAS)
++    if api_key and api_mode == "anthropic_messages" and not bearer_provider:
++        headers["x-api-key"] = api_key
+@@ -2374,2 +2385,0 @@ def probe_api_models(
+-=======
+->>>>>>> theirs
+@@ -2577,6 +2587 @@ def cached_fetch_api_models(
+-<<<<<<< ours
+-        from agent.command_token_source import materialize_probe_api_key
+-        return fetch_api_models(materialize_probe_api_key(api_key), base_url, timeout=budget, api_mode=api_mode, headers=headers)
+-=======
+-        return fetch_api_models(api_key, base_url, timeout=timeout, api_mode=api_mode, headers=headers)
+->>>>>>> theirs
++        return fetch_api_models(api_key, base_url, timeout=budget, api_mode=api_mode, headers=headers)
+diff --git a/hermes_cli/models_probe.py b/hermes_cli/models_probe.py
+deleted file mode 100644
+index 4ac8e65cba6477e65387cd43e9630803216a2076..0000000000000000000000000000000000000000
+--- a/hermes_cli/models_probe.py
++++ /dev/null
+@@ -1,108 +0,0 @@
+-"""Authenticated model HTTP probes behind the public ``hermes_cli.models`` facade.
+-
+-Read facade seams at call time so catalog transport, cache and TLS patches still apply.
+-"""
+-
+-from __future__ import annotations
+-
+-import time
+-import urllib.error
+-import urllib.parse
+-from typing import Any, Optional
+-
+-def probe_api_models(
+-    api_key: Any, base_url: Optional[str], timeout: float = 5.0,
+-    api_mode: Optional[str] = None, request_headers: Optional[dict[str, str]] = None,
+-) -> dict[str, Any]:
+-    """Probe a ``/models`` endpoint with light URL heuristics (``base`` then ``base±/v1``).
+-    ``anthropic_messages`` uses ``x-api-key`` for static keys and command-minted native
+-    Console keys, Bearer for other callable credentials (matching runtime), and
+-    ``anthropic-version``; ``models`` is None when no candidate answered."""
+-    from hermes_cli import models as _m
+-
+-    normalized = (base_url or "").strip().rstrip("/")
+-    if not normalized:
+-        return _m._probe_result(None, None, "")
+-    from providers import profile_for_host
+-    from agent.command_token_source import materialize_probe_api_key
+-
+-    bearer_provider = callable(api_key)
+-    owner = profile_for_host(normalized, metadata=True)
+-    from providers.base import ProviderProfile
+-
+-    if owner is not None and type(owner).probe_models is not ProviderProfile.probe_models:
+-        api_key = materialize_probe_api_key(api_key)
+-        owned = owner.probe_models(base_url=normalized, api_key=api_key, timeout=timeout)
+-        if owned is not None:
+-            return _m._probe_result(*owned)
+-
+-    alternate_base = normalized[:-3].rstrip("/") if normalized.endswith("/v1") else normalized + "/v1"
+-    candidates: list[tuple[str, bool]] = [(normalized, False)]
+-    if alternate_base and alternate_base != normalized:
+-        candidates.append((alternate_base, True))
+-
+-    tried: list[str] = []
+-    _neg_key = _m._probe_neg_key(normalized)
+-    if _neg_key is not None:
+-        _neg_seen = _m._probe_neg_cache.get(_neg_key)
+-        if _neg_seen is not None and (time.monotonic() - _neg_seen) < _m._PROBE_NEG_TTL:
+-            return _m._probe_result(
+-                None, normalized.rstrip("/") + "/models", normalized,
+-                alternate_base if alternate_base != normalized else None)
+-    api_key = materialize_probe_api_key(api_key)
+-    headers: dict[str, str] = {"User-Agent": _m.hermes_user_agent()}
+-    if urllib.parse.urlparse(normalized).hostname == "generativelanguage.googleapis.com":
+-        headers["X-Goog-Api-Client"] = _m.hermes_user_agent("hermes-agent")
+-    if api_mode == "anthropic_messages":
+-        from agent.anthropic_credentials import anthropic_route_is_oauth, is_native_anthropic_host
+-        headers["anthropic-version"] = "2023-06-01"
+-        native_oauth = bearer_provider and anthropic_route_is_oauth(normalized, api_key)
+-        bearer_provider = bearer_provider and (not is_native_anthropic_host(normalized) or native_oauth)
+-        if native_oauth:
+-            from agent.anthropic_adapter import _COMMON_BETAS, _OAUTH_ONLY_BETAS
+-            headers["anthropic-beta"] = ",".join(_COMMON_BETAS + _OAUTH_ONLY_BETAS)
+-    if api_key and api_mode == "anthropic_messages" and not bearer_provider:
+-        headers["x-api-key"] = api_key
+-    elif api_key:
+-        headers["Authorization"] = f"Bearer {api_key}"
+-    if isinstance(request_headers, dict):
+-        # Per-provider custom headers can contain secrets: merge last so endpoint config wins; never log.
+-        from hermes_cli.config import normalize_extra_headers
+-
+-        headers.update(normalize_extra_headers(request_headers))
+-
+-    # Only thread ssl_context when a per-provider TLS override applies; public endpoints keep the
+-    # original 2-arg call so existing call-seam mocks stay valid.
+-    _open_kwargs: dict[str, Any] = {}
+-    _ssl_context = _m._custom_provider_ssl_context(normalized)
+-    if _ssl_context is not None:
+-        _open_kwargs["ssl_context"] = _ssl_context
+-    all_timed_out = True
+-    for candidate_base, is_fallback in candidates:
+-        url = candidate_base.rstrip("/") + "/models"
+-        tried.append(url)
+-        try:
+-            data = _m._get_json(url, timeout=timeout, headers=headers, **_open_kwargs)
+-        except Exception as exc:
+-            # TLS, authentication and parsing failures must not hide corrected settings.
+-            cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+-            all_timed_out = all_timed_out and isinstance(cause, TimeoutError)
+-            continue
+-        if _neg_key is not None:
+-            _m._probe_neg_cache.pop(_neg_key, None)
+-        from hermes_cli.chat_catalog import note_catalog_item
+-
+-        probed = []
+-        for item in data.get("data", []):
+-            if isinstance(item, dict) and note_catalog_item(item):
+-                continue
+-            probed.append(item.get("id", ""))
+-        return _m._probe_result(
+-            probed, url, candidate_base.rstrip("/"),
+-            alternate_base if alternate_base != candidate_base else normalized, is_fallback)
+-
+-    if _neg_key is not None and all_timed_out:
+-        _m._probe_neg_cache[_neg_key] = time.monotonic()
+-    return _m._probe_result(
+-        None, tried[0] if tried else normalized.rstrip("/") + "/models", normalized,
+-        alternate_base if alternate_base != normalized else None)
+diff --git a/hermes_cli/runtime_provider_custom.py b/hermes_cli/runtime_provider_custom.py
+index 4d7e2dd154ba83424a3b58491d1f2a2b1571331e..d1094844c6a227cbb20d6446f441979f18018ba6 100644
+--- a/hermes_cli/runtime_provider_custom.py
++++ b/hermes_cli/runtime_provider_custom.py
+@@ -1228 +1227,0 @@ def expand_direct_api_alias(provider: Optional[str], existing_base: Optional[str
+-<<<<<<< ours
+@@ -1238,3 +1236,0 @@ def typed_address_provider(requested: str, base_url: str) -> str:
+-def _resolve_direct_alias_runtime(requested_provider: str, explicit_api_key: Optional[str],
+-                                  explicit_base_url: str, target_model: Optional[str] = None) -> dict[str, Any]:
+-=======
+@@ -1249,2 +1245 @@ def _resolve_direct_alias_runtime(requested_provider: str, explicit_api_key: str
+-                                  explicit_base_url: str) -> dict[str, Any]:
+->>>>>>> theirs
++                                  explicit_base_url: str, target_model: Optional[str] = None) -> dict[str, Any]:
+@@ -1258,2 +1253,3 @@ def _resolve_direct_alias_runtime(requested_provider: str, explicit_api_key: str
+-<<<<<<< ours
+-    explicit_key = (explicit_api_key or "").strip()
++    explicit_key = _explicit_key(explicit_api_key)
++    has_explicit_key = callable(explicit_key) or rp.has_usable_secret(explicit_key)
++    declared, entry_key = _owning_entry_credential(rp, base_url)
+@@ -1276,6 +1271,0 @@ def _resolve_direct_alias_runtime(requested_provider: str, explicit_api_key: str
+-    pool_result = None if rp.has_usable_secret(explicit_key) else rp._try_resolve_from_custom_pool(
+-        base_url, "custom", configured_api_mode)
+-=======
+-    explicit_key = _explicit_key(explicit_api_key)
+-    has_explicit_key = callable(explicit_key) or rp.has_usable_secret(explicit_key)
+-    declared, entry_key = _owning_entry_credential(rp, base_url)
+@@ -1283,2 +1273,2 @@ def _resolve_direct_alias_runtime(requested_provider: str, explicit_api_key: str
+-    pool_result = None if has_explicit_key or callable(entry_key) else rp._try_resolve_from_custom_pool(base_url, "custom", None)
+->>>>>>> theirs
++    pool_result = None if has_explicit_key or callable(entry_key) else rp._try_resolve_from_custom_pool(
++        base_url, "custom", configured_api_mode)
+@@ -1294,6 +1283,0 @@ def _resolve_direct_alias_runtime(requested_provider: str, explicit_api_key: str
+-<<<<<<< ours
+-    declared, entry_key = _owning_entry_credential(rp, base_url)
+-=======
+-    model_cfg = rp._get_model_config()
+-    own_block = _is_model_base_url(model_cfg, base_url) and _clean(model_cfg.get("provider")).lower() == "custom"
+->>>>>>> theirs
+@@ -1304,2 +1288 @@ def _resolve_direct_alias_runtime(requested_provider: str, explicit_api_key: str
+-<<<<<<< ours
+-    api_key = next((c for c in candidates if rp.has_usable_secret(c)), "") or entry_key
++    api_key = next((c for c in candidates if callable(c) or rp.has_usable_secret(c)), "") or entry_key
+@@ -1308,4 +1290,0 @@ def _resolve_direct_alias_runtime(requested_provider: str, explicit_api_key: str
+-=======
+-    api_key = next((c for c in candidates if callable(c) or rp.has_usable_secret(c)), "") or entry_key
+-    return _custom_runtime(rp, base_url, api_key, None, source="direct-alias", requested_provider=requested_provider)
+->>>>>>> theirs
+@@ -1332 +1310,0 @@ def _opencode_family_for_custom(requested_provider: str, base_url: str) -> Optio
+-<<<<<<< ours
+@@ -1348,2 +1325,0 @@ def _opencode_entry_wire(rp, requested_provider: str, custom_provider: dict[str,
+-def _resolve_named_custom_runtime(*, requested_provider: str, explicit_api_key: Optional[str] = None,
+-=======
+@@ -1351 +1326,0 @@ def _resolve_named_custom_runtime(*, requested_provider: str, explicit_api_key:
+->>>>>>> theirs

@@ -1,0 +1,192 @@
+diff --git a/apps/desktop/src/app/chat/composer/coding-project-picker.tsx b/apps/desktop/src/app/chat/composer/coding-project-picker.tsx
+index 6bf6e785e0bb68a1d91dbc642291cc8df467027d..f85c0d6c37099f472239a28dc41acf2c1e1e4abc 100644
+--- a/apps/desktop/src/app/chat/composer/coding-project-picker.tsx
++++ b/apps/desktop/src/app/chat/composer/coding-project-picker.tsx
+@@ -21,0 +22 @@ import { FolderOpen } from '@/lib/icons'
++import { withoutArchivedProjects } from '@/store/project-cwd-match'
+@@ -57 +58 @@ export function CodingProjectPicker({ path, disabled, onSelect, onBrowse }: Codi
+-    return tree.flatMap(node => {
++    return withoutArchivedProjects(tree, path ?? '').flatMap(node => {
+@@ -68 +69 @@ export function CodingProjectPicker({ path, disabled, onSelect, onBrowse }: Codi
+-  }, [tree])
++  }, [path, tree])
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/coding-workspace-create.test.tsx b/apps/desktop/src/app/session/hooks/use-session-actions/coding-workspace-create.test.tsx
+index 9f4c5ae55821be5852a97fe912aa1d7d0b49547e..caedea7ae3b48778f02d00127e4c60aeac647877 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/coding-workspace-create.test.tsx
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/coding-workspace-create.test.tsx
+@@ -304,0 +305,18 @@ describe('new chat in a chosen project and checkout', () => {
++  it('drops the choice when the draft was given to another agent, as the project tab does', async () => {
++    const git = fakeGit()
++    const { creates, requestGateway } = backend()
++    const handle = await mount(requestGateway)
++
++    await act(() => selectCodingWorkspaceIntent({ path: '/repo', mode: 'worktree' }))
++    $newChatProfile.set('other')
++
++    await act(async () => {
++      await handle.createBackendSessionForSend()
++    })
++
++    expect(git.worktreeAdd).not.toHaveBeenCalled()
++    expect(creates).toHaveLength(1)
++    expect(creates[0].cwd).not.toBe('/repo')
++    expect($codingWorkspaceDraft.get().intent).toBeNull()
++  })
++
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+index 8fc5bc89d32ea1f3757edfec396ed4c8820a452d..1d388f5f7575d490db0372d56754f36435949dfc 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+@@ -34,3 +33,0 @@ import { $clarifyRequests, clearClarifyRequest } from '@/store/clarify'
+-<<<<<<< ours
+-import { freshDraftScope, migrateSessionDraft } from '@/store/composer'
+-=======
+@@ -45,2 +42 @@ import {
+-import { announceGoneSessionDraft, migrateSessionDraft } from '@/store/composer'
+->>>>>>> theirs
++import { freshDraftScope, migrateSessionDraft } from '@/store/composer'
+@@ -55,0 +52 @@ import { clearNotifications, notify, notifyError } from '@/store/notifications'
++import { mainDraftOwnerKey } from '@/store/portal-project-draft'
+@@ -572,2 +569,10 @@ export function useSessionActions({
+-        // The composer's project/checkout choice settles first: a new worktree
+-        // is created now, and the directory becomes the workspace target below.
++        // The draft's folder: a one-shot target wins, Home scope stays detached so a stale
++        // live cwd from the last project cannot leak in (#84220), else live cwd, else default.
++        let cwd = await settledFreshDraftCwd()
++
++        if (cwd === null) {
++          return null
++        }
++
++        // The composer's checkout choice, once no newer folder pick replaced it above: a new
++        // worktree is created now, and its directory is the draft's folder from here on.
+@@ -575,0 +581 @@ export function useSessionActions({
++          const startingOwnerKey = mainDraftOwnerKey()
+@@ -582 +588,3 @@ export function useSessionActions({
+-          pickedWorkspace = preparedWorkspace?.cwd ?? null
++          if (preparedWorkspace) {
++            cwd = pickedWorkspace = preparedWorkspace.cwd
++          }
+@@ -586 +594,2 @@ export function useSessionActions({
+-            getRouteToken() !== startingRouteToken
++            getRouteToken() !== startingRouteToken ||
++            mainDraftOwnerKey() !== startingOwnerKey
+@@ -588 +597 @@ export function useSessionActions({
+-            // The user left this draft while its checkout was being prepared.
++            // The user left this draft, or gave it to another agent, while its checkout was being prepared.
+@@ -593,8 +601,0 @@ export function useSessionActions({
+-        // The draft's folder: a one-shot target wins, Home scope stays detached so a stale
+-        // live cwd from the last project cannot leak in (#84220), else live cwd, else default.
+-        const cwd = await settledFreshDraftCwd()
+-
+-        if (cwd === null) {
+-          return null
+-        }
+-
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/publish-created-view.ts b/apps/desktop/src/app/session/hooks/use-session-actions/publish-created-view.ts
+index b18c380032a8c2466eca03ee7f8cad80d4c2ba43..753903a2cd872b6823a247cdeb01a1da66a0a8d9 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/publish-created-view.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/publish-created-view.ts
+@@ -1,3 +0,0 @@
+-<<<<<<< ours
+-import { $adoptingDraftId } from '@/store/preview-ownership'
+-=======
+@@ -5 +2 @@ import { resetCodingWorkspaceDraft } from '@/store/coding-workspaces'
+->>>>>>> theirs
++import { $adoptingDraftId } from '@/store/preview-ownership'
+diff --git a/apps/desktop/src/app/settings/config-settings.tsx b/apps/desktop/src/app/settings/config-settings.tsx
+index cf6bd3fa203b1ee0d74fa9012b89c0b058f2a4ab..59ccdf4fe6a8bc05a0155158387c482cd547c96f 100644
+--- a/apps/desktop/src/app/settings/config-settings.tsx
++++ b/apps/desktop/src/app/settings/config-settings.tsx
+@@ -853,10 +852,0 @@ function ConfigSettingsInner({
+-<<<<<<< ours
+-  const { showModelSettings, showDesktopSettings, showAttachments, portalSafety, showSharedMetrics } =
+-    useConfigSectionVisibility({ activeSectionId, agentModel, subpage, hasOwner: Boolean(owner) })
+-=======
+-  const fields = (sectionFields.get(activeSectionId) ?? []).filter(([key]) =>
+-    compactAgent
+-      ? agentPageShowsField(activeSectionId, key)
+-      : agentModel || subpage === undefined || configSubpageForField(activeSectionId, key) === subpage
+-  )
+-
+@@ -871 +860,0 @@ function ConfigSettingsInner({
+->>>>>>> theirs
+diff --git a/apps/desktop/src/store/coding-workspaces.test.ts b/apps/desktop/src/store/coding-workspaces.test.ts
+index a3bcb5af73d8107c3c7d44c9b05a2676f6979cb4..084cbb5d845f0cc09244a93f915a09b0775336f6 100644
+--- a/apps/desktop/src/store/coding-workspaces.test.ts
++++ b/apps/desktop/src/store/coding-workspaces.test.ts
+@@ -6,0 +7,2 @@ import { activeGatewayConnectionId } from '@/store/gateway'
++import { $composerDraftOwner, mainDraftOwnerKey } from '@/store/portal-project-draft'
++import { $pendingPortalProjectForNewChat } from '@/store/portal-projects'
+@@ -92,0 +95,2 @@ describe('coding workspace draft', () => {
++    $composerDraftOwner.set(null)
++    $pendingPortalProjectForNewChat.set(null)
+@@ -193,0 +198,22 @@ describe('coding workspace draft', () => {
++  it('gives way to "No project" on the composer’s project tab', async () => {
++    const git = fakeGit()
++
++    await selectCodingWorkspaceIntent({ path: '/repo', mode: 'worktree' })
++    setNewChatWorkspaceTarget(null)
++
++    expect($codingWorkspaceDraft.get()).toMatchObject({ intent: null, status: 'idle' })
++    await expect(prepareCodingWorkspaceForSend()).resolves.toBeNull()
++    expect(git.worktreeAdd).not.toHaveBeenCalled()
++  })
++
++  it('takes the draft over from the composer’s project tab, for the agent it was picked for', async () => {
++    fakeGit()
++    await selectCodingWorkspaceIntent({ path: '/repo', mode: 'current' })
++    expect($composerDraftOwner.get()).toMatchObject({ detached: false, ownerKey: mainDraftOwnerKey() })
++
++    $pendingPortalProjectForNewChat.set({ fromComposer: true } as never)
++    await selectCodingWorkspaceIntent(null)
++    expect($composerDraftOwner.get()).toBeNull()
++    expect($pendingPortalProjectForNewChat.get()).toBeNull()
++  })
++
+diff --git a/apps/desktop/src/store/coding-workspaces.ts b/apps/desktop/src/store/coding-workspaces.ts
+index 65500dde115d863df168c8b8ecd37187d9924980..d4c1f683c7323419d8e0adad5fba394a9dbe52b0 100644
+--- a/apps/desktop/src/store/coding-workspaces.ts
++++ b/apps/desktop/src/store/coding-workspaces.ts
+@@ -9,0 +10,6 @@ import { activeGatewayConnectionId } from '@/store/gateway'
++import {
++  $composerDraftOwner,
++  mainDraftOwnerKey,
++  releasePendingPortalProjectForFolder
++} from '@/store/portal-project-draft'
++import { $pendingPortalProjectForNewChat, clearPendingPortalProjectNewChat } from '@/store/portal-projects'
+@@ -12,0 +19 @@ import {
++  $freshDraftKey,
+@@ -229,0 +237,13 @@ function draftDirectory(intent: CodingWorkspaceIntent, inspection: CodingWorkspa
++/**
++ * Tell the composer's project tab whose folder this is, as its own pick does: a project armed there
++ * that does not own the folder stops claiming the chat, and the folder goes when the draft is given
++ * to another agent.
++ */
++function claimDraftFolder(directory: string): void {
++  const route = resolveNewChatOwnerRoute()
++  const profile = normalizeProfileKey(route?.targetProfile || codingWorkspaceDraftProfile())
++
++  releasePendingPortalProjectForFolder({ connectionId: route?.connectionId ?? null, profile }, directory)
++  $composerDraftOwner.set({ detached: false, draftKey: $freshDraftKey.get(), ownerKey: mainDraftOwnerKey() })
++}
++
+@@ -236,0 +257 @@ function showDraftDirectory(intent: CodingWorkspaceIntent, inspection: CodingWor
++  claimDraftFolder(directory)
+@@ -255 +276,6 @@ export async function selectCodingWorkspaceIntent(intent: CodingWorkspaceIntent
+-    // Back to what a plain new chat resolves (see startFreshSessionDraft).
++    // Back to what a plain new chat resolves (see applyFreshDraftWorkspace).
++    if ($pendingPortalProjectForNewChat.get()?.fromComposer) {
++      clearPendingPortalProjectNewChat()
++    }
++
++    $composerDraftOwner.set(null)
+@@ -306,2 +332,3 @@ export async function selectCodingWorkspaceIntent(intent: CodingWorkspaceIntent
+-// folder chooser). The latest pick wins: the choice made here is dropped, so
+-// the row never names a project the chat will not start in.
++// folder chooser, the composer's project tab, where null is No project). The
++// latest pick wins: the choice made here is dropped, so the row never names a
++// project the chat will not start in.
+@@ -311 +338 @@ $newChatWorkspaceTarget.listen(target => {
+-  if (draft.intent && draft.status !== 'preparing' && typeof target === 'string' && target !== ownTarget) {
++  if (draft.intent && draft.status !== 'preparing' && target !== undefined && target !== ownTarget) {

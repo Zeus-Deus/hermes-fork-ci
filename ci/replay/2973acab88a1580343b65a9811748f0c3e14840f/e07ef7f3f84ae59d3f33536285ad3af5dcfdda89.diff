@@ -1,0 +1,82 @@
+diff --git a/apps/desktop/src/components/ui/confirm-dialog.test.tsx b/apps/desktop/src/components/ui/confirm-dialog.test.tsx
+index 094b60b6759f18068f679cde802e4d2f531d7111..6ccc1391a11234666e1facceff81a8f02df2780e 100644
+--- a/apps/desktop/src/components/ui/confirm-dialog.test.tsx
++++ b/apps/desktop/src/components/ui/confirm-dialog.test.tsx
+@@ -57,13 +57,22 @@ describe('ConfirmDialog secondary action', () => {
+-  it.each(['Cancel', 'Remove from sidebar'])(
+-    'preserves keyboard activation of %s instead of confirming',
+-    async label => {
+-      const { onConfirm } = renderWithSecondary()
+-      const button = await screen.findByRole('button', { name: label })
+-      button.focus()
+-
+-      for (const key of ['Enter', ' ']) {
+-        // Native button activation must remain uncancelled; a dialog shortcut
+-        // must not turn the focused Cancel/secondary action into confirmation.
+-        expect(fireEvent.keyDown(button, { key })).toBe(true)
+-        expect(onConfirm).not.toHaveBeenCalled()
+-      }
++  it.each([
++    { field: 'One line', keys: [' '] },
++    { field: 'Many lines', keys: ['Enter', ' '] },
++    { field: 'Pick one', keys: ['Enter', ' '] }
++  ])('leaves $keys to the focused field "$field" instead of confirming', async ({ field, keys }) => {
++    const onConfirm = vi.fn()
++
++    render(
++      <ConfirmDialog onClose={vi.fn()} onConfirm={onConfirm} open title="Rename it?">
++        <input aria-label="One line" />
++        <textarea aria-label="Many lines" />
++        <div aria-label="Pick one" role="button" tabIndex={0} />
++      </ConfirmDialog>
++    )
++
++    const control = await screen.findByLabelText(field)
++    control.focus()
++
++    for (const key of keys) {
++      // The field's own action must remain uncancelled: a Space typed into it is no answer.
++      expect(fireEvent.keyDown(control, { key })).toBe(true)
++      expect(onConfirm).not.toHaveBeenCalled()
+@@ -71 +80 @@ describe('ConfirmDialog secondary action', () => {
+-  )
++  })
+diff --git a/apps/desktop/src/components/ui/confirm-dialog.tsx b/apps/desktop/src/components/ui/confirm-dialog.tsx
+index 9814aef93a8c4fc39424dd9370e24e9a14e9e981..8db9b15e869a24c5f4ec38ec7a27c8bc034455ef 100644
+--- a/apps/desktop/src/components/ui/confirm-dialog.tsx
++++ b/apps/desktop/src/components/ui/confirm-dialog.tsx
+@@ -48 +47,0 @@ interface ConfirmSecondaryAction {
+-<<<<<<< ours
+@@ -50,5 +49 @@ interface ConfirmSecondaryAction {
+-// anywhere but another button), Esc/Cancel/backdrop dismiss. Owns the pending → done
+-=======
+-// Shared confirmation dialog: opens focused on Confirm; other focused controls
+-// keep their native keyboard action. Esc/Cancel/backdrop dismiss. Owns the pending → done
+->>>>>>> theirs
++// anywhere but another button or field that uses it), Esc/Cancel/backdrop dismiss. Owns the pending → done
+@@ -165 +159,0 @@ export function ConfirmDialog({
+-<<<<<<< ours
+@@ -169,2 +163,7 @@ export function ConfirmDialog({
+-          // Enter/Space confirm, unless another button or link has the focus: then the key is its own.
+-          const other = event.target !== confirmRef.current && (event.target as Element).closest('button, a')
++          // Enter/Space confirm, unless another control that uses the key has the focus: then the key is its
++          // own. Enter in a one-line field still confirms; Space there types.
++          const other =
++            event.target !== confirmRef.current &&
++            (event.target as Element).closest(
++              `button, a, textarea, select, [contenteditable], [role="button"]${event.key === ' ' ? ', input' : ''}`
++            )
+@@ -173,13 +171,0 @@ export function ConfirmDialog({
+-=======
+-          // A keyboard user who moved to Cancel/secondary must not confirm.
+-          const control =
+-            event.target instanceof Element
+-              ? event.target.closest('button, a[href], input, textarea, select, [contenteditable], [role="button"]')
+-              : null
+-
+-          if (control && control !== confirmRef.current) {
+-            return
+-          }
+-
+-          if ((event.key === 'Enter' || event.key === ' ') && !busy && !safeDefault) {
+->>>>>>> theirs

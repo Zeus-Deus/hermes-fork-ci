@@ -1,0 +1,15 @@
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
+index 00084ed86edef6bc3c8ec16a0ef5fa601dedbf5f..9d4e58f7e5fa75271d0dcb7b0c3549cb2694dbdb 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
+@@ -11,5 +10,0 @@ import { Tip } from '@/components/ui/tooltip'
+-<<<<<<< ours
+-import type { SessionInfo } from '@/hermes'
+-import { useI18n } from '@/i18n'
+-import { Search } from '@/lib/icons'
+-=======
+@@ -16,0 +12 @@ import { useContributions } from '@/contrib'
++import type { SessionInfo } from '@/hermes'
+@@ -19,2 +14,0 @@ import { Check, ChevronDown, Search } from '@/lib/icons'
+-import { useStoreSelector } from '@/lib/use-session-slice'
+->>>>>>> theirs
